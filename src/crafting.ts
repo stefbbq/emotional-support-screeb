@@ -208,16 +208,24 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
   return { complete: true, installed, alreadyInstalled: plan.filter((change) => change.alreadyInstalled) };
 }
 
-export function checkEquipped(profile: GearProfile, characterId: string, expected: BuildSelection) {
+export async function checkEquipped(client: BungieClient, membership: Membership, profile: GearProfile,
+  characterId: string, expected: BuildSelection) {
   requireCharacter(profile, characterId);
   const items = profile.characterEquipment?.data?.[characterId]?.items;
   if (!items) throw new Error('Bungie did not report the equipped gear.');
   const equipped = new Set(items.map(({ itemInstanceId }) => itemInstanceId));
   const missingItems = (expected.itemIds ?? []).filter((id) => !equipped.has(id));
+  const socketChanges = expected.sockets ?? [];
+  const socketItemIds = new Set(socketChanges.map(({ itemId }) => itemId).filter((id) => equipped.has(id)));
+  // After socket writes, GetProfile can return an old socket snapshot even when GetItem is current.
+  const currentSockets = new Map(await Promise.all([...socketItemIds].map(async (id) => {
+    const item = await client.item<ItemDetails>(membership, id, [305]);
+    return [id, item.sockets?.data?.sockets] as const;
+  })));
   const wrongSockets = [];
   const inactiveSockets = [];
-  for (const change of expected.sockets ?? []) {
-    const socket = profile.itemComponents?.sockets?.data?.[change.itemId]?.sockets[change.socketIndex];
+  for (const change of socketChanges) {
+    const socket = currentSockets.get(change.itemId)?.[change.socketIndex];
     if (!equipped.has(change.itemId) || socket?.plugHash !== change.plugHash) {
       wrongSockets.push({ ...change, observed: socket?.plugHash ?? null });
     } else if (socket.isEnabled === false) inactiveSockets.push(change);

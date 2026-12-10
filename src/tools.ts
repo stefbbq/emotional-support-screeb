@@ -188,7 +188,8 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     inputSchema: { membershipId, characterId, expected: expectedBuild }, annotations: readOnly,
   }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
-    return checkEquipped(await client.profile<GearProfile>(membership, [200, 205, 305]), args.characterId, args.expected);
+    const profile = await client.profile<GearProfile>(membership, [200, 205]);
+    return checkEquipped(client, membership, profile, args.characterId, args.expected);
   }));
 
   server.registerTool('get_loadouts', {
@@ -278,15 +279,15 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     inputSchema: { membershipId, characterId, slot: slotNumber, overwrite: z.boolean().default(false), expected: expectedBuild.optional() }, annotations: write,
   }, (args) => mutate(async () => {
     const membership = await client.membership(args.membershipId);
-    const components = args.expected ? [200, 205, 206, 305] : [200, 206];
+    const components = args.expected ? [200, 205, 206] : [200, 206];
     let profile = await client.profile<Profile>(membership, components);
-    let verification = args.expected && checkEquipped(profile, args.characterId, args.expected);
+    let verification = args.expected && await checkEquipped(client, membership, profile, args.characterId, args.expected);
     if (args.expected && verification?.matches === false) {
       // The game profile can lag after a successful equip or socket write.
       for (const wait of [850, 1450]) {
         await new Promise((resolve) => setTimeout(resolve, wait));
         profile = await client.profile<Profile>(membership, components);
-        verification = checkEquipped(profile, args.characterId, args.expected);
+        verification = await checkEquipped(client, membership, profile, args.characterId, args.expected);
         if (verification.matches) break;
       }
     }

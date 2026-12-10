@@ -70,7 +70,7 @@ test('players can review loot and safely build and save gear with their own Bung
           characterEquipment: { data: { 300: { items: player.equipped.map((id) => items[id]) } } },
           profilePlugSets: { data: { plugs: { 9100: [{ plugItemHash: 910, canInsert: true }] } } },
           characterPlugSets: { data: { 300: { plugs: { 9200: [{ plugItemHash: 920, canInsert: true }] } } } },
-          itemComponents: { sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets(player, id)])) } },
+          itemComponents: { sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets({ plugs: {} }, id)])) } },
           characterLoadouts: { data: { 300: { loadouts: [
             { nameHash: 2, colorHash: 3, iconHash: 4, items: [{ itemInstanceId: '400' }] },
             { nameHash: 2, colorHash: 3, iconHash: 4, items: [] },
