@@ -1,11 +1,12 @@
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { BungieClient } from './bungie.ts';
+import { BungieClient, type DefinitionCache } from './bungie.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
 
 export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> implements PlayerServices {
   private queue: Promise<void> = Promise.resolve();
+  private readonly definitions: DefinitionCache = new Map();
 
   serialize<T>(run: () => Promise<T>): Promise<T> {
     const task = this.queue.then(run);
@@ -43,7 +44,7 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> imple
     const accessToken = request.headers.get('x-screeb-bungie-token');
     if (!accessToken) return new Response('Unauthorized', { status: 401 });
     const canWrite = request.headers.get('x-screeb-write') === '1';
-    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken), canWrite, this);
+    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions), canWrite, this);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);

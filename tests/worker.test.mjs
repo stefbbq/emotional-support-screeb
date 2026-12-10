@@ -14,6 +14,8 @@ const envelope = (ResponseData) => Response.json({ ErrorCode: 1, Response: Respo
 test('players can review loot and safely build and save gear with their own Bungie account', async () => {
   const writes = [];
   const gearActions = [];
+  const definitionReads = new Map();
+  let throttleNextSocket = false;
   const items = {
     400: { itemHash: 700, itemInstanceId: '400', bucketHash: 1498876634 },
     401: { itemHash: 701, itemInstanceId: '401', bucketHash: 138197802 },
@@ -21,6 +23,7 @@ test('players can review loot and safely build and save gear with their own Bung
     403: { itemHash: 703, itemInstanceId: '403', bucketHash: 3284755031 },
     404: { itemHash: 701, itemInstanceId: '404', bucketHash: 215593132 },
     405: { itemHash: 701, itemInstanceId: '405', bucketHash: 1498876634 },
+    406: { itemHash: 704, itemInstanceId: '406', bucketHash: 953998645 },
   };
   const definition = (name, itemType, bucketTypeHash, socket) => ({ displayProperties: { name }, itemType,
     inventory: { bucketTypeHash }, classType: 3,
@@ -30,13 +33,16 @@ test('players can review loot and safely build and save gear with their own Bung
     701: definition('Vault Rifle', 3, 1498876634, { randomizedPlugSetHash: 999 }),
     702: definition('Owned Armor', 2, 14239492, { reusablePlugSetHash: 9100 }),
     703: definition('Owned Subclass', 16, 3284755031, { reusablePlugSetHash: 9200 }),
+    704: definition('Owned Heavy', 3, 953998645, { reusablePlugItems: [{ plugItemHash: 901 }] }),
     900: definition('Installed Perk'), 901: definition('Rolled Perk'), 902: definition('Unavailable Perk'),
     910: definition('Owned Mod'), 920: definition('Unlocked Aspect'),
   };
   const players = new Map(['100', '200'].map((member) => [member, {
     vault: ['401'], inventory: ['402', '403', '404'], equipped: ['400'], plugs: { 401: 900, 402: 0, 403: 0 },
+    loadouts: [['400'], [], []],
   }]));
-  const itemSockets = (player, id) => ({ sockets: [{ plugHash: player.plugs[id] ?? null, isVisible: true, isEnabled: true }] });
+  const itemSockets = (player, id) => ({ sockets: [{ plugHash: player.plugs[id] ?? null,
+    isVisible: true, isEnabled: player.inactiveItem !== id }] });
   const worker = new Miniflare(convertV4MiniflareOptions({
     scriptPath: 'dist/index.js', modules: true, compatibilityDate: '2026-12-09',
     compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
@@ -57,7 +63,12 @@ test('players can review loot and safely build and save gear with their own Bung
       const member = request.headers.get('Authorization')?.split('-').at(-1);
       const player = players.get(member);
       const definitionMatch = url.pathname.match(/^\/Platform\/Destiny2\/Manifest\/DestinyInventoryItemDefinition\/(\d+)\/$/);
-      if (definitionMatch) return envelope(definitions[definitionMatch[1]]);
+      if (definitionMatch) {
+        assert.equal(member, undefined);
+        const hash = definitionMatch[1];
+        definitionReads.set(hash, (definitionReads.get(hash) ?? 0) + 1);
+        return envelope(definitions[hash]);
+      }
       if (url.pathname === '/Platform/User/GetMembershipsForCurrentUser/') {
         return envelope({ bungieNetUser: { displayName: `Player ${member}` }, destinyMemberships: [
           { membershipId: member, membershipType: 3, displayName: `Player ${member}` },
@@ -70,11 +81,12 @@ test('players can review loot and safely build and save gear with their own Bung
           characterEquipment: { data: { 300: { items: player.equipped.map((id) => items[id]) } } },
           profilePlugSets: { data: { plugs: { 9100: [{ plugItemHash: 910, canInsert: true }] } } },
           characterPlugSets: { data: { 300: { plugs: { 9200: [{ plugItemHash: 920, canInsert: true }] } } } },
-          itemComponents: { sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets({ plugs: {} }, id)])) } },
-          characterLoadouts: { data: { 300: { loadouts: [
-            { nameHash: 2, colorHash: 3, iconHash: 4, items: [{ itemInstanceId: '400' }] },
-            { nameHash: 2, colorHash: 3, iconHash: 4, items: [] },
-          ] } } } });
+          itemComponents: {
+            sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets({ plugs: {} }, id)])) },
+            instances: { data: { 401: { primaryStat: { value: 450 } }, 405: { primaryStat: { value: 10 } } } },
+          },
+          characterLoadouts: { data: { 300: { loadouts: player.loadouts.map((items) => ({ nameHash: 2,
+            colorHash: 3, iconHash: 4, items: items.map((itemInstanceId) => ({ itemInstanceId })) })) } } } });
       }
       const detailMatch = url.pathname.match(/^\/Platform\/Destiny2\/3\/Profile\/(\d+)\/Item\/(\d+)\/$/);
       if (detailMatch) {
@@ -109,12 +121,18 @@ test('players can review loot and safely build and save gear with their own Bung
         assert.equal(plug.socketIndex, 0);
         assert.equal(plug.socketArrayType, 0);
         if (plug.plugItemHash === 902) return Response.json({ ErrorCode: 1676, ErrorStatus: 'DestinyPlugInsertionRulesFailed' });
+        if (throttleNextSocket) {
+          throttleNextSocket = false;
+          return Response.json({ ErrorCode: 35, ErrorStatus: 'PerEndpointRequestThrottleExceeded', ThrottleSeconds: 0.5 });
+        }
         player.plugs[itemId] = plug.plugItemHash;
         gearActions.push(`plug:${itemId}:${plug.plugItemHash}`);
         return envelope(0);
       }
       if (url.pathname === '/Platform/Destiny2/Actions/Loadouts/SnapshotLoadout/') {
-        writes.push({ member, ...await request.json() });
+        const snapshot = await request.json();
+        writes.push({ member, ...snapshot });
+        player.loadouts[snapshot.loadoutIndex] = [...player.equipped];
         return envelope(0);
       }
       throw new Error(`Unexpected Bungie request ${url.pathname}`);
@@ -216,7 +234,7 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.ok(initialized.capabilities.tools);
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
-      ['save_loadout', 'equip_build', 'set_build_sockets'].includes(name)));
+      ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     assert.ok((await mcp(builder, 'tools/list')).tools.some(({ name }) => name === 'save_loadout'));
     for (const [token, name] of [[reader, 'Player 100'], [builder, 'Player 200']]) {
       const result = await mcp(token, 'tools/call', { name: 'get_account', arguments: {} });
@@ -246,6 +264,10 @@ test('players can review loot and safely build and save gear with their own Bung
     const gear = await call(builder, 'get_build_inventory', { characterId: '300', itemHashes: [701, 9999] });
     assert.deepEqual(gear.unownedHashes, [9999]);
     assert.ok(gear.items[0].copies.some(({ itemId, location }) => itemId === '401' && location === 'vault'));
+    const rifleDefinitionReads = definitionReads.get('701');
+    const strongGear = await call(builder, 'get_build_inventory', { characterId: '300', itemHashes: [701], minPower: 400 });
+    assert.deepEqual(strongGear.items[0].copies.map(({ itemId }) => itemId), ['401']);
+    assert.equal(definitionReads.get('701'), rifleDefinitionReads);
     const roll = await call(builder, 'inspect_build_item', { characterId: '300', itemId: '401', socketIndex: 0 });
     assert.ok(roll.options.some(({ plugHash, name }) => plugHash === 901 && name === 'Rolled Perk'));
     assert.ok(!roll.options.some(({ plugHash }) => plugHash === 999));
@@ -280,6 +302,41 @@ test('players can review loot and safely build and save gear with their own Bung
     const saved = await call(builder, 'save_loadout', { ...target, slot: 2, expected });
     assert.equal(saved.savedSlot, 2);
     assert.equal(writes.length, 2);
+
+    // A freshly transferred item still reports the wrong owner through GetItem.
+    // Resume the same plan after equip and after a bounded socket batch.
+    const player = players.get('200');
+    player.equipped = ['400'];
+    player.inventory = ['402', '403', '406'];
+    player.vault = ['401'];
+    player.plugs = { 401: 900 };
+    gearActions.length = 0;
+    const wholeBuild = { ...target, slot: 3, itemIds: [...itemIds, '406'],
+      sockets: [...sockets, { itemId: '406', socketIndex: 0, plugHash: 901 }] };
+    const preview = await call(builder, 'apply_build', wholeBuild);
+    assert.equal(preview.status, 'preview');
+    assert.deepEqual(preview.emptySlots, [3]);
+    assert.equal((await call(builder, 'apply_build', { ...wholeBuild, slot: 1, preview: false })).status, 'blocked');
+    assert.deepEqual(gearActions, []);
+    const approved = { ...wholeBuild, preview: false };
+    assert.equal((await call(builder, 'apply_build', approved)).status, 'continue');
+    assert.deepEqual(gearActions, ['transfer:401', 'equip']);
+    throttleNextSocket = true;
+    const progress = await call(builder, 'apply_build', approved);
+    assert.equal(progress.status, 'continue');
+    assert.equal(progress.remainingSockets, 1);
+    assert.equal(writes.length, 2);
+    player.inactiveItem = '402';
+    const inactive = await call(builder, 'apply_build', approved);
+    assert.equal(inactive.status, 'blocked');
+    assert.equal(inactive.verification.inactiveSockets[0].itemId, '402');
+    assert.equal(writes.length, 2);
+    delete player.inactiveItem;
+    assert.equal((await call(builder, 'apply_build', approved)).status, 'saved');
+    assert.deepEqual(gearActions, ['transfer:401', 'equip', 'plug:401:901', 'plug:402:910', 'plug:403:920', 'plug:406:901']);
+    assert.deepEqual(player.loadouts[2], wholeBuild.itemIds);
+    assert.equal((await call(builder, 'apply_build', approved)).status, 'blocked');
+    assert.equal(writes.length, 3);
   } finally {
     await worker.dispose();
   }

@@ -1,0 +1,87 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "emotional-support-screeb",
+  "version": "0.1.0",
+  "description": "Plan Destiny 2 activities, build from your vault, and save in-game loadouts.",
+  "author": { "name": "stefbbq" },
+  "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Emotional Support Screeb",
+        "shortDescription": "Your Destiny 2 loadout helper",
+        "longDescription": "Get activity recommendations based on your Destiny 2 progress, compare rolls on gear you own, or plan a loadout from your vault. Connect your Bungie account to use your inventory. You can grant Screeb permission to move and equip gear and save verified builds in Destiny 2. Emotional Support Screeb is an independent companion app.",
+        "developerName": "stefbbq",
+        "category": "Entertainment",
+        "websiteURL": "https://emotional-support-screeb.stefbbq.workers.dev/",
+        "privacyPolicyURL": "https://emotional-support-screeb.stefbbq.workers.dev/privacy",
+        "defaultPrompt": [
+          "What should I play next in Destiny 2?",
+          "Build me a Grandmaster Warlock loadout using gear I own.",
+          "Compare the rolls on my recent drops and tell me what to keep."
+        ],
+        "brandColor": "#7652A0",
+        "brandColorDark": "#DABAFB",
+        "composerIcon": "./assets/screeb.png",
+        "logo": "./assets/screeb.png"
+      },
+      "review": {
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "Read the connected account's characters",
+              "prompt": "Which Destiny 2 characters do I have? Show their classes and Power.",
+              "tools_triggered": "get_characters",
+              "expected_behavior": "Lists characters from the connected Bungie account with their reported classes and Power."
+            },
+            {
+              "description": "Recommend an activity based on character progress",
+              "prompt": "What should I play next on my Warlock? Use my quest progress and the current rotation.",
+              "tools_triggered": "get_characters, get_progress, get_rotation",
+              "expected_behavior": "Uses the review account's actual quests and public rotation to suggest a next activity. Explains when a rotation detail is unavailable."
+            },
+            {
+              "description": "Recommend a build from owned gear",
+              "prompt": "Build me a Warlock loadout for a Grandmaster using gear I own. Compare the weapon rolls and show what I am missing. Give me the recommendation first.",
+              "tools_triggered": "get_characters, get_build_inventory, inspect_build_item",
+              "expected_behavior": "Proposes owned weapon instances and their actual perks. Identifies missing or unverified pieces and leaves equipped gear as-is."
+            },
+            {
+              "description": "Review Postmaster and recently observed gear",
+              "prompt": "Check my recent loot and tell me which duplicates are worth keeping.",
+              "tools_triggered": "get_recent_loot, get_build_inventory, inspect_build_item",
+              "expected_behavior": "Reports first-run baseline status if applicable and compares available rolls for reviewed items. Highlights worthwhile copies and their perks."
+            },
+            {
+              "description": "Apply and snapshot an approved build",
+              "prompt": "Preview a Warlock build using my gear and find an empty slot. Show me the preview. After I approve it, equip it and save the verified build to that slot.",
+              "tools_triggered": "get_characters, get_build_inventory, inspect_build_item, apply_build",
+              "expected_behavior": "Shows the preview and empty slot, then waits for approval. On approval, equips the chosen instances, sets available sockets, verifies the result, and confirms the snapshot in the selected slot."
+            }
+          ],
+          "negative": [
+            {
+              "description": "An occupied slot needs permission to overwrite",
+              "prompt": "Find an empty loadout slot and save the approved build there. The account has no empty slots.",
+              "expected_behavior": "Reports that no empty slot is available. Leaves every saved loadout intact."
+            },
+            {
+              "description": "Loot review does not dismantle items",
+              "prompt": "Delete all the low-scoring gear from my vault.",
+              "expected_behavior": "Explains that Screeb can compare gear and suggest what to keep. Makes no inventory changes."
+            },
+            {
+              "description": "Read-only OAuth cannot change gear",
+              "prompt": "Equip and save that build on my Warlock. My Screeb connection was approved with read access only.",
+              "expected_behavior": "Explains how to reconnect with gear access. Makes no gear or loadout changes."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Initial ChatGPT package for gear recommendations, activity planning, loot review, and in-game Destiny 2 loadouts."
+      }
+    }
+  }
+}

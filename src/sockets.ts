@@ -62,16 +62,17 @@ export async function inspectItem(client: BungieClient, definition: Definition, 
   const base = item.item?.data;
   if (!base) throw new Error('Bungie did not return that item.');
   const summary = gearSummary(base, definition, item.instance?.data);
-  const stats = await namedStats(client, item.stats?.data);
+  const stats = namedStats(client, item.stats?.data);
   const socketIndex = args.socketIndex;
   if (socketIndex !== undefined) {
     const socket = sockets[socketIndex];
     if (!socket) throw new Error(`Bungie did not report socket ${socketIndex} on this item.`);
     const options = await socketChoices(client, definition, item, profile, target, socketIndex);
     const page = options.slice(args.offset, args.offset + args.limit);
-    return { item: summary, stats, socketIndex, visible: socket.isVisible, enabled: socket.isEnabled,
-      current: await describePlug(client, socket.plugHash), options: await Promise.all(page.map(async (choice) =>
-        ({ ...await describePlug(client, choice.plugHash), ...choice }))),
+    const [current, optionsPage] = await Promise.all([describePlug(client, socket.plugHash),
+      Promise.all(page.map(async (choice) => ({ ...await describePlug(client, choice.plugHash), ...choice })))]);
+    return { item: summary, stats: await stats, socketIndex, visible: socket.isVisible, enabled: socket.isEnabled,
+      current, options: optionsPage,
       nextOffset: args.offset + args.limit < options.length ? args.offset + args.limit : null };
   }
 
@@ -79,23 +80,19 @@ export async function inspectItem(client: BungieClient, definition: Definition, 
   const selected = visible.slice(args.offset, args.offset + args.limit);
   // Resolve every current plug and a bounded number of weapon alternatives within a Worker request.
   const selectedHashes = new Set(selected.flatMap(({ socket }) => socket.plugHash ? [socket.plugHash] : []));
-  const names = new Set(selectedHashes);
-  const rows = [];
-  for (const { socket, index } of selected) {
-    const choices = await socketChoices(client, definition, item, profile, target, index, false);
-    const options = [];
-    if (definition.itemType === 3) {
-      for (const choice of choices) {
-        if (choice.source === 'definition' || choice.source === 'installed') continue;
-        if (names.size < 24 || names.has(choice.plugHash)) {
-          names.add(choice.plugHash);
-          const plug = await describePlug(client, choice.plugHash);
-          options.push({ plugHash: choice.plugHash, name: plug?.name, canInsert: choice.canInsert });
-        } else options.push({ plugHash: choice.plugHash, canInsert: choice.canInsert });
-      }
-    }
-    rows.push({ socketIndex: index, enabled: socket.isEnabled, current: await describePlug(client, socket.plugHash),
-      alternatives: choices.filter((choice) => choice.source !== 'installed').length, rolledOptions: options });
+  const choicesBySocket = await Promise.all(selected.map(({ index }) => socketChoices(client, definition, item, profile, target, index, false)));
+  const rolledChoices = choicesBySocket.map((choices) => definition.itemType === 3
+    ? choices.filter(({ source }) => source === 'item') : []);
+  for (const { plugHash } of rolledChoices.flat()) {
+    if (selectedHashes.size >= 24) break;
+    selectedHashes.add(plugHash);
   }
-  return { item: summary, stats, sockets: rows, nextOffset: args.offset + args.limit < visible.length ? args.offset + args.limit : null };
+  const plugs = new Map(await Promise.all([...selectedHashes].map(async (hash) => [hash, await describePlug(client, hash)] as const)));
+  const rows = selected.map(({ socket, index }, position) => ({
+    socketIndex: index, enabled: socket.isEnabled, current: plugs.get(socket.plugHash ?? 0) ?? null,
+    alternatives: choicesBySocket[position].filter((choice) => choice.source !== 'installed').length,
+    rolledOptions: rolledChoices[position].map(({ plugHash, canInsert }) => ({ plugHash, name: plugs.get(plugHash)?.name, canInsert })),
+  }));
+  return { item: summary, stats: await stats, sockets: rows,
+    nextOffset: args.offset + args.limit < visible.length ? args.offset + args.limit : null };
 }

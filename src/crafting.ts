@@ -1,6 +1,6 @@
-import { BungieClient, type Definition, type Membership } from './bungie.ts';
+import { BungieClient, BungieThrottle, type Definition, type Membership } from './bungie.ts';
 import {
-  gearSlots, gearSummary, inventoryComponents, itemDefinition, listOwned, postmasterBucket, requireCharacter,
+  gearSlots, gearSummary, inventoryComponents, itemDefinition, listOwned, occupied, postmasterBucket, requireCharacter, requireLoadout,
   type GearProfile, type ItemDetails, type OwnedItem,
 } from './inventory.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
@@ -17,7 +17,7 @@ export async function describeOwned(client: BungieClient, profile: GearProfile, 
 
 export async function findBuildGear(client: BungieClient, profile: GearProfile, args: {
   characterId: string; kind?: 'weapon' | 'armor' | 'subclass'; slot?: string; name?: string;
-  itemHashes?: number[]; offset: number; limit: number;
+  itemHashes?: number[]; minPower?: number; offset: number; limit: number;
 }) {
   const target = requireCharacter(profile, args.characterId);
   const hashes = new Set(args.itemHashes);
@@ -30,8 +30,10 @@ export async function findBuildGear(client: BungieClient, profile: GearProfile, 
     // The vault uses a single bucket. Item definitions, combined with live instance data, identify the real slot.
     const instance = profile.itemComponents?.instances?.data?.[item.itemInstanceId];
     const slot = gearSlots[item.bucketHash];
+    if (args.minPower !== undefined && (instance?.primaryStat?.value ?? 0) < args.minPower) continue;
     if (args.kind === 'weapon' && instance?.energy) continue;
     if (args.kind === 'armor' && instance?.damageType) continue;
+    if (args.kind === 'subclass' && slot && slot !== 'subclass') continue;
     if (args.slot && slot && args.slot !== slot) continue;
     const group = groups.get(item.itemHash) ?? [];
     group.push(item);
@@ -63,8 +65,8 @@ export async function findBuildGear(client: BungieClient, profile: GearProfile, 
 }
 
 export async function equipBuild(client: BungieClient, membership: Membership, characterId: string,
-  itemIds: string[], preview: boolean) {
-  const profile = await client.profile<GearProfile>(membership, inventoryComponents);
+  itemIds: string[], preview: boolean, snapshot?: GearProfile) {
+  const profile = snapshot ?? await client.profile<GearProfile>(membership, inventoryComponents);
   const character = requireCharacter(profile, characterId);
   const owned = listOwned(profile);
   const problems: Array<{ itemId: string; reason: string }> = [];
@@ -143,16 +145,16 @@ export function transfer(client: BungieClient, membership: Membership, item: Pic
   });
 }
 
-export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
-  changes: SocketChange[], preview: boolean) {
-  const profile = await client.profile<GearProfile>(membership, [200, 201, 205, 305]);
+async function planBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  changes: SocketChange[], profile: GearProfile, plannedItems: string[] = []) {
   const target = requireCharacter(profile, characterId);
   // GetItem can retain the previous owner after a transfer. Use the character inventory for location.
   const carriedItems = new Set([
     ...(profile.characterEquipment?.data?.[characterId]?.items ?? []),
     ...(profile.characterInventories?.data?.[characterId]?.items ?? []),
   ].filter((item) => item.bucketHash !== postmasterBucket).map((item) => item.itemInstanceId));
-  const itemIds = [...new Set(changes.map(({ itemId }) => itemId))];
+  for (const id of plannedItems) carriedItems.add(id);
+  const itemIds = [...new Set(changes.map(({ itemId }) => itemId))].filter((id) => carriedItems.has(id));
   const loaded = new Map(await Promise.all(itemIds.map(async (id) => {
     const item = await client.item<ItemDetails>(membership, id, [305, 307, 310]);
     const hash = item.item?.data?.itemHash;
@@ -163,13 +165,13 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
   const plan = [];
   const problems = [];
   for (const change of changes) {
-    const row = loaded.get(change.itemId)!;
-    const name = row.definition?.displayProperties?.name;
-    const socket = row.item.sockets?.data?.sockets[change.socketIndex];
+    const row = loaded.get(change.itemId);
+    const name = row?.definition?.displayProperties?.name;
+    const socket = row?.item.sockets?.data?.sockets[change.socketIndex];
     const key = `${change.itemId}:${change.socketIndex}`;
     if (seen.has(key)) { problems.push({ ...change, reason: 'A socket can only have one requested plug per batch.' }); continue; }
     seen.add(key);
-    if (!carriedItems.has(change.itemId) || !row.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
+    if (!row?.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
       problems.push({ ...change, name, reason: 'Choose weapon, armor, or subclass gear on the selected character.' });
       continue;
     }
@@ -190,22 +192,49 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
     plan.push({ ...change, name, previousPlug: socket.plugHash ?? null, canInsert: choice.canInsert,
       failureIndexes: choice.failureIndexes, alreadyInstalled: socket.plugHash === change.plugHash });
   }
-  if (preview || problems.length) return { preview, ready: problems.length === 0, plan, problems };
+  return { ready: problems.length === 0, plan, problems };
+}
+
+export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  changes: SocketChange[], preview: boolean) {
+  const profile = await client.profile<GearProfile>(membership, [200, 201, 205, 305]);
+  const prepared = await planBuildSockets(client, membership, characterId, changes, profile);
+  if (preview || !prepared.ready) return { preview, ...prepared };
+  return writeBuildSockets(client, membership, characterId, prepared.plan);
+}
+
+async function writeBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  plan: Awaited<ReturnType<typeof planBuildSockets>>['plan'], maxWrites = Infinity, deadline = Infinity) {
+  const pending = plan.filter((change) => !change.alreadyInstalled);
   const installed = [];
-  for (const change of plan) {
-    if (change.alreadyInstalled) continue;
+  let nextWriteAt = 0;
+  const insert = (change: SocketChange) => client.request('/Destiny2/Actions/Items/InsertSocketPlugFree/', {
+    characterId, membershipType: membership.membershipType, itemId: change.itemId,
+    plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
+  });
+  for (const change of pending.slice(0, maxWrites)) {
+    if (installed.length && Date.now() >= deadline) break;
     try {
-      await client.request('/Destiny2/Actions/Items/InsertSocketPlugFree/', {
-        characterId, membershipType: membership.membershipType, itemId: change.itemId,
-        plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
-      });
+      const wait = nextWriteAt - Date.now();
+      if (wait > 0) await delay(wait);
+      nextWriteAt = Date.now() + 550;
+      try {
+        await insert(change);
+      } catch (error) {
+        // This rejection means Bungie did not run the write. A timeout can have an unknown outcome.
+        if (!(error instanceof BungieThrottle) || error.retryAfterMs > 2000 || Date.now() + error.retryAfterMs >= deadline) throw error;
+        await delay(error.retryAfterMs);
+        nextWriteAt = Date.now() + 550;
+        await insert(change);
+      }
       installed.push(change);
-      await delay(550);
     } catch (error) {
       return { complete: false, installed, failed: { ...change, error: message(error) }, recheckSockets: true };
     }
   }
-  return { complete: true, installed, alreadyInstalled: plan.filter((change) => change.alreadyInstalled) };
+  const remaining = pending.length - installed.length;
+  return { complete: remaining === 0, installed, remaining,
+    alreadyInstalled: plan.filter((change) => change.alreadyInstalled) };
 }
 
 export async function checkEquipped(client: BungieClient, membership: Membership, profile: GearProfile,
@@ -231,4 +260,80 @@ export async function checkEquipped(client: BungieClient, membership: Membership
     } else if (socket.isEnabled === false) inactiveSockets.push(change);
   }
   return { matches: !missingItems.length && !wrongSockets.length, missingItems, wrongSockets, inactiveSockets };
+}
+
+export async function saveBuild(client: BungieClient, membership: Membership, characterId: string, slot: number,
+  overwrite: boolean, expected?: BuildSelection) {
+  const components = expected ? [200, 205, 206] : [200, 206];
+  let profile = await client.profile<GearProfile>(membership, components);
+  let loadout = requireLoadout(profile, characterId, slot);
+  if (occupied(loadout) && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
+  let verification = expected && await checkEquipped(client, membership, profile, characterId, expected);
+  if (expected && verification?.matches === false) {
+    // Equip requests and the profile snapshot do not always update together.
+    for (const wait of [850, 1450]) {
+      await delay(wait);
+      profile = await client.profile<GearProfile>(membership, components);
+      verification = await checkEquipped(client, membership, profile, characterId, expected);
+      if (verification.matches) break;
+    }
+  }
+  if (verification && (!verification.matches || verification.inactiveSockets.length)) return { saved: false, verification };
+  loadout = requireLoadout(profile, characterId, slot);
+  const replacedExisting = occupied(loadout);
+  if (replacedExisting && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
+  const presets = loadout.nameHash && loadout.colorHash && loadout.iconHash ? undefined : await client.loadoutPresets();
+  await client.request('/Destiny2/Actions/Loadouts/SnapshotLoadout/', {
+    characterId, membershipType: membership.membershipType, loadoutIndex: slot - 1,
+    nameHash: loadout.nameHash || presets?.loadoutNameHashes[0],
+    colorHash: loadout.colorHash || presets?.loadoutColorHashes[0],
+    iconHash: loadout.iconHash || presets?.loadoutIconHashes[0],
+  });
+  return { savedSlot: slot, characterId, replacedExisting, verification };
+}
+
+export async function applyBuild(client: BungieClient, membership: Membership, args: {
+  characterId: string; itemIds: string[]; sockets: SocketChange[]; slot?: number; overwrite: boolean; preview: boolean;
+}) {
+  const deadline = Date.now() + 12_000;
+  const { characterId, itemIds, sockets, slot, overwrite, preview } = args;
+  if (sockets.some(({ itemId }) => !itemIds.includes(itemId))) {
+    return { status: 'blocked', reason: 'Every socket change must target an item included in the build.' };
+  }
+  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 305]);
+  if (slot !== undefined && occupied(requireLoadout(profile, characterId, slot)) && !overwrite) {
+    return { status: 'blocked', reason: 'The requested loadout slot is occupied.' };
+  }
+  const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile);
+  if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems };
+  const prepared = await planBuildSockets(client, membership, characterId, sockets, profile, itemIds);
+  if (!prepared.ready) return { status: 'blocked', stage: 'sockets', problems: prepared.problems };
+  if (preview) {
+    const loadouts = profile.characterLoadouts?.data?.[characterId]?.loadouts;
+    const emptySlots = loadouts?.flatMap((loadout, index) => occupied(loadout) ? [] : [index + 1]);
+    return { status: 'preview', gear: equipment.plan, sockets: prepared.plan, slot, emptySlots };
+  }
+
+  const needsEquip = equipment.plan.some(({ from, needsTransfer }) => from !== 'equipped' || needsTransfer);
+  if (needsEquip) {
+    const applied = await equipBuild(client, membership, characterId, itemIds, false, profile);
+    if (!applied.complete) return { status: 'blocked', stage: 'equipment', ...applied };
+    // The next call reads the transferred items and equipped armor again before sending socket writes.
+    return { status: 'continue', stage: 'sockets', equipped: true, slot };
+  }
+  const changed = await writeBuildSockets(client, membership, characterId, prepared.plan, 3, deadline);
+  if (changed.failed) return { status: 'blocked', stage: 'sockets', ...changed };
+  if (changed.remaining || (changed.installed.length && Date.now() >= deadline)) {
+    return { status: 'continue', stage: changed.remaining ? 'sockets' : 'verify',
+      changedSockets: changed.installed.length, remainingSockets: changed.remaining, slot };
+  }
+
+  const expected = { itemIds, sockets };
+  if (slot !== undefined) {
+    const saved = await saveBuild(client, membership, characterId, slot, overwrite, expected);
+    return { status: saved.savedSlot ? 'saved' : 'blocked', stage: 'save', ...saved };
+  }
+  const verification = await checkEquipped(client, membership, profile, characterId, expected);
+  return { status: verification.matches && !verification.inactiveSockets.length ? 'applied' : 'blocked',
+    stage: 'verify', verification };
 }

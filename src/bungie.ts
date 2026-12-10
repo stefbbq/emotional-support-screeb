@@ -94,12 +94,35 @@ export interface LoadoutPresets {
   loadoutIconHashes: number[];
 }
 
+export type DefinitionCache = Map<string, { value: Definition; expiresAt: number }>;
+
+export class BungieThrottle extends Error {
+  constructor(message: string, readonly retryAfterMs: number) { super(message); }
+}
+
 export class BungieClient {
   private readonly definitions = new Map<string, Promise<Definition | undefined>>();
+  private readonly connectionWaiters: Array<() => void> = [];
+  private activeConnections = 0;
+  private accountRequest?: Promise<BungieAccount>;
 
-  constructor(private readonly apiKey: string, private readonly accessToken: string) {}
+  constructor(private readonly apiKey: string, private readonly accessToken: string,
+    private readonly definitionCache: DefinitionCache = new Map()) {}
 
   async request<T>(path: string, body?: object, authenticated = true): Promise<T> {
+    // Reserve connection slots until the response bodies have been consumed.
+    if (this.activeConnections < 6) this.activeConnections++;
+    else await new Promise<void>((resolve) => this.connectionWaiters.push(resolve));
+    try {
+      return await this.fetchBungie<T>(path, body, authenticated);
+    } finally {
+      const next = this.connectionWaiters.shift();
+      if (next) next();
+      else this.activeConnections--;
+    }
+  }
+
+  private async fetchBungie<T>(path: string, body: object | undefined, authenticated: boolean): Promise<T> {
     const response = await fetch(`${BUNGIE_ORIGIN}/Platform${path}`, {
       method: body ? 'POST' : 'GET',
       redirect: 'error',
@@ -111,16 +134,22 @@ export class BungieClient {
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(12_000),
     });
+    const data = await response.json<{ Response: T; ErrorCode: number; ErrorStatus: string; ThrottleSeconds?: number }>()
+      .catch(() => undefined);
     if (response.status === 401) throw new Error('Bungie declined account access. Reconnect this MCP.');
-    const data = await response.json<{ Response: T; ErrorCode: number; ErrorStatus: string }>();
-    if (!response.ok || data.ErrorCode !== 1) {
-      throw new Error(`Bungie returned ${data.ErrorStatus || response.status} (${data.ErrorCode ?? response.status}).`);
+    if (!response.ok || data?.ErrorCode !== 1) {
+      const message = `Bungie returned ${data?.ErrorStatus || response.status} (${data?.ErrorCode ?? response.status}).`;
+      if (response.status === 429 || data?.ErrorStatus === 'PerEndpointRequestThrottleExceeded') {
+        const seconds = Number(response.headers.get('Retry-After')) || data?.ThrottleSeconds || 1;
+        throw new BungieThrottle(message, Math.max(550, seconds * 1000));
+      }
+      throw new Error(message);
     }
     return data.Response;
   }
 
   account(): Promise<BungieAccount> {
-    return this.request('/User/GetMembershipsForCurrentUser/');
+    return this.accountRequest ??= this.request('/User/GetMembershipsForCurrentUser/');
   }
 
   async membership(id?: string): Promise<Membership> {
@@ -138,9 +167,19 @@ export class BungieClient {
 
   definition(type: string, hash: number): Promise<Definition | undefined> {
     const key = `${type}/${hash}`;
+    const cached = this.definitionCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
     let lookup = this.definitions.get(key);
     if (!lookup) {
       lookup = this.request<Definition>(`/Destiny2/Manifest/${key}/`, undefined, false)
+        .then((value) => {
+          if (value) {
+            this.definitionCache.delete(key);
+            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 });
+            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!);
+          }
+          return value;
+        })
         .catch(() => undefined);
       this.definitions.set(key, lookup);
     }

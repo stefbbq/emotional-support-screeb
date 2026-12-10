@@ -16,13 +16,28 @@ Try “What should I do next on my Hunter?” or “Recommend a build using gear
 
 ## Build crafting and loot review
 
-Ask your client what to use for an activity. `get_build_inventory` lists owned candidates and copies across the account, and `inspect_build_item` shows actual weapon rolls, armor stats, and available mod or subclass sockets. A client can compare roles and tell you which items or plugs you still need.
+Ask your client what to use for an activity. `get_build_inventory` lists owned candidates and copies across the account. A client can look up known item hashes directly or set a minimum Power to narrow the search. `inspect_build_item` shows actual weapon rolls, armor stats, and available mod or subclass sockets.
 
-To apply a build, preview `equip_build`, then use it to move and equip the chosen gear. Apply rolled perks, free armor mods, and unlocked subclass options with `set_build_sockets`. Set prerequisite aspects before the fragments they unlock. An in-game slot can be saved with `save_loadout` and the expected item IDs and sockets, so a partial build cannot be saved by that flow. Gear actions require the gear permission approved for that client and Bungie generally requires the character to be in orbit, in a social space, or offline.
+Use `apply_build` to preview the whole plan, including transfers, socket choices, and empty slots. After the player approves, call it with `preview: false` and the chosen slot. Repeat the same approved call while it returns `continue`. Screeb checks live gear each time and skips finished changes, so an interrupted call can be resumed. It saves only after it verifies the equipped gear and active sockets. A `blocked` result reports the step that needs attention.
+
+The individual `equip_build`, `set_build_sockets`, `verify_build`, and `save_loadout` tools are also available. Use them if an aspect must be equipped before Bungie exposes a fragment socket. Gear actions require gear permission, and Bungie generally requires the character to be in orbit, in a social space, or offline.
 
 To review a drop, ask about a specific item instance or ask `get_recent_loot` for current Postmaster gear and instances first seen since your last inventory check. The first refresh sets a baseline for future comparisons. Loot checkpoints store instance IDs for up to seven days. Bungie does not provide a drop timestamp for these items.
 
 The socket resolver adapts the approach used by [Destiny Zen](https://github.com/better-devils/destiny-zen). [Upstream license](LICENSE-DESTINY-ZEN)
+
+## ChatGPT plugin
+
+The draft in `chatgpt-plugin/` packages the existing hosted MCP for ChatGPT. To try the connection directly, open [ChatGPT Plugins](https://chatgpt.com/plugins), choose **Add custom MCP server**, and enter the Screeb server URL from above. Connect with Bungie, then select the plugin in a new chat. Access to custom connectors depends on your ChatGPT workspace permissions. [OpenAI’s connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+To package the directory draft on Windows, macOS, or Linux, archive the contents with `plugin.json` and `mcp.json` at the ZIP root. On Windows PowerShell:
+
+```powershell
+New-Item -ItemType Directory -Path dist -Force | Out-Null
+Compress-Archive -Path ./chatgpt-plugin/* -DestinationPath ./dist/emotional-support-screeb-chatgpt.zip -Force
+```
+
+Upload the ZIP in the [OpenAI Plugins dashboard](https://platform.openai.com/plugins). Before review, supply the publisher's public support and terms URLs, complete the domain challenge shown by the dashboard, and test the included review cases using a dedicated Bungie review account. Enter reviewer sign-in details in the dashboard and add a link to the walkthrough recording there. [OpenAI’s submission guide](https://developers.openai.com/plugins/deploy/submission)
 
 ## Bungie app
 

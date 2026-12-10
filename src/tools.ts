@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { BungieClient } from './bungie.ts';
-import { checkEquipped, equipBuild, findBuildGear, setBuildSockets, transfer } from './crafting.ts';
+import { applyBuild, checkEquipped, equipBuild, findBuildGear, saveBuild, setBuildSockets, transfer } from './crafting.ts';
 import {
   classes, gearSlots, inventoryComponents, itemDefinition, occupied, requireCharacter, requireLoadout, usableId,
   type Component, type GearComponents, type GearProfile, type Item, type ItemDetails,
@@ -51,7 +51,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices) {
   const server = new McpServer({ name: 'emotional-support-screeb', version: '0.1.0' }, {
-    instructions: 'Recommend builds from owned gear and live perk/mod/subclass options. Distinguish missing items from unresolved searches. Give keep or skip advice without changing items. On request, preview and equip the build, apply sockets in batches (clear mods and set aspects before dependent choices), then save with the expected items and sockets so Bungie state is verified. Only overwrite a loadout when the player explicitly requests it. Inventory scans report first observed loot, not drop times.',
+    instructions: 'Recommend builds from owned gear and live perk, mod, and subclass options. Use known item hashes to check ownership directly. Use minPower to narrow inventory scans when Power matters. Distinguish missing items from unresolved searches. Give keep or skip advice without changing items. Preview a complete plan with apply_build. After the player approves, call it with preview=false and repeat the same approved call while status is continue. Stop and report blocked changes. Order prerequisite aspects before dependent choices. Only overwrite a slot when explicitly requested. Inventory scans report first observed loot, not drop times.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
 
@@ -142,9 +142,10 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('get_build_inventory', {
-    description: 'Find build candidates and duplicates across the vault and every character. Includes power, tier, stats by hash, ammo, damage, class compatibility, and locations. Limit and offset page through item definitions before name/slot filtering. Continue if nextOffset is present. Use itemHashes to check ownership or compare copies, and inspect_build_item for actual rolls.',
+    description: 'Find build candidates and duplicates across the vault and every character. Includes power, tier, stats by hash, ammo, damage, class compatibility, and locations. Use itemHashes for a targeted ownership check. Set minPower to filter low-Power copies before paging. Limit and offset page through item definitions before name/slot filtering. Continue if nextOffset is present. Use inspect_build_item for actual rolls.',
     inputSchema: { membershipId, characterId, kind: z.enum(['weapon', 'armor', 'subclass']).optional(), slot: slotName.optional(),
       name: z.string().trim().min(1).max(100).optional(), itemHashes: z.array(hash).min(1).max(18).optional(),
+      minPower: z.number().int().min(1).max(100_000).optional(),
       offset: page.offset, limit: z.number().int().min(1).max(22).default(18) }, annotations: readOnly,
   }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
@@ -206,6 +207,13 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   if (!canWrite) return server;
+
+  server.registerTool('apply_build', {
+    description: 'Preview or apply an entire Warlock, Titan, or Hunter build. Provide the approved item IDs, ordered socket changes, and optional destination loadout slot. Preview is the default and checks gear and sockets before any change. After approval set preview=false. If status is continue, repeat the same call until saved, applied, or blocked. It reads current gear and skips sockets that already match. A save requires all requested sockets to be active.',
+    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(9),
+      sockets: z.array(socketChange).max(60).default([]), slot: slotNumber.optional(),
+      overwrite: z.boolean().default(false), preview: z.boolean().default(true) }, annotations: write,
+  }, (args) => mutate(async () => applyBuild(client, await client.membership(args.membershipId), args)));
 
   server.registerTool('equip_build', {
     description: 'Move selected owned gear through the vault as needed and equip it on the chosen character. Preview first to catch missing items, class or exotic conflicts, and gear equipped on another character. Set preview=false to apply an approved build. Reports partial progress if Bungie declines an action.',
@@ -277,31 +285,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   server.registerTool('save_loadout', {
     description: 'Save currently equipped gear and subclass to an in-game slot. For crafted builds pass expected gear and sockets to prevent saving a partial build. Set overwrite only when the player explicitly approves replacing that slot.',
     inputSchema: { membershipId, characterId, slot: slotNumber, overwrite: z.boolean().default(false), expected: expectedBuild.optional() }, annotations: write,
-  }, (args) => mutate(async () => {
-    const membership = await client.membership(args.membershipId);
-    const components = args.expected ? [200, 205, 206] : [200, 206];
-    let profile = await client.profile<Profile>(membership, components);
-    let verification = args.expected && await checkEquipped(client, membership, profile, args.characterId, args.expected);
-    if (args.expected && verification?.matches === false) {
-      // The game profile can lag after a successful equip or socket write.
-      for (const wait of [850, 1450]) {
-        await new Promise((resolve) => setTimeout(resolve, wait));
-        profile = await client.profile<Profile>(membership, components);
-        verification = await checkEquipped(client, membership, profile, args.characterId, args.expected);
-        if (verification.matches) break;
-      }
-    }
-    if (verification?.matches === false) return { saved: false, verification };
-    const loadout = requireLoadout(profile, args.characterId, args.slot);
-    if (occupied(loadout) && !args.overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
-    const presets = loadout.nameHash && loadout.colorHash && loadout.iconHash ? undefined : await client.loadoutPresets();
-    await client.request('/Destiny2/Actions/Loadouts/SnapshotLoadout/', {
-      characterId: args.characterId, membershipType: membership.membershipType, loadoutIndex: args.slot - 1,
-      nameHash: loadout.nameHash || presets?.loadoutNameHashes[0],
-      colorHash: loadout.colorHash || presets?.loadoutColorHashes[0],
-      iconHash: loadout.iconHash || presets?.loadoutIconHashes[0],
-    });
-    return { savedSlot: args.slot, characterId: args.characterId, replacedExisting: occupied(loadout), verification };
-  }));
+  }, (args) => mutate(async () => saveBuild(client, await client.membership(args.membershipId),
+    args.characterId, args.slot, args.overwrite, args.expected)));
   return server;
 }
