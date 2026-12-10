@@ -38,7 +38,6 @@ function frame(body: string, options: PageOptions = {}) {
     <nav aria-label="Main navigation"><a href="/privacy">Privacy</a></nav>
   </header>
   <main class="wrap">${body}</main>
-  <footer class="site-footer wrap"><span>${appName}</span><span>Independent Destiny 2 companion</span></footer>
 </body>
 </html>`, { headers, status: options.status ?? 200 });
 }
@@ -53,7 +52,6 @@ export function landingPage(signedIn: boolean, configured: boolean) {
       <h1 id="intro">Find your next run.<br><em>Build your next loadout.</em></h1>
       <p class="lede">Connect Destiny 2 to your AI assistant for recommendations based on your quests, gear, and loadouts.</p>
       <div class="actions">${action}</div>
-      <p class="caption">Works with Codex and other remote MCP clients.</p>
     </div>
     <div class="hero-visual" aria-hidden="true"><img src="/assets/companion.jpg" alt="" width="900" height="1125" fetchpriority="high"></div>
   </section>
@@ -65,6 +63,9 @@ export function landingPage(signedIn: boolean, configured: boolean) {
 }
 
 export function setupPage(account: string, resource: string) {
+  const stdioConfig = JSON.stringify({ mcpServers: { screeb: {
+    command: 'npx', args: ['-y', 'mcp-remote', resource, '--transport', 'http-only'],
+  } } }, null, 2);
   return frame(`<section class="panel setup">
     <div class="panel-heading">
       <p class="eyebrow">Bungie sign-in complete</p>
@@ -79,13 +80,13 @@ export function setupPage(account: string, resource: string) {
       <p id="copy-status" class="visually-hidden" aria-live="polite"></p>
     </div>
     <div class="client-steps">
-      <details open><summary>Codex desktop</summary>
-        <ol><li>Open <strong>Settings → MCP servers → Add server</strong>.</li>
-          <li>Use <strong>screeb</strong> as the name, select <strong>Streamable HTTP</strong>, and paste the URL above.</li>
-          <li>Save, restart if prompted, then select <strong>Authenticate</strong> for Screeb.</li></ol>
-      </details>
-      <details><summary>Other MCP clients</summary>
-        <p>Add a remote, Streamable HTTP server using the URL above. Choose OAuth if your client asks how to authenticate.</p>
+      <h2>Remote HTTP clients</h2>
+      <ol><li>Add a remote MCP server named <strong>screeb</strong>.</li>
+        <li>Select <strong>Streamable HTTP</strong>, paste the URL above, and use <strong>OAuth</strong> if asked.</li>
+        <li>Save the connection and approve it through Bungie when your client prompts you.</li></ol>
+      <details><summary>Clients that launch a local command (stdio)</summary>
+        <p>With Node.js available, use <a href="https://github.com/punkpeye/mcp-remote">mcp-remote</a> to connect to the same URL. Enter the command and arguments below in your client, or use this example if it accepts an <code>mcpServers</code> config.</p>
+        <pre tabindex="0" aria-label="Example stdio server configuration"><code>${escapeHtml(stdioConfig)}</code></pre>
       </details>
       <p class="caption">Your client opens its own approval screen. Choose gear access there if you want it to equip gear or save in-game loadouts.</p>
     </div>

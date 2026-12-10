@@ -77,7 +77,10 @@ test('the Worker binds clients to their own Bungie account and grants writes onl
     const setupContent = await setup.text();
     assert.match(setupContent, /Player 100/);
     assert.match(setupContent, /value="https:\/\/screeb\.example\/mcp"/);
-    assert.match(setupContent, /Codex desktop/);
+    assert.match(setupContent, /Remote HTTP clients/);
+    assert.match(setupContent, /Clients that launch a local command \(stdio\)/);
+    assert.match(setupContent, /mcp-remote/);
+    assert.doesNotMatch(setupContent, /Codex/);
     assert.doesNotMatch(setupContent, /upstream-100|refresh-100/);
     const signedOut = await request('/signout', formPost({}, { Cookie: siteSession, Origin: site }));
     assert.equal(signedOut.headers.get('Location'), '/');
@@ -131,6 +134,12 @@ test('the Worker binds clients to their own Bungie account and grants writes onl
 
     const reader = await signIn('100', false);
     const builder = await signIn('200', true);
+    for (const protocolVersion of ['2025-03-26', '2025-06-18', '2025-11-25']) {
+      const initialized = await mcp(reader, 'initialize', { protocolVersion, capabilities: {},
+        clientInfo: { name: 'Generic MCP client', version: '1.0.0' } });
+      assert.equal(initialized.protocolVersion, protocolVersion);
+      assert.ok(initialized.capabilities.tools);
+    }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) => name === 'save_loadout'));
     assert.ok((await mcp(builder, 'tools/list')).tools.some(({ name }) => name === 'save_loadout'));
     for (const [token, name] of [[reader, 'Player 100'], [builder, 'Player 200']]) {

@@ -4,7 +4,11 @@ A remotely hosted Destiny 2 MCP server on Cloudflare Workers. It gives your assi
 
 ## Connect
 
-Start at [Emotional Support Screeb](https://emotional-support-screeb.stefbbq.workers.dev/). Sign in with Bungie to land on the setup page, then copy its MCP URL into your client. The site signs you in for setup and your MCP client asks you to approve its own connection. For Codex CLI, use the same URL.
+Start at [Emotional Support Screeb](https://emotional-support-screeb.stefbbq.workers.dev/). Sign in with Bungie to land on the setup page. Add its URL as a **Streamable HTTP** MCP server and select **OAuth** if your client asks. Your MCP client will ask you to approve its own connection.
+
+For clients that launch a local stdio command, the setup page provides an [mcp-remote](https://github.com/punkpeye/mcp-remote) bridge configuration. It uses the same hosted URL and Bungie approval.
+
+For example, with Codex CLI:
 
 ```sh
 codex mcp add screeb --url https://emotional-support-screeb.stefbbq.workers.dev/mcp
