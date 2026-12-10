@@ -1,0 +1,10 @@
+.local/
+node-compile-cache/
+node_modules/
+.wrangler/
+.dev.vars*
+.env*
+.bungie-*
+!.dev.vars.example
+dist/
+*.tsbuildinfo

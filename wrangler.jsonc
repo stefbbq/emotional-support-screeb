@@ -1,0 +1,12 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "emotional-support-screeb",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public", "fetch_redirect_error"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d2ce3de21f5e46b59b343ff5cacf50ec" }],
+  "vars": { "MCP_RESOURCE": "https://emotional-support-screeb.stefbbq.workers.dev/mcp" },
+  "triggers": { "crons": ["47 8 * * *"] }
+}
