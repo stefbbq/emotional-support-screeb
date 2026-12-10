@@ -72,6 +72,7 @@ test('the Worker binds clients to their own Bungie account and grants writes onl
         scope: write ? 'destiny.read destiny.write' : 'destiny.read' });
       const consent = await request(`/authorize?${params}`);
       assert.equal(consent.status, 200);
+      assert.match(consent.headers.get('Content-Security-Policy'), /form-action 'self' https:\/\/www\.bungie\.net https:\/\/client\.example;/);
       const handle = (await consent.text()).match(/name="handle" value="([^"]+)"/)[1];
       const form = { handle, decision: 'approve', ...(write && { allowGear: 'on' }) };
       const withoutCookie = await request('/authorize', formPost(form));

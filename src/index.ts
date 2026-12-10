@@ -23,12 +23,13 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (character) => escapes[character]);
 }
 
-function page(body: string, incomingHeaders?: Headers, status = 200) {
+function page(body: string, incomingHeaders?: Headers, status = 200, consentRedirect?: URL) {
   const headers = new Headers(incomingHeaders);
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Cache-Control', 'no-store');
   headers.set('Referrer-Policy', 'no-referrer');
-  headers.set('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'");
+  const formTargets = consentRedirect ? ` https://www.bungie.net ${consentRedirect.origin}` : '';
+  headers.set('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`);
   headers.set('X-Content-Type-Options', 'nosniff');
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -80,7 +81,7 @@ async function authorize(request: Request, env: Env) {
           <p><label><input type="checkbox" name="allowGear"> Allow this client to move or equip gear and save loadouts</label></p>
           <button type="submit" name="decision" value="approve">Continue to Bungie</button>
           <button type="submit" name="decision" value="deny">Deny</button>
-        </form><p><a href="/privacy">Account access and privacy</a></p>`, consent.headers);
+        </form><p><a href="/privacy">Account access and privacy</a></p>`, consent.headers, 200, new URL(original.redirectUri));
     }
     if (request.method === 'POST' && url.pathname === '/authorize') {
       const body = await request.formData();
