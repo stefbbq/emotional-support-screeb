@@ -96,9 +96,8 @@ export function setupPage(account: string, resource: string) {
 
 export function consentPage(client: string, handle: string, headers: Headers, callback: URL) {
   return frame(`<section class="panel narrow">
-    <p class="eyebrow">MCP client access</p>
-    <h1>Connect ${escapeHtml(client)}.</h1>
-    <p class="lede">This client will be able to read your Destiny 2 characters, quests, inventory, and loadouts.</p>
+    <h1>Approve MCP access</h1>
+    <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, quests, inventory, and loadouts.</p>
     <form method="post" action="/authorize" class="consent-form">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <label class="check-option"><input type="checkbox" name="allowGear">
@@ -108,7 +107,7 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
         <button class="button secondary" type="submit" name="decision" value="deny">Deny</button></div>
       <p class="caption">After signing in, you’ll return to ${escapeHtml(callback.host)}.</p>
     </form>
-  </section>`, { title: 'Connect your MCP client', headers, consentRedirect: callback });
+  </section>`, { title: 'Approve MCP access', headers, consentRedirect: callback });
 }
 
 export function privacyPage() {

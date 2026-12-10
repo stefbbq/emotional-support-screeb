@@ -8,12 +8,7 @@ Start at [Emotional Support Screeb](https://emotional-support-screeb.stefbbq.wor
 
 For clients that launch a local stdio command, the setup page provides an [mcp-remote](https://github.com/punkpeye/mcp-remote) bridge configuration. It uses the same hosted URL and Bungie approval.
 
-For example, with Codex CLI:
-
-```sh
-codex mcp add screeb --url https://emotional-support-screeb.stefbbq.workers.dev/mcp
-codex mcp login screeb
-```
+Use `https://emotional-support-screeb.stefbbq.workers.dev/mcp` as the server URL.
 
 Approve the client, choose whether it can change gear, and sign in to Bungie. A read-only connection exposes quest progress, activity rotations, characters, inventory and in-game loadouts. A gear-enabled connection can transfer items through the vault, equip gear or an existing loadout, and snapshot equipped gear to a slot. Saving to an occupied slot requires an explicit overwrite. Bungie restricts some gear actions when a character is in an activity.
 
