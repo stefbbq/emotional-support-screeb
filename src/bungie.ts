@@ -67,10 +67,25 @@ export interface Definition {
   displayProperties?: { name?: string; description?: string };
   itemTypeDisplayName?: string;
   itemType?: number;
-  inventory?: { bucketTypeHash?: number };
+  classType?: number;
+  inventory?: { bucketTypeHash?: number; tierType?: number; tierTypeName?: string };
+  equippingBlock?: { uniqueLabelHash?: number; uniqueLabel?: string; ammoType?: number };
+  plug?: { plugCategoryIdentifier?: string; energyCost?: { energyCost?: number } };
+  sockets?: {
+    socketEntries?: SocketEntry[];
+    socketCategories?: Array<{ socketCategoryHash: number; socketIndexes: number[] }>;
+  };
+  reusablePlugItems?: Array<{ plugItemHash: number }>;
   setData?: { questLineName?: string };
   progressDescription?: string;
   activityLightLevel?: number;
+}
+
+export interface SocketEntry {
+  singleInitialItemHash?: number;
+  reusablePlugSetHash?: number;
+  randomizedPlugSetHash?: number;
+  reusablePlugItems?: Array<{ plugItemHash: number }>;
 }
 
 export interface LoadoutPresets {
@@ -115,6 +130,10 @@ export class BungieClient {
 
   profile<T>(membership: Membership, components: number[]): Promise<T> {
     return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/?components=${components.join(',')}`);
+  }
+
+  item<T>(membership: Membership, itemId: string, components: number[]): Promise<T> {
+    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/Item/${itemId}/?components=${components.join(',')}`);
   }
 
   definition(type: string, hash: number): Promise<Definition | undefined> {

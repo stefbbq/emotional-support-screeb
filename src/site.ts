@@ -115,6 +115,8 @@ export function privacyPage() {
     <p>The website keeps your display name in an encrypted, one-hour browser cookie to show your setup page. It discards the Bungie tokens from that website sign-in.</p>
     <h2>Connecting an MCP client</h2>
     <p>You approve each client separately. The connection can read Destiny 2 data and optionally change gear and loadouts. The Worker stores the Bungie tokens for that connection in an encrypted grant. Your MCP client receives the Destiny data it requests.</p>
+    <h2>Reviewing loot</h2>
+    <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Disconnecting</h2>
     <p>Remove Screeb from your MCP client and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net account settings. An active access token can last up to 30 minutes.</p>
   </article>`, { title: 'Privacy' });

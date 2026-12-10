@@ -8,6 +8,8 @@
   "preview_urls": false,
   "assets": { "directory": "./public" },
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "d2ce3de21f5e46b59b343ff5cacf50ec" }],
+  "durable_objects": { "bindings": [{ "name": "PLAYER_STATE", "class_name": "PlayerState" }] },
+  "migrations": [{ "tag": "player-state-v1", "new_sqlite_classes": ["PlayerState"] }],
   "vars": { "MCP_RESOURCE": "https://emotional-support-screeb.stefbbq.workers.dev/mcp" },
   "triggers": { "crons": ["47 8 * * *"] }
 }

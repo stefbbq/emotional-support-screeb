@@ -2,18 +2,20 @@ import {
   AuthorizationError, OAuthError, OAuthProvider, authorizationErrorRedirect, insufficientScope,
   type OAuthHelpers, type OAuthResourceContext, type TokenExchangeCallbackOptions,
 } from '@cloudflare/workers-oauth-provider';
-import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { BungieClient, BungieGrantExpired, exchangeBungieToken, type BungieGrant } from './bungie.ts';
+import { BungieGrantExpired, exchangeBungieToken, type BungieGrant } from './bungie.ts';
 import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
 } from './onboarding.ts';
 import { consentPage, landingPage, noticePage, privacyPage, setupPage } from './site.ts';
-import { createDestinyMcp } from './tools.ts';
+import { PlayerState } from './player-state.ts';
+
+export { PlayerState };
 
 interface Env extends OnboardingEnv {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
+  PLAYER_STATE: DurableObjectNamespace<PlayerState>;
 }
 
 interface AccessProps { accessToken: string }
@@ -134,14 +136,13 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } });
   const origin = request.headers.get('Origin');
   if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Origin not allowed', { status: 403 });
-  const server = createDestinyMcp(new BungieClient(env.BUNGIE_API_KEY, context.props.accessToken), scopes.includes(write));
-  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  try {
-    await server.connect(transport);
-    return await transport.handleRequest(request);
-  } finally {
-    await server.close();
-  }
+  if (!context.auth.userId) return new Response('Invalid account grant', { status: 401 });
+  const headers = new Headers(request.headers);
+  headers.delete('Authorization');
+  headers.delete('Cookie');
+  headers.set('x-screeb-bungie-token', context.props.accessToken);
+  headers.set('x-screeb-write', scopes.includes(write) ? '1' : '0');
+  return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));
 }
 
 function provider(env: Env) {

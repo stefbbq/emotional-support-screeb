@@ -14,6 +14,16 @@ Approve the client, choose whether it can change gear, and sign in to Bungie. A 
 
 Try “What should I do next on my Hunter?” or “Recommend a build using gear I own, then show me a free loadout slot.” If your inventory query returns a `nextOffset`, use it to continue paging. A filtered vault page can be empty while later pages still contain matches.
 
+## Build crafting and loot review
+
+Ask your client what to use for an activity. `get_build_inventory` lists owned candidates and copies across the account, and `inspect_build_item` shows actual weapon rolls, armor stats, and available mod or subclass sockets. A client can compare roles and tell you which items or plugs you still need.
+
+To apply a build, preview `equip_build`, then use it to move and equip the chosen gear. Apply rolled perks, free armor mods, and unlocked subclass options with `set_build_sockets`. Set prerequisite aspects before the fragments they unlock. An in-game slot can be saved with `save_loadout` and the expected item IDs and sockets, so a partial build cannot be saved by that flow. Gear actions require the gear permission approved for that client and Bungie generally requires the character to be in orbit, in a social space, or offline.
+
+To review a drop, ask about a specific item instance or ask `get_recent_loot` for current Postmaster gear and instances first seen since your last inventory check. The first refresh sets a baseline for future comparisons. Loot checkpoints store instance IDs for up to seven days. Bungie does not provide a drop timestamp for these items.
+
+The socket resolver adapts the approach used by [Destiny Zen](https://github.com/better-devils/destiny-zen). [Upstream license](LICENSE-DESTINY-ZEN)
+
 ## Bungie app
 
 Register a **Confidential** OAuth client in the [Bungie application portal](https://www.bungie.net/en/Application). Keep its status **Private** during setup and leave Origin blank.
@@ -28,7 +38,7 @@ Keep the Bungie key, OAuth client ID and OAuth client secret together from the s
 
 ## Deploy
 
-Requires Node 22 or later, a Cloudflare account with Workers and KV, and the Bungie app above. The checked-in `wrangler.jsonc` targets Stefan’s Worker and its OAuth KV namespace. For another account, change the Worker name or hostname as appropriate, set `MCP_RESOURCE` to the new `/mcp` URL, bind a separate KV namespace as `OAUTH_KV`, and update Bungie’s redirect URL. See [Cloudflare’s Workers authorization docs](https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/).
+Requires Node 22 or later, a Cloudflare account with Workers, KV and SQLite-backed Durable Objects, and the Bungie app above. The checked-in `wrangler.jsonc` targets Stefan’s Worker and its OAuth KV namespace. For another account, change the Worker name or hostname as appropriate, set `MCP_RESOURCE` to the new `/mcp` URL, bind a separate KV namespace as `OAUTH_KV`, and update Bungie’s redirect URL. Wrangler applies the per-player Durable Object migration. [Cloudflare’s Workers authorization docs](https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/)
 
 ```sh
 npm ci
