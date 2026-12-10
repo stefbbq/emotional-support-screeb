@@ -11,6 +11,7 @@ interface PageOptions {
   status?: number;
   consentRedirect?: URL;
   copyUrl?: boolean;
+  landing?: boolean;
 }
 
 function frame(body: string, options: PageOptions = {}) {
@@ -37,7 +38,7 @@ function frame(body: string, options: PageOptions = {}) {
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><i></i><i></i></span>${appName}</a>
     <nav aria-label="Main navigation"><a href="/privacy">Privacy</a></nav>
   </header>
-  <main class="wrap">${body}</main>
+  <main class="wrap${options.landing ? ' landing' : ''}">${body}</main>
 </body>
 </html>`, { headers, status: options.status ?? 200 });
 }
@@ -47,19 +48,16 @@ export function landingPage(signedIn: boolean, configured: boolean) {
     : configured ? '<a class="button primary" href="/signin">Sign in with Bungie <span aria-hidden="true">↗</span></a>'
     : '<p class="notice" role="status">Bungie sign-in is being configured.</p>';
   return frame(`<section class="hero" aria-labelledby="intro">
-    <div class="hero-copy">
-      <p class="eyebrow">Destiny 2 companion</p>
-      <h1 id="intro">Find your next run.<br><em>Build your next loadout.</em></h1>
-      <p class="lede">Connect Destiny 2 to your AI assistant for recommendations based on your quests, gear, and loadouts.</p>
-      <div class="actions">${action}</div>
-    </div>
-    <div class="hero-visual" aria-hidden="true"><img src="/assets/companion.jpg" alt="" width="900" height="1125" fetchpriority="high"></div>
+    <p class="eyebrow">Destiny 2 companion</p>
+    <h1 id="intro">Find your next run.<br><em>Build your next loadout.</em></h1>
+    <p class="lede">Connect Destiny 2 to your AI assistant for recommendations based on your quests, gear, and loadouts.</p>
+    <div class="actions">${action}</div>
   </section>
   <section class="features" aria-label="What Screeb can do">
     <article><span class="feature-mark" aria-hidden="true">✧</span><h2>Pick an activity</h2><p>Use your quest progress and the current rotation to decide what to play.</p></article>
     <article><span class="feature-mark" aria-hidden="true">◇</span><h2>Build from your vault</h2><p>Get recommendations based on gear you already own.</p></article>
     <article><span class="feature-mark" aria-hidden="true">⊞</span><h2>Save in-game loadouts</h2><p>Equip gear and save it to a loadout slot when you grant gear access.</p></article>
-  </section>`);
+  </section>`, { landing: true });
 }
 
 export function setupPage(account: string, resource: string) {
