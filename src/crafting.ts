@@ -1,6 +1,6 @@
 import { BungieClient, type Definition, type Membership } from './bungie.ts';
 import {
-  gearSlots, gearSummary, inventoryComponents, itemDefinition, listOwned, requireCharacter,
+  gearSlots, gearSummary, inventoryComponents, itemDefinition, listOwned, postmasterBucket, requireCharacter,
   type GearProfile, type ItemDetails, type OwnedItem,
 } from './inventory.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
@@ -145,8 +145,13 @@ export function transfer(client: BungieClient, membership: Membership, item: Pic
 
 export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
   changes: SocketChange[], preview: boolean) {
-  const profile = await client.profile<GearProfile>(membership, [200, 305]);
+  const profile = await client.profile<GearProfile>(membership, [200, 201, 205, 305]);
   const target = requireCharacter(profile, characterId);
+  // GetItem can retain the previous owner after a transfer. Use the character inventory for location.
+  const carriedItems = new Set([
+    ...(profile.characterEquipment?.data?.[characterId]?.items ?? []),
+    ...(profile.characterInventories?.data?.[characterId]?.items ?? []),
+  ].filter((item) => item.bucketHash !== postmasterBucket).map((item) => item.itemInstanceId));
   const itemIds = [...new Set(changes.map(({ itemId }) => itemId))];
   const loaded = new Map(await Promise.all(itemIds.map(async (id) => {
     const item = await client.item<ItemDetails>(membership, id, [305, 307, 310]);
@@ -164,7 +169,7 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
     const key = `${change.itemId}:${change.socketIndex}`;
     if (seen.has(key)) { problems.push({ ...change, reason: 'A socket can only have one requested plug per batch.' }); continue; }
     seen.add(key);
-    if (row.item.characterId !== characterId || !row.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
+    if (!carriedItems.has(change.itemId) || !row.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
       problems.push({ ...change, name, reason: 'Choose weapon, armor, or subclass gear on the selected character.' });
       continue;
     }

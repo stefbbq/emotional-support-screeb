@@ -80,7 +80,7 @@ test('players can review loot and safely build and save gear with their own Bung
       if (detailMatch) {
         assert.equal(detailMatch[1], member);
         const id = detailMatch[2];
-        return envelope({ characterId: player.vault.includes(id) ? null : '300', item: { data: items[id] },
+        return envelope({ characterId: id === '401' || player.vault.includes(id) ? null : '300', item: { data: items[id] },
           sockets: { data: itemSockets(player, id) }, reusablePlugs: { data: { plugs: id === '401' ? {
             0: [{ plugItemHash: 900, canInsert: true }, { plugItemHash: 901, canInsert: true }, { plugItemHash: 902, canInsert: false }],
           } : {} } } });
@@ -255,6 +255,9 @@ test('players can review loot and safely build and save gear with their own Bung
     const target = { characterId: '300' };
     const itemIds = ['401', '402', '403'];
     assert.equal((await call(builder, 'equip_build', { ...target, itemIds })).ready, true);
+    const vaultSockets = await call(builder, 'set_build_sockets', { ...target,
+      changes: [{ itemId: '401', socketIndex: 0, plugHash: 901 }] });
+    assert.equal(vaultSockets.ready, false);
     assert.deepEqual(gearActions, []);
     assert.equal((await call(builder, 'equip_build', { ...target, itemIds, preview: false })).complete, true);
     const sockets = [
