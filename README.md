@@ -4,7 +4,7 @@ A remotely hosted Destiny 2 MCP server on Cloudflare Workers. It gives your assi
 
 ## Connect
 
-Register `https://emotional-support-screeb.stefbbq.workers.dev/mcp` as a remote streamable HTTP MCP server. For Codex CLI, run these commands and complete the browser sign-in.
+Start at [Emotional Support Screeb](https://emotional-support-screeb.stefbbq.workers.dev/). Sign in with Bungie to land on the setup page, then copy its MCP URL into your client. The site signs you in for setup and your MCP client asks you to approve its own connection. For Codex CLI, use the same URL.
 
 ```sh
 codex mcp add screeb --url https://emotional-support-screeb.stefbbq.workers.dev/mcp
@@ -39,10 +39,11 @@ npx wrangler login
 npx wrangler secret put BUNGIE_API_KEY
 npx wrangler secret put BUNGIE_CLIENT_ID
 npx wrangler secret put BUNGIE_CLIENT_SECRET
+npx wrangler secret put ONBOARDING_SESSION_KEY
 npm run deploy
 ```
 
-Cloudflare prompts for each secret. Store production credentials in Worker Secrets. For local development, copy `.dev.vars.example` to `.dev.vars` and run `npm run dev`. Live Bungie OAuth needs an app with a redirect URL matching the environment exactly. The test suite exercises OAuth and MCP against a stubbed Bungie API in the local Workers runtime.
+Cloudflare prompts for each secret. Generate `ONBOARDING_SESSION_KEY` with `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"` and keep it with Worker Secrets. For local development, copy `.dev.vars.example` to `.dev.vars` and run `npm run dev`. Live Bungie OAuth needs an app with a redirect URL matching the environment exactly. The test suite exercises website sign-in, OAuth and MCP against a stubbed Bungie API in the local Workers runtime.
 
 ## Account access
 

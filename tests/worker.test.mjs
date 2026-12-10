@@ -17,7 +17,8 @@ test('the Worker binds clients to their own Bungie account and grants writes onl
     scriptPath: 'dist/index.js', modules: true, compatibilityDate: '2026-12-09',
     compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
     kvNamespaces: ['OAUTH_KV'],
-    bindings: { MCP_RESOURCE: resource, BUNGIE_API_KEY: 'test', BUNGIE_CLIENT_ID: 'test', BUNGIE_CLIENT_SECRET: 'test' },
+    bindings: { MCP_RESOURCE: resource, BUNGIE_API_KEY: 'test', BUNGIE_CLIENT_ID: 'test', BUNGIE_CLIENT_SECRET: 'test',
+      ONBOARDING_SESSION_KEY: Buffer.alloc(32, 1).toString('base64url') },
     outboundService: async (request) => {
       const url = new URL(request.url);
       assert.equal(url.hostname, 'www.bungie.net');
@@ -55,6 +56,32 @@ test('the Worker binds clients to their own Bungie account and grants writes onl
     const formPost = (body, headers = {}) => ({ method: 'POST', redirect: 'manual',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
       body: new URLSearchParams(body).toString() });
+
+    const landing = await request('/');
+    assert.match(await landing.text(), /Sign in with Bungie/);
+    const loggedOutSetup = await request('/setup', { redirect: 'manual' });
+    assert.equal(loggedOutSetup.headers.get('Location'), '/');
+    const siteSignIn = await request('/signin', { redirect: 'manual' });
+    const siteState = new URL(siteSignIn.headers.get('Location')).searchParams.get('state');
+    assert.match(siteState, /^site-/);
+    const siteReturn = `/auth/bungie/callback?code=100&state=${encodeURIComponent(siteState)}`;
+    const unsigned = await request(siteReturn, { redirect: 'manual' });
+    assert.equal(unsigned.status, 400);
+    const signedIn = await request(siteReturn, { redirect: 'manual', headers: { Cookie: cookies(siteSignIn) } });
+    assert.equal(signedIn.headers.get('Location'), '/setup');
+    assert.equal(signedIn.headers.get('Referrer-Policy'), 'no-referrer');
+    const siteSession = cookies(signedIn);
+    assert.match(siteSession, /__Host-screeb-setup=/);
+    assert.doesNotMatch(siteSession, /upstream-100|refresh-100|Player 100/);
+    const setup = await request('/setup', { headers: { Cookie: siteSession } });
+    const setupContent = await setup.text();
+    assert.match(setupContent, /Player 100/);
+    assert.match(setupContent, /value="https:\/\/screeb\.example\/mcp"/);
+    assert.match(setupContent, /Codex desktop/);
+    assert.doesNotMatch(setupContent, /upstream-100|refresh-100/);
+    const signedOut = await request('/signout', formPost({}, { Cookie: siteSession, Origin: site }));
+    assert.equal(signedOut.headers.get('Location'), '/');
+    assert.match(signedOut.headers.get('Set-Cookie'), /__Host-screeb-setup=;[^,]+Max-Age=0/);
 
     const challengeResponse = await request('/mcp', jsonPost({}));
     assert.equal(challengeResponse.status, 401);

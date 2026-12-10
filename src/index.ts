@@ -3,41 +3,25 @@ import {
   type OAuthHelpers, type OAuthResourceContext, type TokenExchangeCallbackOptions,
 } from '@cloudflare/workers-oauth-provider';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { BungieClient, BungieGrantExpired, exchangeBungieToken, type BungieGrant, type BungieSecrets } from './bungie.ts';
+import { BungieClient, BungieGrantExpired, exchangeBungieToken, type BungieGrant } from './bungie.ts';
+import {
+  beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
+  isSiteSignIn, readSiteAccount, type OnboardingEnv,
+} from './onboarding.ts';
+import { consentPage, landingPage, noticePage, privacyPage, setupPage } from './site.ts';
 import { createDestinyMcp } from './tools.ts';
 
-interface Env extends BungieSecrets {
-  MCP_RESOURCE: string;
+interface Env extends OnboardingEnv {
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
 }
 
 interface AccessProps { accessToken: string }
 
-const callback = '/auth/bungie/callback';
 const read = 'destiny.read';
 const write = 'destiny.write';
 
-function escapeHtml(value: string) {
-  const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  return value.replace(/[&<>"']/g, (character) => escapes[character]);
-}
-
-function page(body: string, incomingHeaders?: Headers, status = 200, consentRedirect?: URL) {
-  const headers = new Headers(incomingHeaders);
-  headers.set('Content-Type', 'text/html; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
-  headers.set('Referrer-Policy', 'no-referrer');
-  const formTargets = consentRedirect ? ` https://www.bungie.net ${consentRedirect.origin}` : '';
-  headers.set('Content-Security-Policy', `default-src 'none'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`);
-  headers.set('X-Content-Type-Options', 'nosniff');
-  return new Response(`<!doctype html><html lang="en"><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Emotional Support Screeb</title><main><h1>Emotional Support Screeb</h1>${body}</main></html>`,
-  { headers, status });
-}
-
-function redirect(location: string, headers: Headers) {
+function redirect(location: string, headers = new Headers()) {
   headers.set('Location', location);
   headers.set('Cache-Control', 'no-store');
   headers.set('Referrer-Policy', 'no-referrer');
@@ -51,56 +35,58 @@ function ready(env: Env) {
 async function authorize(request: Request, env: Env) {
   const oauth = env.OAUTH_PROVIDER;
   const url = new URL(request.url);
-  const callbackUrl = new URL(callback, env.MCP_RESOURCE).href;
+  const callbackUrl = new URL(bungieCallback, env.MCP_RESOURCE).href;
+  const siteReady = ready(env) && Boolean(env.ONBOARDING_SESSION_KEY);
   if (request.method === 'GET' && url.pathname === '/') {
-    return page(`<p>Destiny 2 recommendations, gear and in-game loadouts.</p>
-      <p>Add <code>${escapeHtml(env.MCP_RESOURCE)}</code> to your MCP client, then sign in with Bungie.</p>
-      ${ready(env) ? '' : '<p>Bungie sign-in setup is pending.</p>'}
-      <p><a href="/privacy">Account access and privacy</a></p>`);
+    return landingPage(Boolean(await readSiteAccount(request, env)), siteReady);
   }
-  if (request.method === 'GET' && url.pathname === '/privacy') {
-    return page(`<p>The server accesses the Destiny account you authorize on Bungie.
-      Each MCP client must be approved separately. Gear and loadout actions require a separate permission in that approval.</p>
-      <p>Cloudflare stores the grant and Bungie tokens encrypted to maintain the connection.
-      Authorized Destiny data is sent to the MCP client when it requests it.</p>
-      <p>To disconnect, remove the server from the MCP client and revoke Emotional Support Screeb under
-      Authorized Applications in your Bungie.net account settings. Active access tokens can last up to 30 minutes.</p>`);
+  if (request.method === 'GET' && url.pathname === '/privacy') return privacyPage();
+  if (request.method === 'GET' && url.pathname === '/setup') {
+    const account = await readSiteAccount(request, env);
+    return account ? setupPage(account, env.MCP_RESOURCE) : redirect('/');
   }
-  if (url.pathname !== '/authorize' && url.pathname !== callback) return new Response('Not found', { status: 404 });
-  if (!ready(env)) return page('<p>Bungie sign-in setup is pending.</p>', undefined, 503);
+  if (request.method === 'POST' && url.pathname === '/signout') {
+    if (request.headers.get('Origin') !== url.origin) return new Response('Origin not allowed', { status: 403 });
+    return redirect('/', clearSiteAccount());
+  }
 
   try {
+    if (request.method === 'GET' && url.pathname === '/signin') {
+      if (!siteReady) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
+      const signIn = await beginSiteSignIn(env);
+      return redirect(signIn.url, signIn.headers);
+    }
+    if (request.method === 'GET' && url.pathname === bungieCallback && isSiteSignIn(url)) {
+      const signIn = await finishSiteSignIn(request, url, env);
+      if (signIn.status === 'signed-in') return redirect('/setup', signIn.headers);
+      if (signIn.status === 'cancelled') return noticePage('Sign-in canceled', 'You can restart Bungie sign-in when you’re ready.', 400,
+        { headers: signIn.headers, siteSignIn: true });
+      return noticePage('Sign-in expired', 'Start again in the same browser to complete your Bungie sign-in.', 400, { siteSignIn: true });
+    }
+
+    if (url.pathname !== '/authorize' && url.pathname !== bungieCallback) return new Response('Not found', { status: 404 });
+    if (!ready(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
     if (request.method === 'GET' && url.pathname === '/authorize') {
       const original = await oauth.parseAuthRequest(request);
       const client = await oauth.lookupClient(original.clientId);
       const consent = await oauth.beginConsent(original);
-      return page(`<p><strong>${escapeHtml(client?.clientName ?? 'MCP client')}</strong> wants to connect to your Destiny 2 account.</p>
-        <p>Read access includes characters, inventory, progression and loadouts. You’ll sign in on Bungie.net.</p>
-        <form method="post" action="/authorize">
-          <input type="hidden" name="handle" value="${escapeHtml(consent.handle)}">
-          <p><label><input type="checkbox" name="allowGear"> Allow this client to move or equip gear and save loadouts</label></p>
-          <button type="submit" name="decision" value="approve">Continue to Bungie</button>
-          <button type="submit" name="decision" value="deny">Deny</button>
-        </form><p><a href="/privacy">Account access and privacy</a></p>`, consent.headers, 200, new URL(original.redirectUri));
+      return consentPage(client?.clientName ?? 'MCP client', consent.handle, consent.headers, new URL(original.redirectUri));
     }
     if (request.method === 'POST' && url.pathname === '/authorize') {
       const body = await request.formData();
       const handle = body.get('handle');
-      if (typeof handle !== 'string') return page('<p>Start again from your MCP client.</p>', undefined, 400);
+      if (typeof handle !== 'string') return noticePage('Approval expired', 'Start again from your MCP client.', 400);
       if (body.get('decision') === 'deny') {
         const denied = await oauth.denyConsent(request, handle);
         return redirect(denied.redirectTo, denied.headers);
       }
-      if (body.get('decision') !== 'approve') return page('<p>Choose whether to continue.</p>', undefined, 400);
+      if (body.get('decision') !== 'approve') return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400);
       const scopes = body.has('allowGear') ? [read, write] : [read];
       const approved = await oauth.approveConsent(request, handle, { scope: scopes });
       const upstream = await oauth.beginUpstream(approved.request, { data: scopes, headers: approved.headers });
-      const bungie = new URL('https://www.bungie.net/en/oauth/authorize');
-      bungie.search = new URLSearchParams({ client_id: env.BUNGIE_CLIENT_ID, response_type: 'code',
-        state: upstream.state, redirect_uri: callbackUrl }).toString();
-      return redirect(bungie.href, upstream.headers);
+      return redirect(bungieAuthorizeUrl(env, upstream.state), upstream.headers);
     }
-    if (request.method === 'GET' && url.pathname === callback) {
+    if (request.method === 'GET' && url.pathname === bungieCallback) {
       const upstream = await oauth.finishUpstream<string[]>(request);
       const code = url.searchParams.get('code');
       if (!code || url.searchParams.has('error')) {
@@ -115,7 +101,9 @@ async function authorize(request: Request, env: Env) {
   } catch (error) {
     if (error instanceof AuthorizationError && error.redirectTo) return redirect(error.redirectTo, new Headers());
     const known = error instanceof AuthorizationError || error instanceof BungieGrantExpired;
-    return page('<p>Sign-in could not be completed. Start again from your MCP client.</p>', undefined, known ? 400 : 503);
+    const siteSignIn = url.pathname === '/signin' || isSiteSignIn(url);
+    return noticePage('Sign-in interrupted', siteSignIn ? 'Try Bungie sign-in again from this browser.' : 'Start sign-in again from your MCP client.',
+      known ? 400 : 503, { siteSignIn });
   }
 }
 
