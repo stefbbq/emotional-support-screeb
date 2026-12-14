@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -24,8 +24,8 @@
         ],
         "brandColor": "#7652A0",
         "brandColorDark": "#DABAFB",
-        "composerIcon": "./assets/screeb.png",
-        "logo": "./assets/screeb.png"
+        "composerIcon": "./assets/screeb-v2.png",
+        "logo": "./assets/screeb-v2.png"
       },
       "review": {
         "commerce": false,
@@ -82,7 +82,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds personalized next steps, Guardian Rank progress and Prismatic adventure rewards alongside loot review and loadout planning. Updates the listing subtitle and review scenarios."
+        "release_notes": "Adds personalized next steps, Guardian Rank progress and Prismatic adventure rewards alongside loot review and loadout planning. Includes the new Screeb icon."
       }
     }
   }

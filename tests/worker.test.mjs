@@ -195,7 +195,10 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.match(text, /Delete data and disconnect/);
     }
     assert.match(await (await request('/terms')).text(), /Terms of use/);
-    assert.match(await landing.text(), /Sign in with Bungie/);
+    const homeContent = await landing.text();
+    assert.match(homeContent, /Sign in with Bungie/);
+    assert.match(homeContent, /rel="icon"[^>]+screeb\.svg/);
+    assert.match(homeContent, /<img src="\/assets\/screeb\.svg"/);
     const loggedOutSetup = await request('/setup', { redirect: 'manual' });
     assert.equal(loggedOutSetup.headers.get('Location'), '/');
     const siteSignIn = await request('/signin', { redirect: 'manual' });

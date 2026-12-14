@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <title>Emotional Support Screeb</title>
+  <path fill="#a77bd6" d="M10 65H90V76Q90 94 72 94Q68 94 66 90Q65 94 60 94H56Q51 94 50 90Q49 94 44 94H40Q35 94 34 90Q32 94 28 94Q10 94 10 76Z"/>
+  <defs>
+    <g id="boils">
+      <circle cx="29" cy="21" r="5.8"/>
+      <circle cx="48" cy="15.5" r="11"/>
+      <circle cx="69" cy="18.5" r="7.5"/>
+    </g>
+    <mask id="gap" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="white"/>
+      <use href="#boils" stroke="black" stroke-width="5" fill="black"/>
+    </mask>
+  </defs>
+  <path mask="url(#gap)" fill="#d9b9fb" d="M10 39Q10 19 30 19H70Q90 19 90 39V71Q90 84 80 86Q80 91 75 91H73Q68 91 68 86H64Q64 91 59 91H57Q52 91 52 86H48Q48 91 43 91H41Q36 91 36 86H32Q32 91 27 91H25Q20 91 20 86Q10 84 10 71Z"/>
+  <use href="#boils" fill="#60beff"/>
+  <g fill="#100d17">
+    <ellipse cx="37.5" cy="53" rx="5.5" ry="9" transform="rotate(-12 37.5 53)"/>
+    <ellipse cx="62.5" cy="53" rx="5.5" ry="9" transform="rotate(12 62.5 53)"/>
+  </g>
+</svg>

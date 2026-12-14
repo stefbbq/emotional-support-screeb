@@ -32,7 +32,7 @@ function Write-ScreebPackage([string]$platform, [hashtable]$files) {
 }
 
 $skill = 'skills/destiny-loadouts/SKILL.md'
-$icon = Join-Path $source 'assets/screeb.png'
+$icon = Join-Path $source 'assets/screeb-v2.png'
 $claudeManifest = Join-Path $dist 'claude-plugin.json'
 $claude | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $claudeManifest -Encoding utf8NoBOM
 Write-ScreebPackage 'claude' @{
@@ -42,20 +42,9 @@ Write-ScreebPackage 'claude' @{
 Write-ScreebPackage 'chatgpt' @{
     'plugin.json' = Join-Path $source 'plugin.json'
     'mcp.json' = Join-Path $source 'mcp.json'
-    'assets/screeb.png' = $icon
+    'assets/screeb-v2.png' = $icon
     $skill = Join-Path $source $skill
 }
 
-# Export the existing app icon at the pixel dimensions required by Connected Console.
-Add-Type -AssemblyName System.Drawing
-$original = [System.Drawing.Image]::FromFile($icon)
-try {
-    $output = [System.Drawing.Bitmap]::new($original, 512, 512)
-    try {
-        $output.Save((Join-Path $dist 'screeb-512.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-    } finally {
-        $output.Dispose()
-    }
-} finally {
-    $original.Dispose()
-}
+# The directory portals accept the same transparent 512px mark.
+Copy-Item -LiteralPath $icon -Destination (Join-Path $dist 'screeb-512.png') -Force

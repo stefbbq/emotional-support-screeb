@@ -6,6 +6,7 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 | --- | --- |
 | Name | Emotional Support Screeb |
 | Publisher | stefbbq |
+| Directory icon | `dist/screeb-512.png` |
 | Website | https://emotional-support-screeb.stefbbq.workers.dev/ |
 | MCP server | https://emotional-support-screeb.stefbbq.workers.dev/mcp |
 | Support | https://emotional-support-screeb.stefbbq.workers.dev/support |
