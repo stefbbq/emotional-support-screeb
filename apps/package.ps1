@@ -32,7 +32,9 @@ function Write-ScreebPackage([string]$platform, [hashtable]$files) {
 }
 
 $skill = 'skills/destiny-loadouts/SKILL.md'
-$icon = Join-Path $source 'assets/screeb-v2.png'
+$iconPath = $manifest.extensions.'com.openai'.interface.logo -replace '^\./', ''
+if ($iconPath -notmatch '^assets/[a-z0-9-]+\.png$') { throw 'Invalid plugin logo path' }
+$icon = Join-Path $source $iconPath
 $claudeManifest = Join-Path $dist 'claude-plugin.json'
 $claude | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $claudeManifest -Encoding utf8NoBOM
 Write-ScreebPackage 'claude' @{
@@ -42,7 +44,7 @@ Write-ScreebPackage 'claude' @{
 Write-ScreebPackage 'chatgpt' @{
     'plugin.json' = Join-Path $source 'plugin.json'
     'mcp.json' = Join-Path $source 'mcp.json'
-    'assets/screeb-v2.png' = $icon
+    $iconPath = $icon
     $skill = Join-Path $source $skill
 }
 
