@@ -156,7 +156,7 @@ export async function nextSteps(client: BungieClient, args: NextStepsInput) {
     .filter(c => !args.className || classes[c.classType] === args.className)
     .sort((a, b) => Date.parse(b.dateLastPlayed) - Date.parse(a.dateLastPlayed));
   const character = args.characterId ? requireCharacter(profile, args.characterId) : candidates[0];
-  if (!character || !candidates.includes(character)) throw new Error('No matching character. Check get_characters.');
+  if (!character || !candidates.includes(character)) throw new Error('No matching character on this Destiny membership.');
   const { characterId, classType, light } = character;
   const [rank, prismatic, quests] = await Promise.all([
     includeRank ? rankProgress(client, profile, characterId) : undefined,

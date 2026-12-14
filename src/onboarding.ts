@@ -27,11 +27,17 @@ async function sessionKey(env: OnboardingEnv) {
   return crypto.subtle.importKey('raw', decode(env.ONBOARDING_SESSION_KEY), 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
+function cookieContext(env: OnboardingEnv, name: string) {
+  // Legacy setup cookies authenticated only a display name, never an account ID.
+  const purpose = name === sessionCookie ? 'screeb-account-v2' : name;
+  return encoder.encode(`${purpose}:${new URL(env.MCP_RESOURCE).origin}`);
+}
+
 async function seal(env: OnboardingEnv, purpose: string, value: string, maxAge: number) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * 1000 }));
   const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv,
-    additionalData: encoder.encode(`${purpose}:${new URL(env.MCP_RESOURCE).origin}`) }, await sessionKey(env), payload);
+    additionalData: cookieContext(env, purpose) }, await sessionKey(env), payload);
   return `${encode(iv)}.${encode(new Uint8Array(ciphertext))}`;
 }
 
@@ -43,7 +49,7 @@ async function readCookie(request: Request, env: OnboardingEnv, name: string) {
     const [iv, ciphertext, extra] = entry.slice(name.length + 1).split('.');
     if (!iv || !ciphertext || extra !== undefined || ciphertext.length > 4096) return undefined;
     const plaintext = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: decode(iv),
-      additionalData: encoder.encode(`${name}:${new URL(env.MCP_RESOURCE).origin}`) }, await sessionKey(env), decode(ciphertext));
+      additionalData: cookieContext(env, name) }, await sessionKey(env), decode(ciphertext));
     const data: { value: string; expiresAt: number } = JSON.parse(decoder.decode(plaintext));
     return data.expiresAt > Date.now() && typeof data.value === 'string' ? data.value : undefined;
   } catch {
@@ -55,8 +61,23 @@ function cookie(name: string, value: string, maxAge: number) {
   return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-export function readSiteAccount(request: Request, env: OnboardingEnv) {
-  return readCookie(request, env, sessionCookie);
+export interface SiteAccount {
+  name: string;
+  userId: string;
+  nonce: string;
+  signedInAt: number;
+}
+
+export async function readSiteAccount(request: Request, env: OnboardingEnv): Promise<SiteAccount | undefined> {
+  const raw = await readCookie(request, env, sessionCookie);
+  if (!raw) return undefined;
+  try {
+    const account = JSON.parse(raw) as SiteAccount;
+    if (typeof account.name === 'string' && /^\d{1,20}$/.test(account.userId) &&
+        typeof account.nonce === 'string' && Number.isSafeInteger(account.signedInAt)) return account;
+  } catch {
+    return undefined;
+  }
 }
 
 export function bungieAuthorizeUrl(env: OnboardingEnv, state: string) {
@@ -87,7 +108,8 @@ export async function finishSiteSignIn(request: Request, url: URL, env: Onboardi
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href });
   const account = await new BungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined);
   const name = account?.bungieNetUser.displayName?.trim().slice(0, 96) || 'Bungie account';
-  const sealed = await seal(env, sessionCookie, name, sessionSeconds);
+  const session: SiteAccount = { name, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() };
+  const sealed = await seal(env, sessionCookie, JSON.stringify(session), sessionSeconds);
   headers.append('Set-Cookie', cookie(sessionCookie, sealed, sessionSeconds));
   return { status: 'signed-in', headers } as const;
 }

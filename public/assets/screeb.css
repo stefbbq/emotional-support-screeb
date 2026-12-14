@@ -191,7 +191,9 @@ details p { color: var(--muted); margin: 10px 0 2px; }
 pre { margin: 12px 0 1px; padding: 14px; overflow: auto; background: #130f1b; border: 1px solid var(--border); border-radius: 9px; text-align: start; }
 code { font: .85rem / 1.55 var(--mono); }
 
-.sign-out { margin-top: 20px; }
+.sign-out { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.prose .consent-form + h2 { border-top: 1px solid var(--border); padding-top: 24px; }
+.prose p[role="status"] { color: var(--accent); }
 .text-button { border: 0; padding: 0; color: var(--accent); background: transparent; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
 .consent-form { margin-top: 22px; }
 .check-option { display: flex; gap: 13px; align-items: flex-start; padding: 16px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 20px; text-align: start; cursor: pointer; }

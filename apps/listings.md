@@ -29,6 +29,15 @@ Upload `emotional-support-screeb-chatgpt.zip` in [Plugins](https://platform.open
 
 Start with [preview access](https://connected.google.com/console/help/?apply). In [Connected Console](https://connected.google.com/console), choose Gemini and MCP server. Use `screeb-512.png` for the icon. Set the single public verification token from Google's downloaded file with `npx wrangler secret put GOOGLE_CONNECTED_APPS_TOKEN`. Confirm it appears in `verification_tokens` at `/.well-known/google-connected-apps`. Choose client ID metadata or dynamic registration and confirm Google's app-specific callbacks during registration. Sync the intended tools, test with invited accounts and provide dedicated test access to the reviewer. [Connected Console guide](https://developers.google.com/connected-apps/gpc/perform-the-steps)
 
+### Gemini review
+
+After preview access is granted, confirm with Google which category and operations cover a Destiny 2 companion. Document the Bungie API permissions and original functionality, including how Screeb ranks objectives, matches missing abilities to adventures, groups duplicate items and verifies a complete build before saving it. Review [platform policies](https://developers.google.com/connected-apps/connected-apps-policy) and [category guidance](https://developers.google.com/connected-apps/mcp/vertical-journeys) before publishing.
+
+1. Sync the fixed tool catalog using a dedicated review account with gear access so all 18 tools are visible. Only enable operations Google approves for the category. Resync whenever descriptions, parameters or annotations change.
+2. Verify that **User confirmation required** is selected for `get_recent_loot`, `apply_build`, `equip_build`, `set_build_sockets`, `transfer_gear`, `equip_gear`, `equip_loadout` and `save_loadout`. The loot tool updates a private checkpoint. The seven gear tools require the optional gear permission.
+3. Test both consent levels. Verify that declining a confirmation leaves state unchanged. Check that a read-only connection cannot execute gear actions, even if the console has a snapshot of the full catalog.
+4. With a disposable review account, test clearing history and disconnecting from the website. Verify that an old connection loses access and a new authorization starts with an empty history.
+
 ### Description
 
 Plan your next Destiny 2 activity, check Guardian Rank progress, find missing Prismatic abilities and build loadouts with gear from your vault.

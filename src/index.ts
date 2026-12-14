@@ -7,8 +7,8 @@ import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
 } from './onboarding.ts';
-import { consentPage, landingPage, noticePage, privacyPage, setupPage, supportPage, termsPage } from './site.ts';
-import { PlayerState } from './player-state.ts';
+import { accountPage, consentPage, landingPage, noticePage, privacyPage, setupPage, supportPage, termsPage } from './site.ts';
+import { grantLifetimeSeconds, PlayerState } from './player-state.ts';
 
 export { PlayerState };
 
@@ -20,7 +20,7 @@ interface Env extends OnboardingEnv {
   PLAYER_STATE: DurableObjectNamespace<PlayerState>;
 }
 
-interface AccessProps { accessToken: string }
+interface AccessProps { accessToken: string; authorizedAt?: number }
 
 const read = 'destiny.read';
 const write = 'destiny.write';
@@ -34,6 +34,39 @@ function redirect(location: string, headers = new Headers()) {
 
 function ready(env: Env) {
   return Boolean(env.BUNGIE_API_KEY && env.BUNGIE_CLIENT_ID && env.BUNGIE_CLIENT_SECRET);
+}
+
+async function manageData(request: Request, env: Env) {
+  const account = await readSiteAccount(request, env);
+  if (!account) return redirect('/');
+  const player = env.PLAYER_STATE.getByName(account.userId);
+  if (request.method === 'GET') {
+    if (!await player.authorized(account.signedInAt)) return redirect('/', clearSiteAccount());
+    return accountPage(account, await player.hasLootHistory());
+  }
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405 });
+  if (request.headers.get('Origin') !== new URL(env.MCP_RESOURCE).origin) return new Response('Forbidden', { status: 403 });
+  const form = await request.formData();
+  const action = form.get('action');
+  if (form.get('nonce') !== account.nonce || form.get('confirm') !== action || (action !== 'loot' && action !== 'all')) {
+    return new Response('Confirmation required', { status: 403 });
+  }
+  const disconnect = action === 'all';
+  // Snapshot the grants first, so a new sign-in after deletion survives cleanup.
+  const ids: string[] = [];
+  if (disconnect) {
+    let cursor: string | undefined;
+    do {
+      const grants = await env.OAUTH_PROVIDER.listUserGrants(account.userId, { cursor });
+      ids.push(...grants.items.map(grant => grant.id));
+      cursor = grants.cursor;
+    } while (cursor);
+  }
+  if (!await player.clearPlayerData(disconnect, account.signedInAt)) return redirect('/', clearSiteAccount());
+  if (!disconnect) return redirect('/account');
+  for (const id of ids) await env.OAUTH_PROVIDER.revokeGrant(id, account.userId);
+  return noticePage('Screeb data deleted', 'Your loot history was cleared and Screeb connections were revoked. Remove Screeb from your assistants and revoke it under Authorized Applications on Bungie.net. Your Destiny gear and loadouts are unchanged.', 200,
+    { headers: clearSiteAccount() });
 }
 
 async function authorize(request: Request, env: Env) {
@@ -55,7 +88,7 @@ async function authorize(request: Request, env: Env) {
   }
   if (request.method === 'GET' && url.pathname === '/setup') {
     const account = await readSiteAccount(request, env);
-    return account ? setupPage(account, env.MCP_RESOURCE) : redirect('/');
+    return account ? setupPage(account.name, env.MCP_RESOURCE) : redirect('/');
   }
   if (request.method === 'POST' && url.pathname === '/signout') {
     if (request.headers.get('Origin') !== url.origin) return new Response('Origin not allowed', { status: 403 });
@@ -63,6 +96,7 @@ async function authorize(request: Request, env: Env) {
   }
 
   try {
+    if (url.pathname === '/account') return await manageData(request, env);
     if (request.method === 'GET' && url.pathname === '/signin') {
       if (!siteReady) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
       const signIn = await beginSiteSignIn(env);
@@ -106,11 +140,13 @@ async function authorize(request: Request, env: Env) {
       }
       const grant = await exchangeBungieToken(env, { grant_type: 'authorization_code', code, redirect_uri: callbackUrl });
       const completed = await oauth.completeAuthorization({ request: upstream.request, userId: grant.membershipId,
-        metadata: {}, scope: upstream.data, props: grant });
+        metadata: {}, scope: upstream.data, props: { ...grant, authorizedAt: Date.now() } });
       return redirect(completed.redirectTo, upstream.headers);
     }
     return new Response('Method not allowed', { status: 405 });
   } catch (error) {
+    if (url.pathname === '/account') return noticePage('Couldn’t confirm deletion',
+      'Some changes may have completed. Sign in again, open Manage Screeb data and retry.', 503, { siteSignIn: true });
     if (error instanceof AuthorizationError && error.redirectTo) return redirect(error.redirectTo, new Headers());
     const known = error instanceof AuthorizationError || error instanceof BungieGrantExpired;
     const siteSignIn = url.pathname === '/signin' || isSiteSignIn(url);
@@ -121,6 +157,10 @@ async function authorize(request: Request, env: Env) {
 
 async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
   let grant = options.props as BungieGrant;
+  const authorizedAt = (options.props as AccessProps).authorizedAt ?? 0;
+  if (!await options.env.PLAYER_STATE.getByName(options.userId).authorized(authorizedAt)) {
+    throw new OAuthError('invalid_grant', { description: 'Screeb access was revoked.' });
+  }
   if (grant.accessExpiresAt - Date.now() < 120_000) {
     try {
       const updated = await exchangeBungieToken(options.env, { grant_type: 'refresh_token', refresh_token: grant.refreshToken });
@@ -135,7 +175,7 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
   }
   const ttl = Math.min(1800, Math.floor((grant.accessExpiresAt - Date.now()) / 1000) - 60);
   if (ttl < 60) throw new OAuthError('temporarily_unavailable', { description: 'Bungie issued an access token with too little time remaining.', statusCode: 503 });
-  return { newProps: grant, accessTokenProps: { accessToken: grant.accessToken } satisfies AccessProps,
+  return { newProps: { ...grant, authorizedAt }, accessTokenProps: { accessToken: grant.accessToken, authorizedAt } satisfies AccessProps,
     accessTokenTTL: ttl };
 }
 
@@ -151,6 +191,7 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   headers.delete('Authorization');
   headers.delete('Cookie');
   headers.set('x-screeb-bungie-token', context.props.accessToken);
+  headers.set('x-screeb-authorized-at', String(context.props.authorizedAt ?? 0));
   headers.set('x-screeb-write', scopes.includes(write) ? '1' : '0');
   return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));
 }
@@ -167,6 +208,7 @@ function provider(env: Env) {
     resourceMetadata: { resource: env.MCP_RESOURCE, resource_name: 'Emotional Support Screeb' },
     scopesSupported: [read, write],
     requiredScopes: [read],
+    refreshTokenTTL: grantLifetimeSeconds,
     tokenExchangeCallback: refreshGrant,
   });
 }

@@ -79,6 +79,8 @@ Cloudflare prompts for each secret. Generate `ONBOARDING_SESSION_KEY` with `node
 
 ## Account access
 
-Each MCP client gets its own grant and optional gear permissions. The Worker keeps Bungie refresh tokens in encrypted grant properties and sends only the upstream access token to its MCP tool handler. To disconnect, remove the server in the MCP client and revoke the Bungie app under your linked account’s authorized applications.
+Each MCP client gets its own grant and optional gear permissions. The Worker keeps Bungie refresh tokens in encrypted grant properties and sends only the upstream access token to its MCP tool handler. Loot refreshes update a private checkpoint even on connections without gear permissions. Clients can request `refresh: false` to leave it unchanged.
+
+Sign in on the website and open [Manage Screeb data](https://emotional-support-screeb.stefbbq.workers.dev/account) to clear loot history or delete data and disconnect all assistants. The latter revokes Screeb grants and clears the current browser session. A per-account cutoff timestamp blocks older credentials for 31 days, covering the 30-day grant lifetime. Remove Screeb in your MCP clients and revoke the app under Authorized Applications on Bungie.net. Chats and Destiny loadouts remain with those services.
 
 Emotional Support Screeb is an independent project and is unaffiliated with Bungie.

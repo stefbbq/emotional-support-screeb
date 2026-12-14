@@ -1,3 +1,5 @@
+import type { SiteAccount } from './onboarding.ts';
+
 const appName = 'Emotional Support Screeb';
 
 export function escapeHtml(value: string) {
@@ -88,18 +90,42 @@ export function setupPage(account: string, resource: string) {
       </details>
       <p class="caption">Your client opens its own approval screen. Choose gear access there if you want it to equip gear or save in-game loadouts.</p>
     </div>
-    <form class="sign-out" method="post" action="/signout"><button class="text-button" type="submit">Sign out of this site</button></form>
+    <form class="sign-out" method="post" action="/signout"><a class="text-button" href="/account">Manage Screeb data</a>
+      <button class="text-button" type="submit">Sign out of this site</button></form>
   </section>`, { title: 'MCP setup', copyUrl: true });
+}
+
+export function accountPage(account: SiteAccount, hasLoot: boolean) {
+  const confirmation = (action: 'all' | 'loot', label: string, button: string) => `
+    <form method="post" action="/account" class="consent-form">
+      <input type="hidden" name="nonce" value="${escapeHtml(account.nonce)}">
+      <label class="check-option"><input required type="checkbox" name="confirm" value="${action}">
+        <span>${label}</span></label>
+      <button class="button secondary" type="submit" name="action" value="${action}">${button}</button>
+    </form>`;
+  return frame(`<article class="panel narrow prose">
+    <h1>Manage Screeb data</h1>
+    <p>Signed in as <strong>${escapeHtml(account.name)}</strong>. These controls affect your Screeb connections across all assistants. Your gear and in-game loadouts stay as they are.</p>
+    <h2>Loot history</h2>
+    ${hasLoot ? `<p>Erase stored item IDs and first-seen times for all linked characters. Your assistants stay connected. The next loot refresh starts a new history.</p>
+    ${confirmation('loot', 'I understand this history cannot be restored.', 'Clear loot history')}` :
+    '<p role="status">No loot history is stored. Your next loot refresh will start a new history.</p>'}
+    <h2>Delete data and disconnect</h2>
+    <p>Erase loot history, revoke all Screeb connections and sign out of this site. You’ll need to authorize each assistant again. A temporary security timestamp blocks old connections for 31 days.</p>
+    ${confirmation('all', 'I want to delete my Screeb data and disconnect every assistant.', 'Delete data and disconnect')}
+    <div class="actions"><a href="/setup">Back to setup</a><a href="/privacy">Privacy</a></div>
+  </article>`, { title: 'Manage Screeb data' });
 }
 
 export function consentPage(client: string, handle: string, headers: Headers, callback: URL) {
   return frame(`<section class="panel narrow">
     <h1>Approve MCP access</h1>
     <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, Guardian Rank progress, quests, unlocks, inventory, and loadouts.</p>
+    <p class="caption">Your assistant receives the requested results. Recent loot checks can save private item IDs and first-seen times for seven days after the last refresh. <a class="text-button" href="/privacy" target="_blank" rel="noopener">Privacy and deletion</a></p>
     <form method="post" action="/authorize" class="consent-form">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <label class="check-option"><input type="checkbox" name="allowGear">
-        <span><strong>Allow gear and loadout changes</strong><small>This client can move and equip gear, equip saved loadouts, and save loadouts in Destiny 2.</small></span>
+        <span><strong>Allow gear and loadout changes</strong><small>This client can move and equip gear, change perks, mods and subclass settings, and equip, save or replace in-game loadouts.</small></span>
       </label>
       <div class="actions"><button class="button primary" type="submit" name="decision" value="approve">Continue to Bungie <span aria-hidden="true">↗</span></button>
         <button class="button secondary" type="submit" name="decision" value="deny">Deny</button></div>
@@ -119,6 +145,9 @@ export function supportPage(resource: string) {
     <p>Return to orbit and check again after Bungie updates your profile. For Prismatic adventures, check the reward at the orange flag near Ghost in the Lost City. If sign-in expired, reconnect Screeb in your assistant.</p>
     <h2>Gear changes</h2>
     <p>Choose gear access when connecting and preview your build first. If a change stops halfway, check your equipped items and retry the same plan from orbit.</p>
+    <h2>Manage or delete your data</h2>
+    <p><a href="/signin">Sign in with Bungie</a> on this site and select <a href="/account">Manage Screeb data</a> on the setup page. Choose Clear loot history to keep your connections, or Delete data and disconnect to revoke them all. Check the matching box and confirm.</p>
+    <p>Remove the connection in each assistant and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net settings. To switch to read-only access, reconnect with gear changes unchecked.</p>
     <p><a href="/privacy">Account access and privacy</a> · <a href="/terms">Terms of use</a></p>
   </article>`, { title: 'Support' });
 }
@@ -141,13 +170,15 @@ export function privacyPage() {
   return frame(`<article class="panel narrow prose">
     <h1>Account access and privacy</h1>
     <h2>Signing in on the website</h2>
-    <p>The website keeps your display name in an encrypted, one-hour browser cookie to show your setup page. It discards the Bungie tokens from that website sign-in.</p>
+    <p>Screeb uses an encrypted sign-in cookie for up to ten minutes. An encrypted session cookie keeps your Bungie account ID and display name for one hour so you can view setup and manage your data. Signing out clears both cookies on this browser. Screeb discards the Bungie tokens from website sign-in.</p>
     <h2>Connecting an MCP client</h2>
-    <p>You approve each client separately. The connection can read Destiny 2 data and optionally change gear and loadouts. The Worker stores the Bungie tokens for that connection in an encrypted grant. Your MCP client receives the Destiny data it requests.</p>
+    <p>You approve each assistant separately. Screeb uses your Bungie account and membership IDs to retrieve characters, quests, rank, unlocks, inventory and loadouts for the requested task. Your assistant receives the results. With gear permission, Screeb can also send equipment, perk, mod, subclass and loadout changes to Bungie.</p>
+    <p>Cloudflare hosts Screeb and stores connection records including account and client IDs, permissions, expiration times and encrypted Bungie credentials. Connections expire after 30 days unless revoked sooner. Screeb does not request chat history or sell player data.</p>
     <h2>Reviewing loot</h2>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
-    <h2>Disconnecting</h2>
-    <p>Remove Screeb from your MCP client and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net account settings. An active access token can last up to 30 minutes.</p>
+    <h2>Delete your data</h2>
+    <p><a href="/signin">Sign in with Bungie</a> and open <a href="/account">Manage Screeb data</a>. Clear loot history at any time, or choose Delete data and disconnect to clear history and revoke all Screeb connections. Screeb keeps a security timestamp for 31 days to reject old credentials.</p>
+    <p>Remove Screeb in each assistant and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net settings. Your Destiny account, saved loadouts and existing assistant chats stay with those services. Manage their data directly with each provider.</p>
     <p><a href="/support">Get help</a> · <a href="/terms">Terms of use</a></p>
   </article>`, { title: 'Privacy' });
 }

@@ -88,7 +88,7 @@ test('players can review loot and safely build and save gear with their own Bung
       }
       if (url.pathname === '/Platform/User/GetMembershipsForCurrentUser/') {
         return envelope({ bungieNetUser: { displayName: `Player ${member}` }, destinyMemberships: [
-          { membershipId: member, membershipType: 3, displayName: `Player ${member}` },
+          { membershipId: member, membershipType: 3, displayName: `Player ${member}`, iconPath: 'extra-field' },
         ] });
       }
       if (url.pathname === `/Platform/Destiny2/3/Profile/${member}/`) {
@@ -113,7 +113,7 @@ test('players can review loot and safely build and save gear with their own Bung
             ] } } },
           });
         }
-        return envelope({ characters: { data: { 300: { characterId: '300', classType: 1 } } },
+        return envelope({ characters: { data: { 300: { characterId: '300', classType: 1, minutesPlayedTotal: 'extra-field' } } },
           profileInventory: { data: { items: player.vault.map((id) => items[id]) } },
           characterInventories: { data: { 300: { items: player.inventory.map((id) => items[id]) } } },
           characterEquipment: { data: { 300: { items: player.equipped.map((id) => items[id]) } } },
@@ -189,6 +189,11 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal(await (await request('/.well-known/openai-apps-challenge')).text(), 'openai-proof');
     assert.deepEqual(await (await request('/.well-known/google-connected-apps')).json(), { verification_tokens: ['google-proof'] });
     assert.ok((await (await request('/support')).text()).includes(resource));
+    for (const path of ['/support', '/privacy']) {
+      const text = await (await request(path)).text();
+      assert.match(text, /href="\/account"/);
+      assert.match(text, /Delete data and disconnect/);
+    }
     assert.match(await (await request('/terms')).text(), /Terms of use/);
     assert.match(await landing.text(), /Sign in with Bungie/);
     const loggedOutSetup = await request('/setup', { redirect: 'manual' });
@@ -208,6 +213,7 @@ test('players can review loot and safely build and save gear with their own Bung
     const setup = await request('/setup', { headers: { Cookie: siteSession } });
     const setupContent = await setup.text();
     assert.match(setupContent, /Player 100/);
+    assert.match(setupContent, /Manage Screeb data/);
     assert.match(setupContent, /value="https:\/\/screeb\.example\/mcp"/);
     assert.match(setupContent, /Remote HTTP clients/);
     assert.match(setupContent, /Clients that launch a local command \(stdio\)/);
@@ -228,6 +234,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal(clientResponse.status, 201);
     const { client_id } = await clientResponse.json();
 
+    const refreshTokens = new Map();
     async function signIn(member, write) {
       const params = new URLSearchParams({ client_id, redirect_uri: callback, response_type: 'code',
         code_challenge: challenge, code_challenge_method: 'S256', state: 'test-client-state', resource,
@@ -238,6 +245,8 @@ test('players can review loot and safely build and save gear with their own Bung
       const consentContent = await consent.text();
       assert.match(consentContent, /<h1>Approve MCP access<\/h1>/);
       assert.match(consentContent, /<strong>Test MCP<\/strong> is requesting permission/);
+      assert.match(consentContent, /first-seen times/);
+      assert.match(consentContent, /subclass settings/);
       const handle = consentContent.match(/name="handle" value="([^"]+)"/)[1];
       const form = { handle, decision: 'approve', ...(write && { allowGear: 'on' }) };
       const withoutCookie = await request('/authorize', formPost(form));
@@ -257,6 +266,7 @@ test('players can review loot and safely build and save gear with their own Bung
       const result = await token.json();
       assert.equal(token.status, 200, JSON.stringify(result));
       assert.equal(result.scope, write ? 'destiny.read destiny.write' : 'destiny.read');
+      refreshTokens.set(result.access_token, result.refresh_token);
       return result.access_token;
     }
 
@@ -277,10 +287,27 @@ test('players can review loot and safely build and save gear with their own Bung
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
-    assert.ok((await mcp(builder, 'tools/list')).tools.some(({ name }) => name === 'save_loadout'));
+    const catalog = (await mcp(builder, 'tools/list')).tools;
+    assert.equal(catalog.length, 18);
+    const writesData = new Set(['get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets',
+      'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
+    const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},
+      clientInfo: { name: 'Catalog reviewer', version: '1' } });
+    for (const tool of catalog) {
+      assert.equal(tool.annotations.destructiveHint, writesData.has(tool.name), tool.name);
+      assert.equal(tool.annotations.readOnlyHint, !writesData.has(tool.name), tool.name);
+      assert.ok(!serverInfo.instructions.includes(tool.name));
+      for (const other of catalog) {
+        if (tool.name !== other.name) assert.ok(!JSON.stringify([tool.description, tool.inputSchema]).includes(other.name), tool.name);
+      }
+    }
+    assert.deepEqual(new Set(catalog.filter(t => t.annotations.destructiveHint).map(t => t.name)), writesData);
     for (const [token, name] of [[reader, 'Player 100'], [builder, 'Player 200']]) {
       const result = await mcp(token, 'tools/call', { name: 'get_account', arguments: {} });
       assert.equal(JSON.parse(result.content[0].text).bungieName, name);
+      assert.doesNotMatch(result.content[0].text, /extra-field/);
+      const characters = await mcp(token, 'tools/call', { name: 'get_characters', arguments: {} });
+      assert.doesNotMatch(characters.content[0].text, /extra-field/);
     }
     const save = { name: 'save_loadout', arguments: { characterId: '300', slot: 1 } };
     assert.equal((await mcp(builder, 'tools/call', save)).isError, true);
@@ -405,6 +432,42 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.deepEqual(gearActions, ['transfer:401', 'equip', 'plug:401:901', 'plug:402:910', 'plug:403:920', 'plug:406:901']);
     assert.deepEqual(player.loadouts[2], wholeBuild.itemIds);
     assert.equal((await call(builder, 'apply_build', approved)).status, 'blocked');
+    assert.equal(writes.length, 3);
+
+    // Only the signed-in account can be affected, including when a stale tab submits after an account switch.
+    const management = (cookie) => request('/account', { redirect: 'manual', headers: { Cookie: cookie } });
+    assert.equal((await management('')).headers.get('Location'), '/');
+    const page = await (await management(siteSession)).text();
+    assert.match(page, /Player 100/);
+    const nonce = page.match(/name="nonce" value="([^"]+)"/)[1];
+    const manage = (body, origin = site) => request('/account', formPost(body, { Cookie: siteSession, Origin: origin }));
+    const erase = { action: 'all', confirm: 'all', nonce };
+    assert.equal((await manage(erase, 'https://other.example')).status, 403);
+    assert.equal((await manage({ ...erase, nonce: 'wrong' })).status, 403);
+    assert.equal((await manage({ ...erase, confirm: 'loot' })).status, 403);
+    assert.equal((await manage({ action: 'all', nonce })).status, 403);
+    assert.equal((await call(reader, 'get_recent_loot', {})).baselineCreated, false);
+    assert.match(page, /Clear loot history/);
+    const cleared = await manage({ action: 'loot', confirm: 'loot', nonce });
+    assert.equal(cleared.headers.get('Location'), '/account');
+    assert.match(await (await management(siteSession)).text(), /No loot history is stored/);
+    assert.equal((await call(reader, 'get_recent_loot', { refresh: false })).checkedAt, undefined);
+    assert.equal((await call(reader, 'get_recent_loot', {})).baselineCreated, true);
+    const disconnected = await manage({ ...erase, userId: '200' });
+    assert.match(await disconnected.text(), /Screeb data deleted/);
+    assert.match(disconnected.headers.get('Set-Cookie'), /Max-Age=0/);
+    assert.equal((await management(siteSession)).headers.get('Location'), '/');
+    const rejected = await request('/mcp', jsonPost({ jsonrpc: '2.0', id: 4, method: 'tools/list' },
+      { Authorization: `Bearer ${reader}`, Accept: 'application/json, text/event-stream', 'x-screeb-authorized-at': '9999999999999' }));
+    assert.equal(rejected.status, 401);
+    const revokedRefresh = await request('/token', formPost({ client_id, grant_type: 'refresh_token',
+      refresh_token: refreshTokens.get(reader), resource }));
+    assert.equal((await revokedRefresh.json()).error, 'invalid_grant');
+    assert.equal((await call(builder, 'get_recent_loot', {})).baselineCreated, false);
+    const reconnected = await signIn('100', false);
+    assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, true);
+    assert.equal((await manage(erase)).status, 303);
+    assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, false);
     assert.equal(writes.length, 3);
   } finally {
     await worker.dispose();

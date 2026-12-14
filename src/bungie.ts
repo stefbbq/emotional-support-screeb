@@ -215,7 +215,7 @@ export function selectMembership(account: BungieAccount, id?: string): Membershi
   if (!memberships.length) throw new Error('This Bungie account has no Destiny membership.');
   const selected = id ?? account.primaryMembershipId ??
     (memberships.length === 1 ? memberships[0].membershipId : undefined);
-  if (!selected) throw new Error('Choose a membership ID from get_account.');
+  if (!selected) throw new Error('Multiple Destiny memberships are available. A membership ID is required.');
   const membership = memberships.find((candidate) => candidate.membershipId === selected);
   if (!membership) throw new Error('That membership does not belong to the connected Bungie account.');
   return membership;

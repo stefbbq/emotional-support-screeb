@@ -4,6 +4,10 @@ import { BungieClient, type DefinitionCache } from './bungie.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
 
+// Keep only a revocation cutoff while old grants could still be presented from KV.
+export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
+const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
+
 export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> implements PlayerServices {
   private queue: Promise<void> = Promise.resolve();
   private readonly definitions: DefinitionCache = new Map();
@@ -24,12 +28,44 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> imple
     if (alarm === null || value.expiresAt < alarm) await this.ctx.storage.setAlarm(value.expiresAt);
   }
 
+  async authorized(since: number) {
+    const cutoff = await this.ctx.storage.get<number>('revokedThrough');
+    return cutoff === undefined || since > cutoff;
+  }
+
+  async hasLootHistory() {
+    const records = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
+    return [...records.values()].some(record => record.expiresAt > Date.now());
+  }
+
+  async clearPlayerData(disconnect: boolean, signedInAt: number) {
+    return this.serialize(async () => {
+      if (!await this.authorized(signedInAt)) return false;
+      const storage = this.ctx.storage;
+      await storage.transaction(async tx => {
+        const keys = await tx.list({ prefix: 'loot:' });
+        if (keys.size) await tx.delete([...keys.keys()]);
+        if (disconnect) {
+          const now = Date.now();
+          await tx.put('revokedThrough', now);
+          await tx.setAlarm(now + cutoffLifetime);
+        }
+      });
+      return true;
+    });
+  }
+
   async alarm() {
     await this.serialize(async () => {
       const stored = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
       const now = Date.now();
       const expired: string[] = [];
       let next = Infinity;
+      const cutoff = await this.ctx.storage.get<number>('revokedThrough');
+      if (cutoff !== undefined) {
+        if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
+        else next = cutoff + cutoffLifetime;
+      }
       for (const [key, loot] of stored) {
         if (loot.expiresAt <= now) expired.push(key);
         else next = Math.min(next, loot.expiresAt);
@@ -44,7 +80,18 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> imple
     const accessToken = request.headers.get('x-screeb-bungie-token');
     if (!accessToken) return new Response('Unauthorized', { status: 401 });
     const canWrite = request.headers.get('x-screeb-write') === '1';
-    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions), canWrite, this);
+    const since = Number(request.headers.get('x-screeb-authorized-at'));
+    if (!await this.authorized(since)) return new Response('Connection revoked', { status: 401 });
+    const services: PlayerServices = {
+      getLoot: key => this.getLoot(key),
+      storeLoot: (key, value) => this.storeLoot(key, value),
+      // Recheck queued operations after any intervening account deletion.
+      serialize: run => this.serialize(async () => {
+        if (!await this.authorized(since)) throw new Error('Connection revoked.');
+        return run();
+      }),
+    };
+    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions), canWrite, services);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);
