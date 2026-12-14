@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { timingSafeEqual } from 'node:crypto';
 import {
   AuthorizationError, OAuthError, OAuthProvider, authorizationErrorRedirect, insufficientScope,
   type OAuthHelpers, type OAuthResourceContext, type TokenExchangeCallbackOptions,
@@ -7,7 +9,7 @@ import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
 } from './onboarding.ts';
-import { accountPage, consentPage, landingPage, noticePage, privacyPage, setupPage, supportPage, termsPage } from './site.ts';
+import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewPage, setupPage, supportPage, termsPage } from './site.ts';
 import { grantLifetimeSeconds, PlayerState } from './player-state.ts';
 
 export { PlayerState };
@@ -15,12 +17,31 @@ export { PlayerState };
 interface Env extends OnboardingEnv {
   GOOGLE_CONNECTED_APPS_TOKEN?: string;
   OPENAI_APPS_CHALLENGE?: string;
+  REVIEW_PASSWORD_SHA256?: string;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   PLAYER_STATE: DurableObjectNamespace<PlayerState>;
 }
 
-interface AccessProps { accessToken: string; authorizedAt?: number }
+interface ReviewGrant { review: true; revision: string; fullSlots: boolean; authorizedAt: number }
+type AccessProps = ReviewGrant | { review?: false; accessToken: string; authorizedAt?: number };
+
+function reviewEnabled(env: Env) {
+  return /^[a-f0-9]{64}$/.test(env.REVIEW_PASSWORD_SHA256 ?? '');
+}
+
+async function reviewLogin(body: FormData, env: Env) {
+  const password = body.get('password');
+  if (!reviewEnabled(env) || body.get('username') !== 'reviewer' || typeof password !== 'string' ||
+      password.length !== 43) return false;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
+  return timingSafeEqual(new Uint8Array(digest), Buffer.from(env.REVIEW_PASSWORD_SHA256!, 'hex'));
+}
+
+function validReviewGrant(env: Env, userId: string, grant: ReviewGrant) {
+  return userId.startsWith('review-') && reviewEnabled(env) && grant.revision === env.REVIEW_PASSWORD_SHA256 &&
+    grant.authorizedAt + grantLifetimeSeconds * 1000 > Date.now();
+}
 
 const read = 'destiny.read';
 const write = 'destiny.write';
@@ -80,6 +101,7 @@ async function authorize(request: Request, env: Env) {
   if (request.method === 'GET' && url.pathname === '/privacy') return privacyPage();
   if (request.method === 'GET' && url.pathname === '/support') return supportPage(env.MCP_RESOURCE);
   if (request.method === 'GET' && url.pathname === '/terms') return termsPage();
+  if (request.method === 'GET' && url.pathname === '/review' && reviewEnabled(env)) return reviewPage(env.MCP_RESOURCE);
   if (request.method === 'GET' && url.pathname === '/.well-known/google-connected-apps' && env.GOOGLE_CONNECTED_APPS_TOKEN) {
     return Response.json({ verification_tokens: [env.GOOGLE_CONNECTED_APPS_TOKEN] });
   }
@@ -111,12 +133,13 @@ async function authorize(request: Request, env: Env) {
     }
 
     if (url.pathname !== '/authorize' && url.pathname !== bungieCallback) return new Response('Not found', { status: 404 });
-    if (!ready(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
+    if (!ready(env) && !reviewEnabled(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
     if (request.method === 'GET' && url.pathname === '/authorize') {
       const original = await oauth.parseAuthRequest(request);
       const client = await oauth.lookupClient(original.clientId);
       const consent = await oauth.beginConsent(original);
-      return consentPage(client?.clientName ?? 'MCP client', consent.handle, consent.headers, new URL(original.redirectUri));
+      return consentPage(client?.clientName ?? 'MCP client', consent.handle, consent.headers, new URL(original.redirectUri),
+        reviewEnabled(env), ready(env));
     }
     if (request.method === 'POST' && url.pathname === '/authorize') {
       const body = await request.formData();
@@ -126,9 +149,21 @@ async function authorize(request: Request, env: Env) {
         const denied = await oauth.denyConsent(request, handle);
         return redirect(denied.redirectTo, denied.headers);
       }
-      if (body.get('decision') !== 'approve') return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400);
+      const review = body.get('decision') === 'review';
+      if (!review && body.get('decision') !== 'approve') return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400);
+      if (!review && !ready(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
+      if (review && (request.headers.get('Origin') !== url.origin || !await reviewLogin(body, env))) {
+        return noticePage('Reviewer sign-in failed', 'Restart the connection and check the demo credentials.', 403);
+      }
       const scopes = body.has('allowGear') ? [read, write] : [read];
       const approved = await oauth.approveConsent(request, handle, { scope: scopes });
+      if (review) {
+        const props: ReviewGrant = { review: true, revision: env.REVIEW_PASSWORD_SHA256!,
+          fullSlots: body.has('fullSlots'), authorizedAt: Date.now() };
+        const completed = await oauth.completeAuthorization({ request: approved.request,
+          userId: 'review-' + crypto.randomUUID(), metadata: {}, scope: scopes, props });
+        return redirect(completed.redirectTo, approved.headers);
+      }
       const upstream = await oauth.beginUpstream(approved.request, { data: scopes, headers: approved.headers });
       return redirect(bungieAuthorizeUrl(env, upstream.state), upstream.headers);
     }
@@ -156,6 +191,11 @@ async function authorize(request: Request, env: Env) {
 }
 
 async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
+  const props = options.props as AccessProps;
+  if (props.review) {
+    if (!validReviewGrant(options.env, options.userId, props)) throw new OAuthError('invalid_grant', { description: 'Review access expired.' });
+    return { newProps: props, accessTokenProps: props, accessTokenTTL: 1800 };
+  }
   let grant = options.props as BungieGrant;
   const authorizedAt = (options.props as AccessProps).authorizedAt ?? 0;
   if (!await options.env.PLAYER_STATE.getByName(options.userId).authorized(authorizedAt)) {
@@ -190,7 +230,15 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   const headers = new Headers(request.headers);
   headers.delete('Authorization');
   headers.delete('Cookie');
-  headers.set('x-screeb-bungie-token', context.props.accessToken);
+  headers.delete('x-screeb-bungie-token');
+  headers.delete('x-screeb-review');
+  if (context.props.review) {
+    if (!validReviewGrant(env, context.auth.userId, context.props)) return new Response('Review expired', { status: 401 });
+    headers.set('x-screeb-review', context.props.fullSlots ? 'full' : 'standard');
+  } else {
+    if (context.auth.userId.startsWith('review-') || !context.props.accessToken) return new Response('Invalid grant', { status: 401 });
+    headers.set('x-screeb-bungie-token', context.props.accessToken);
+  }
   headers.set('x-screeb-authorized-at', String(context.props.authorizedAt ?? 0));
   headers.set('x-screeb-write', scopes.includes(write) ? '1' : '0');
   return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));

@@ -186,6 +186,7 @@ test('players can review loot and safely build and save gear with their own Bung
       body: new URLSearchParams(body).toString() });
 
     const landing = await request('/');
+    assert.equal((await request('/review')).status, 404);
     assert.equal(await (await request('/.well-known/openai-apps-challenge')).text(), 'openai-proof');
     assert.deepEqual(await (await request('/.well-known/google-connected-apps')).json(), { verification_tokens: ['google-proof'] });
     assert.ok((await (await request('/support')).text()).includes(resource));
@@ -247,6 +248,7 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.equal(consent.status, 200);
       assert.match(consent.headers.get('Content-Security-Policy'), /form-action 'self' https:\/\/www\.bungie\.net https:\/\/client\.example;/);
       const consentContent = await consent.text();
+      assert.doesNotMatch(consentContent, /Reviewer sandbox/);
       assert.match(consentContent, /<h1>Approve MCP access<\/h1>/);
       assert.match(consentContent, /<strong>Test MCP<\/strong> is requesting permission/);
       assert.match(consentContent, /first-seen times/);
@@ -276,7 +278,7 @@ test('players can review loot and safely build and save gear with their own Bung
 
     async function mcp(token, method, params) {
       const response = await request('/mcp', jsonPost({ jsonrpc: '2.0', id: 1, method, params },
-        { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream' }));
+        { Authorization: `Bearer ${token}`, Accept: 'application/json, text/event-stream', 'x-screeb-review': 'full' }));
       assert.equal(response.status, 200);
       return (await response.json()).result;
     }

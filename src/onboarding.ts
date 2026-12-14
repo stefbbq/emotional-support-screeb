@@ -1,4 +1,4 @@
-import { BungieClient, exchangeBungieToken, type BungieSecrets } from './bungie.ts';
+import { LiveBungieClient, exchangeBungieToken, type BungieSecrets } from './bungie.ts';
 
 const stateCookie = '__Host-screeb-signin';
 const sessionCookie = '__Host-screeb-setup';
@@ -106,7 +106,7 @@ export async function finishSiteSignIn(request: Request, url: URL, env: Onboardi
 
   const grant = await exchangeBungieToken(env, { grant_type: 'authorization_code', code,
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href });
-  const account = await new BungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined);
+  const account = await new LiveBungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined);
   const name = account?.bungieNetUser.displayName?.trim().slice(0, 96) || 'Bungie account';
   const session: SiteAccount = { name, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() };
   const sealed = await seal(env, sessionCookie, JSON.stringify(session), sessionSeconds);

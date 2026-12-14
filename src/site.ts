@@ -20,7 +20,8 @@ function frame(body: string, options: PageOptions = {}) {
   const headers = new Headers(options.headers);
   headers.set('Content-Type', 'text/html; charset=utf-8');
   headers.set('Cache-Control', 'no-store');
-  headers.set('Referrer-Policy', 'no-referrer');
+  // Keep the Origin on same-site consent form posts, without sending the request URL to a client.
+  headers.set('Referrer-Policy', options.consentRedirect ? 'same-origin' : 'no-referrer');
   headers.set('X-Content-Type-Options', 'nosniff');
   const formTargets = options.consentRedirect ? ` https://www.bungie.net ${options.consentRedirect.origin}` : '';
   headers.set('Content-Security-Policy', `default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`);
@@ -119,7 +120,21 @@ export function accountPage(account: SiteAccount, hasLoot: boolean) {
   </article>`, { title: 'Manage Screeb data' });
 }
 
-export function consentPage(client: string, handle: string, headers: Headers, callback: URL) {
+export function reviewPage(resource: string) {
+  return frame(`<article class="panel narrow prose">
+    <h1>Screeb reviewer sandbox</h1>
+    <p>Start in your assistant so Screeb can return you to the right connection. You won’t need a Bungie account.</p>
+    <ol>
+      <li>Choose Connect for Emotional Support Screeb. For a custom MCP, use <code>${escapeHtml(resource)}</code>.</li>
+      <li>On the approval screen, expand <strong>Reviewer sandbox</strong> and enter the demo credentials provided for review.</li>
+      <li>Select <strong>Allow simulated gear changes</strong> for the full tool set. Leave it off for the read-only test. Select <strong>Fill every loadout slot</strong> for the occupied-slot test.</li>
+      <li>Choose <strong>Connect demo Warlock</strong>. Ask which Prismatic adventures you still need or preview a Grandmaster build.</li>
+    </ol>
+    <p>Gear, quests, and the activity rotation are simulated. Reconnect to reset your sample data or change permissions. Each connection is private and lasts up to 30 days.</p>
+  </article>`, { title: 'Reviewer sandbox' });
+}
+
+export function consentPage(client: string, handle: string, headers: Headers, callback: URL, review: boolean, live: boolean) {
   return frame(`<section class="panel narrow">
     <h1>Approve MCP access</h1>
     <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, Guardian Rank progress, quests, unlocks, inventory, and loadouts.</p>
@@ -129,10 +144,23 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
       <label class="check-option"><input type="checkbox" name="allowGear">
         <span><strong>Allow gear and loadout changes</strong><small>This client can move and equip gear, change perks, mods and subclass settings, and equip, save or replace in-game loadouts.</small></span>
       </label>
-      <div class="actions"><button class="button primary" type="submit" name="decision" value="approve">Continue to Bungie <span aria-hidden="true">↗</span></button>
+      <div class="actions"><button class="button primary" type="submit" name="decision" value="approve"${live ? '' : ' disabled'}>Continue to Bungie <span aria-hidden="true">↗</span></button>
         <button class="button secondary" type="submit" name="decision" value="deny">Deny</button></div>
       <p class="caption">After signing in, you’ll return to ${escapeHtml(callback.host)}.</p>
     </form>
+    ${review ? `<details class="review-login"${live ? '' : ' open'}>
+      <summary>Reviewer sandbox</summary>
+      <p>Use your demo credentials here. This connects a fresh fictional Warlock to ${escapeHtml(client)}. All data and changes are simulated. Never enter your Bungie password.</p>
+      <form method="post" action="/authorize" class="consent-form">
+        <input type="hidden" name="handle" value="${escapeHtml(handle)}">
+        <input type="hidden" name="decision" value="review">
+        <label>Demo username<input name="username" type="text" autocomplete="username" required></label>
+        <label>Demo password<input name="password" type="password" autocomplete="current-password" required></label>
+        <label class="check-option"><input type="checkbox" name="allowGear">Allow simulated gear changes</label>
+        <label class="check-option"><input type="checkbox" name="fullSlots">Fill every loadout slot</label>
+        <button class="button primary" type="submit">Connect demo Warlock</button>
+      </form>
+    </details>` : ''}
   </section>`, { title: 'Approve MCP access', headers, consentRedirect: callback });
 }
 
@@ -176,6 +204,8 @@ export function privacyPage() {
     <h2>Connecting an MCP client</h2>
     <p>You approve each assistant separately. Screeb uses your Bungie account and membership IDs to retrieve characters, quests, rank, unlocks, inventory and loadouts for the requested task. Your assistant receives the results. With gear permission, Screeb can also send equipment, perk, mod, subclass and loadout changes to Bungie.</p>
     <p>Cloudflare hosts Screeb and stores connection records including account and client IDs, permissions, expiration times and encrypted Bungie credentials. Connections expire after 30 days unless revoked sooner. Screeb does not request chat history or sell player data.</p>
+      <h2>Reviewer sandbox</h2>
+      <p>Demo sign-ins use a random connection ID and simulated data. Screeb stores simulated gear and loadout changes for up to 30 days from sign-in. Demo tools never contact Bungie.</p>
     <h2>Reviewing loot</h2>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Delete your data</h2>

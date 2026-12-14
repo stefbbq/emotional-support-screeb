@@ -1,8 +1,9 @@
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { BungieClient, type DefinitionCache } from './bungie.ts';
+import { LiveBungieClient, type DefinitionCache } from './bungie.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
+import { ReviewClient } from './review-client.ts';
 
 // Keep only a revocation cutoff while old grants could still be presented from KV.
 export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
@@ -61,6 +62,11 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
       const now = Date.now();
       const expired: string[] = [];
       let next = Infinity;
+      const reviewExpires = await this.ctx.storage.get<number>('reviewExpires');
+      if (reviewExpires !== undefined) {
+        if (reviewExpires <= now) expired.push('review', 'reviewExpires');
+        else next = reviewExpires;
+      }
       const cutoff = await this.ctx.storage.get<number>('revokedThrough');
       if (cutoff !== undefined) {
         if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
@@ -78,21 +84,30 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
   async fetch(request: Request) {
     // Only the main Worker holds the binding. It supplies the verified grant for this request.
     const accessToken = request.headers.get('x-screeb-bungie-token');
-    if (!accessToken) return new Response('Unauthorized', { status: 401 });
+    const review = request.headers.get('x-screeb-review');
+    if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: 401 });
     const canWrite = request.headers.get('x-screeb-write') === '1';
     const since = Number(request.headers.get('x-screeb-authorized-at'));
     if (!await this.authorized(since)) return new Response('Connection revoked', { status: 401 });
+    const expires = since + grantLifetimeSeconds * 1000;
+    if (review && !await this.ctx.storage.get('reviewExpires')) {
+      await this.ctx.storage.transaction(async tx => {
+        await tx.put('reviewExpires', expires);
+        await tx.setAlarm(expires);
+      });
+    }
     const services: PlayerServices = {
       getLoot: key => this.getLoot(key),
-      storeLoot: (key, value) => this.storeLoot(key, value),
+      storeLoot: (key, value) => this.storeLoot(key, review ? { ...value, expiresAt: Math.min(value.expiresAt, expires) } : value),
       // Recheck queued operations after any intervening account deletion.
       serialize: run => this.serialize(async () => {
         if (!await this.authorized(since)) throw new Error('Connection revoked.');
         return run();
       }),
     };
-    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions),
-      canWrite, services, this.env.MCP_RESOURCE);
+    const client = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
+      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions);
+    const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review));
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);

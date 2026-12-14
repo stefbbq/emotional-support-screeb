@@ -27,6 +27,16 @@ Open the [directory submission portal](https://claude.ai/directory/manage/new) a
 
 Upload `emotional-support-screeb-chatgpt.zip` in [Plugins](https://platform.openai.com/plugins). Set the portal's public challenge text with `npx wrangler secret put OPENAI_APPS_CHALLENGE`. Confirm the exact value is served at `/.well-known/openai-apps-challenge`. Connect, check the scanned tools and run the included review prompts. Add the walkthrough and dedicated reviewer access in the dashboard. [Submission guide](https://developers.openai.com/plugins/deploy/submission)
 
+### Reviewer sandbox
+
+Use the same MCP URL as production. The sandbox appears on the consent screen only when the Worker has a valid `REVIEW_PASSWORD_SHA256` secret. Use a random 32-byte password encoded as unpadded base64url (43 characters). Store the lowercase SHA-256 hex digest of the exact password as the Worker secret. Changing or removing it invalidates demo sessions. The password stays out of Git and plugin ZIPs.
+
+Use the secure reviewer form for the dedicated credentials. The login guide is https://emotional-support-screeb.stefbbq.workers.dev/review and the username is `reviewer`. There is no tenant. For sign-in steps use the following text.
+
+> Click Connect in the assistant. Expand Reviewer sandbox on Screeb’s approval page and enter the demo username and password. Check Allow simulated gear changes for all 18 tools, then click Connect demo Warlock. No Bungie login is needed. Each new authorization starts with a fresh fictional Warlock. Reconnect with Fill every loadout slot for the no-empty-slot test or leave Allow simulated gear changes unchecked for the read-only test. All activity rotations, progress, gear and changes are simulated.
+
+The standard Warlock has Lightning Surge locked, Weaver’s Call unlocked, one Nightfall left and a completed rank objective to claim. Compare the three Hung Jury rolls including the Postmaster copy. Preview a Solar build using Phoenix Protocol from the vault, switch to Well of Radiance and save to slot 2 after approval. Restore slot 1 to check that gear and perks return to the original settings. Simulated gear persists across token refreshes for up to 30 days from consent. Loot history expires after seven days without refresh or when the sandbox expires, whichever comes first.
+
 ## Gemini
 
 Start with [preview access](https://connected.google.com/console/help/?apply). In [Connected Console](https://connected.google.com/console), choose Gemini and MCP server. Use `screeb-512.png` for the icon. Set the single public verification token from Google's downloaded file with `npx wrangler secret put GOOGLE_CONNECTED_APPS_TOKEN`. Confirm it appears in `verification_tokens` at `/.well-known/google-connected-apps`. Choose client ID metadata or dynamic registration and confirm Google's app-specific callbacks during registration. Sync the intended tools, test with invited accounts and provide dedicated test access to the reviewer. [Connected Console guide](https://developers.google.com/connected-apps/gpc/perform-the-steps)

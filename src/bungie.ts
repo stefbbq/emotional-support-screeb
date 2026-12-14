@@ -108,14 +108,59 @@ export class BungieThrottle extends Error {
   constructor(message: string, readonly retryAfterMs: number) { super(message); }
 }
 
-export class BungieClient {
+export abstract class BungieClient {
   private readonly definitions = new Map<string, Promise<Definition | undefined>>();
-  private readonly connectionWaiters: Array<() => void> = [];
-  private activeConnections = 0;
   private accountRequest?: Promise<BungieAccount>;
 
+  constructor(private readonly definitionCache: DefinitionCache = new Map()) {}
+  abstract request<T>(path: string, body?: object, authenticated?: boolean): Promise<T>;
+  abstract loadoutPresets(): Promise<LoadoutPresets>;
+
+  account(): Promise<BungieAccount> {
+    return this.accountRequest ??= this.request('/User/GetMembershipsForCurrentUser/');
+  }
+
+  async membership(id?: string): Promise<Membership> {
+    const account = await this.account();
+    return selectMembership(account, id);
+  }
+
+  profile<T>(membership: Membership, components: number[]): Promise<T> {
+    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/?components=${components.join(',')}`);
+  }
+
+  item<T>(membership: Membership, itemId: string, components: number[]): Promise<T> {
+    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/Item/${itemId}/?components=${components.join(',')}`);
+  }
+
+  definition(type: string, hash: number): Promise<Definition | undefined> {
+    const key = `${type}/${hash}`;
+    const cached = this.definitionCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
+    let lookup = this.definitions.get(key);
+    if (!lookup) {
+      lookup = this.request<Definition>(`/Destiny2/Manifest/${key}/`, undefined, false)
+        .then((value) => {
+          if (value) {
+            this.definitionCache.delete(key);
+            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 });
+            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!);
+          }
+          return value;
+        })
+        .catch(() => undefined);
+      this.definitions.set(key, lookup);
+    }
+    return lookup;
+  }
+}
+
+export class LiveBungieClient extends BungieClient {
+  private readonly connectionWaiters: Array<() => void> = [];
+  private activeConnections = 0;
+
   constructor(private readonly apiKey: string, private readonly accessToken: string,
-    private readonly definitionCache: DefinitionCache = new Map()) {}
+    definitionCache?: DefinitionCache) { super(definitionCache); }
 
   async request<T>(path: string, body?: object, authenticated = true): Promise<T> {
     // Reserve connection slots until the response bodies have been consumed.
@@ -154,44 +199,6 @@ export class BungieClient {
       throw new Error(message);
     }
     return data.Response;
-  }
-
-  account(): Promise<BungieAccount> {
-    return this.accountRequest ??= this.request('/User/GetMembershipsForCurrentUser/');
-  }
-
-  async membership(id?: string): Promise<Membership> {
-    const account = await this.account();
-    return selectMembership(account, id);
-  }
-
-  profile<T>(membership: Membership, components: number[]): Promise<T> {
-    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/?components=${components.join(',')}`);
-  }
-
-  item<T>(membership: Membership, itemId: string, components: number[]): Promise<T> {
-    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/Item/${itemId}/?components=${components.join(',')}`);
-  }
-
-  definition(type: string, hash: number): Promise<Definition | undefined> {
-    const key = `${type}/${hash}`;
-    const cached = this.definitionCache.get(key);
-    if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value);
-    let lookup = this.definitions.get(key);
-    if (!lookup) {
-      lookup = this.request<Definition>(`/Destiny2/Manifest/${key}/`, undefined, false)
-        .then((value) => {
-          if (value) {
-            this.definitionCache.delete(key);
-            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 });
-            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!);
-          }
-          return value;
-        })
-        .catch(() => undefined);
-      this.definitions.set(key, lookup);
-    }
-    return lookup;
   }
 
   async loadoutPresets(): Promise<LoadoutPresets> {

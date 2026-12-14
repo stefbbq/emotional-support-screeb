@@ -23,9 +23,10 @@ const socketIndex = z.number().int().min(0).max(100);
 const socketChange = z.object({ itemId: id, socketIndex, plugHash: hash });
 const expectedBuild = z.object({ itemIds: z.array(id).max(9).optional(), sockets: z.array(socketChange).max(60).optional() });
 
-function respond<T>(run: () => Promise<T>) {
+function toolResult<T>(run: () => Promise<T>, review: boolean) {
   return run().then(
-    (value) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) }] }),
+    (value) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value) },
+      ...(review ? [{ type: 'text' as const, text: 'Sandbox simulation. Sample data only. No live Destiny account is connected.' }] : [])] }),
     (error: unknown) => ({ content: [{ type: 'text' as const,
       text: error instanceof Error ? error.message : 'The Destiny request failed.' }], isError: true }),
   );
@@ -38,12 +39,14 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
     slot: gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash], location };
 }
 
-export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string) {
+export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
+  const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
     name: 'emotional-support-screeb', version: '0.1.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
-    instructions: 'Screeb provides personalized Destiny 2 progression, gear and loadout information. Recommendations should explain where to go, why, and any prerequisites. Unresolved searches leave ownership unknown. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot.',
+    instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
+      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Recommendations should explain where to go, why, and any prerequisites. Unresolved searches leave ownership unknown. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
 
