@@ -38,8 +38,11 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
     slot: gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash], location };
 }
 
-export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices) {
-  const server = new McpServer({ name: 'emotional-support-screeb', version: '0.1.0' }, {
+export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string) {
+  const server = new McpServer({
+    name: 'emotional-support-screeb', version: '0.1.0',
+    icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
+  }, {
     instructions: 'Screeb provides personalized Destiny 2 progression, gear and loadout information. Recommendations should explain where to go, why, and any prerequisites. Unresolved searches leave ownership unknown. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));

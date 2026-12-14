@@ -32,7 +32,8 @@ function frame(body: string, options: PageOptions = {}) {
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#100d17">
   <title>${escapeHtml(title)}</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/screeb.svg">
+  <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/screeb.svg">
   <link rel="stylesheet" href="/assets/screeb.css">
   ${options.copyUrl ? '<script src="/assets/copy-url.js" defer></script>' : ''}
 </head>

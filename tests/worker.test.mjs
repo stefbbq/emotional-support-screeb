@@ -198,6 +198,7 @@ test('players can review loot and safely build and save gear with their own Bung
     const homeContent = await landing.text();
     assert.match(homeContent, /Sign in with Bungie/);
     assert.match(homeContent, /rel="icon"[^>]+screeb\.svg/);
+    assert.match(homeContent, /rel="icon"[^>]+favicon\.png/);
     assert.match(homeContent, /<img src="\/assets\/screeb\.svg"/);
     const loggedOutSetup = await request('/setup', { redirect: 'manual' });
     assert.equal(loggedOutSetup.headers.get('Location'), '/');
@@ -286,6 +287,7 @@ test('players can review loot and safely build and save gear with their own Bung
       const initialized = await mcp(reader, 'initialize', { protocolVersion, capabilities: {},
         clientInfo: { name: 'Generic MCP client', version: '1.0.0' } });
       assert.equal(initialized.protocolVersion, protocolVersion);
+      assert.deepEqual(initialized.serverInfo.icons, [{ src: site + '/favicon.png', mimeType: 'image/png', sizes: ['512x512'] }]);
       assert.ok(initialized.capabilities.tools);
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>

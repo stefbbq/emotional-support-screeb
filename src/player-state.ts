@@ -8,7 +8,7 @@ import { createDestinyMcp } from './tools.ts';
 export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
 const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
 
-export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> implements PlayerServices {
+export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RESOURCE: string }> implements PlayerServices {
   private queue: Promise<void> = Promise.resolve();
   private readonly definitions: DefinitionCache = new Map();
 
@@ -91,7 +91,8 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string }> imple
         return run();
       }),
     };
-    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions), canWrite, services);
+    const server = createDestinyMcp(new BungieClient(this.env.BUNGIE_API_KEY, accessToken, this.definitions),
+      canWrite, services, this.env.MCP_RESOURCE);
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {
       await server.connect(transport);
