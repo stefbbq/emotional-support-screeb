@@ -4,10 +4,11 @@ import { BungieClient } from './bungie.ts';
 import { applyBuild, checkEquipped, equipBuild, findBuildGear, saveBuild, setBuildSockets, transfer } from './crafting.ts';
 import {
   classes, gearSlots, inventoryComponents, itemDefinition, occupied, requireCharacter, requireLoadout, usableId,
-  type Component, type GearComponents, type GearProfile, type Item, type ItemDetails,
+  type GearProfile, type Item, type ItemDetails,
 } from './inventory.ts';
 import { recentLoot, type PlayerServices } from './loot.ts';
 import { inspectItem } from './sockets.ts';
+import { nextSteps, questPage, type Milestone, type Profile } from './progress.ts';
 
 const id = z.string().regex(/^\d{1,20}$/).describe('A Destiny ID as a decimal string');
 const membershipId = id.optional().describe('Use the Cross Save primary by default. See get_account.');
@@ -21,18 +22,6 @@ const hash = z.number().int().min(1).max(0xffffffff);
 const socketIndex = z.number().int().min(0).max(100);
 const socketChange = z.object({ itemId: id, socketIndex, plugHash: hash });
 const expectedBuild = z.object({ itemIds: z.array(id).max(9).optional(), sockets: z.array(socketChange).max(60).optional() });
-
-interface Objective { objectiveHash: number; progress?: number; completionValue: number; complete: boolean }
-interface Quest { questHash: number; stepHash: number; stepObjectives: Objective[] }
-interface Milestone { milestoneHash: number; startDate?: string; endDate?: string; activities?: { activityHash: number }[] }
-interface Profile extends GearProfile {
-  characterProgressions?: Component<Record<string, {
-    quests?: Quest[];
-    milestones?: Record<string, Milestone>;
-    uninstancedItemObjectives?: Record<string, Objective[]>;
-  }>>;
-  itemComponents?: GearComponents & { objectives?: Component<Record<string, { objectives: Objective[] }>> };
-}
 
 function respond<T>(run: () => Promise<T>) {
   return run().then(
@@ -51,7 +40,8 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices) {
   const server = new McpServer({ name: 'emotional-support-screeb', version: '0.1.0' }, {
-    instructions: 'Recommend builds from owned gear and live perk, mod, and subclass options. Use known item hashes to check ownership directly. Use minPower to narrow inventory scans when Power matters. Distinguish missing items from unresolved searches. Give keep or skip advice without changing items. Preview a complete plan with apply_build. After the player approves, call it with preview=false and repeat the same approved call while status is continue. Stop and report blocked changes. Order prerequisite aspects before dependent choices. Only overwrite a slot when explicitly requested. Inventory scans report first observed loot, not drop times.',
+    instructions: 'Start questions about what to do next, Guardian Rank or Prismatic unlocks with get_next_steps. Lead with a specific action, where to go and why. Respect missing data and prerequisites. ' +
+      'Recommend builds from owned gear and live perk, mod, and subclass options. Use known item hashes to check ownership directly. Use minPower to narrow inventory scans when Power matters. Distinguish missing items from unresolved searches. Give keep or skip advice without changing items. Preview a complete plan with apply_build. After the player approves, call it with preview=false and repeat the same approved call while status is continue. Stop and report blocked changes. Order prerequisite aspects before dependent choices. Only overwrite a slot when explicitly requested. Inventory scans report first observed loot, not drop times.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
 
@@ -73,33 +63,21 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       ({ ...character, className: classes[character.classType] }));
   }));
 
+  server.registerTool('get_next_steps', {
+    description: 'What should I do next? Get ranked actions, active quest steps, and exact Guardian Rank requirements with remaining counts. Use focus rank for ranking up, unlocks for Prismatic adventures and quest unlocks, or aspects for just Prismatic aspects. Defaults to the most recently played character. Pass className directly, even if Prismatic is unequipped. Check get_rotation for live schedules.',
+    inputSchema: { membershipId, characterId: characterId.optional(),
+      className: z.enum(['Warlock', 'Hunter', 'Titan']).optional(),
+      focus: z.enum(['overview', 'rank', 'unlocks', 'aspects']).default('overview') },
+    annotations: readOnly,
+  }, (args) => respond(() => nextSteps(client, args)));
+
   server.registerTool('get_progress', {
     description: 'Read the selected character’s tracked quest steps and objectives from Bungie. Use rotation to check time-limited activities.',
     inputSchema: { membershipId, characterId, ...page }, annotations: readOnly,
   }, (args) => respond(async () => {
     const profile = await client.profile<Profile>(await client.membership(args.membershipId), [200, 201, 202, 301]);
     requireCharacter(profile, args.characterId);
-    const progress = profile.characterProgressions?.data?.[args.characterId];
-    const steps = new Map<number, { objectives: Objective[]; questHash?: number }>();
-    for (const quest of progress?.quests ?? []) {
-      steps.set(quest.stepHash, { objectives: quest.stepObjectives, questHash: quest.questHash });
-    }
-    for (const item of profile.characterInventories?.data?.[args.characterId]?.items ?? []) {
-      const objectives = (item.itemInstanceId && profile.itemComponents?.objectives?.data?.[item.itemInstanceId]?.objectives) ||
-        progress?.uninstancedItemObjectives?.[item.itemHash];
-      if (objectives?.length && !steps.has(item.itemHash)) steps.set(item.itemHash, { objectives });
-    }
-    const candidates = [...steps].slice(args.offset, args.offset + args.limit);
-    const objectives = await Promise.all(candidates.map(async ([hash, step]) => {
-      const definition = await client.definition(itemDefinition, hash);
-      if (!step.questHash && definition && ![12, 15, 26].includes(definition.itemType ?? 0)) return null;
-      const quest = step.questHash ? await client.definition(itemDefinition, step.questHash) : undefined;
-      return { hash, quest: quest?.displayProperties?.name ?? definition?.setData?.questLineName,
-        step: definition?.displayProperties?.name, description: definition?.displayProperties?.description,
-        objectives: step.objectives ?? [] };
-    }));
-    return { objectives: objectives.filter(Boolean), progressionAvailable: Boolean(progress),
-      nextOffset: args.offset + args.limit < steps.size ? args.offset + args.limit : null };
+    return questPage(client, profile, args);
   }));
 
   server.registerTool('get_rotation', {

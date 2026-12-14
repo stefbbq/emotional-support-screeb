@@ -1,0 +1,52 @@
+# Screeb directory setup
+
+Use the hosted Worker for every listing. Each connection starts from the assistant and asks the player for permission to access their own Bungie account. The website sign-in is optional.
+
+| Field | Value |
+| --- | --- |
+| Name | Emotional Support Screeb |
+| Publisher | stefbbq |
+| Website | https://emotional-support-screeb.stefbbq.workers.dev/ |
+| MCP server | https://emotional-support-screeb.stefbbq.workers.dev/mcp |
+| Support | https://emotional-support-screeb.stefbbq.workers.dev/support |
+| Privacy | https://emotional-support-screeb.stefbbq.workers.dev/privacy |
+| Terms | https://emotional-support-screeb.stefbbq.workers.dev/terms |
+| Transport | Streamable HTTP |
+| Authentication | User-delegated OAuth authorization code with PKCE and dynamic client registration |
+| Scope | `destiny.read`. Gear changes require the player to grant `destiny.write` on the consent screen. |
+
+Run `pwsh -File apps/package.ps1` on Windows to build the two plugin ZIPs and the Google icon in `dist/`. The Claude package shares the ChatGPT skill and derives its single remote connector from the same server configuration.
+
+## Claude
+
+Open the [directory submission portal](https://claude.ai/directory/manage/new) and choose the single remote MCP connector path. Use the server and publisher details above. Preview the examples below. The Claude ZIP is for local plugin testing. Use one registration per client to avoid duplicate tools. [Directory submission options](https://claude.com/resources/articles/build-plugins-for-claude)
+
+## ChatGPT
+
+Upload `emotional-support-screeb-chatgpt.zip` in [Plugins](https://platform.openai.com/plugins). Set the portal's public challenge text with `npx wrangler secret put OPENAI_APPS_CHALLENGE`. Confirm the exact value is served at `/.well-known/openai-apps-challenge`. Connect, check the scanned tools and run the included review prompts. Add the walkthrough and dedicated reviewer access in the dashboard. [Submission guide](https://developers.openai.com/plugins/deploy/submission)
+
+## Gemini
+
+Start with [preview access](https://connected.google.com/console/help/?apply). In [Connected Console](https://connected.google.com/console), choose Gemini and MCP server. Use `screeb-512.png` for the icon. Set the single public verification token from Google's downloaded file with `npx wrangler secret put GOOGLE_CONNECTED_APPS_TOKEN`. Confirm it appears in `verification_tokens` at `/.well-known/google-connected-apps`. Choose client ID metadata or dynamic registration and confirm Google's app-specific callbacks during registration. Sync the intended tools, test with invited accounts and provide dedicated test access to the reviewer. [Connected Console guide](https://developers.google.com/connected-apps/gpc/perform-the-steps)
+
+### Description
+
+Plan your next Destiny 2 activity, check Guardian Rank progress, find missing Prismatic abilities and build loadouts with gear from your vault.
+
+### Capabilities
+
+- Identify remaining Guardian Rank requirements and objectives ready to claim.
+- Match missing Prismatic abilities to Pale Heart adventures for your character.
+- Compare gear rolls, preview a build and save an approved loadout with gear access.
+
+### Example prompts
+
+- @Emotional Support Screeb what should I do next on my Warlock?
+- @Emotional Support Screeb what do I still need for my next Guardian Rank?
+- Ask Emotional Support Screeb which Prismatic aspects my Hunter can unlock next.
+
+### Review checks
+
+Check that the response names the selected character and explains one action. Compare the remaining objective counts with Journey. Check each recommended adventure against the reward at its flag. With read-only access, verify that inventory-changing tools are absent. For gear access, preview a build and confirm a free slot before approving changes on the review account.
+
+Once each directory listing is available, open its details page in a fresh signed-in browser tab and verify the destination before sharing the link.

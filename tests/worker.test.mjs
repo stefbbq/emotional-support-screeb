@@ -36,7 +36,21 @@ test('players can review loot and safely build and save gear with their own Bung
     704: definition('Owned Heavy', 3, 953998645, { reusablePlugItems: [{ plugItemHash: 901 }] }),
     900: definition('Installed Perk'), 901: definition('Rolled Perk'), 902: definition('Unavailable Perk'),
     910: definition('Owned Mod'), 920: definition('Unlocked Aspect'),
+    790664812: { plug: { insertionRules: [{}, { failureMessage: 'Not Yet Unlocked' }] } },
+    1869939007: { plug: { insertionRules: [{ failureMessage: 'Incompatible' }] } },
+    2125848607: { ...definition('Xenology', 12), displayProperties: { name: 'Xenology', description: 'Complete Ops.' },
+      value: { itemValue: [{ itemHash: 811, quantity: 1 }] } },
+    811: definition('Exotic Cipher'),
   };
+  const rankDefinitions = {
+    'GuardianRank/8': { rankNumber: 8, displayProperties: { name: 'Justiciar' }, presentationNodeHash: 888 },
+    'PresentationNode/888': { children: { presentationNodes: [{ presentationNodeHash: 889 }] } },
+    'PresentationNode/889': { children: { records: [801, 802, 803].map(recordHash => ({ recordHash })) } },
+    'Record/802': { displayProperties: { name: 'Master Conquests', description: 'Complete Master Conquests.' } },
+    'Record/803': { displayProperties: { name: 'Orders', description: 'Complete Orders.' } },
+  };
+  const rankData = { 801: { state: 67 }, 802: { state: 4, objectives: [{ progress: 1, completionValue: 2, complete: false }] } };
+  const rankInfo = { currentGuardianRank: 9, renewedGuardianRank: 7 };
   const players = new Map(['100', '200'].map((member) => [member, {
     vault: ['401'], inventory: ['402', '403', '404'], equipped: ['400'], plugs: { 401: 900, 402: 0, 403: 0 },
     loadouts: [['400'], [], []],
@@ -49,6 +63,7 @@ test('players can review loot and safely build and save gear with their own Bung
     kvNamespaces: ['OAUTH_KV'],
     durableObjects: { PLAYER_STATE: { className: 'PlayerState', useSQLite: true } },
     bindings: { MCP_RESOURCE: resource, BUNGIE_API_KEY: 'test', BUNGIE_CLIENT_ID: 'test', BUNGIE_CLIENT_SECRET: 'test',
+      OPENAI_APPS_CHALLENGE: 'openai-proof', GOOGLE_CONNECTED_APPS_TOKEN: 'google-proof',
       ONBOARDING_SESSION_KEY: Buffer.alloc(32, 1).toString('base64url') },
     outboundService: async (request) => {
       const url = new URL(request.url);
@@ -62,6 +77,8 @@ test('players can review loot and safely build and save gear with their own Bung
       }
       const member = request.headers.get('Authorization')?.split('-').at(-1);
       const player = players.get(member);
+      const rankMatch = url.pathname.match(/^\/Platform\/Destiny2\/Manifest\/Destiny(GuardianRank|PresentationNode|Record)Definition\/(\d+)\/$/);
+      if (rankMatch) return envelope(rankDefinitions[rankMatch[1] + '/' + rankMatch[2]]);
       const definitionMatch = url.pathname.match(/^\/Platform\/Destiny2\/Manifest\/DestinyInventoryItemDefinition\/(\d+)\/$/);
       if (definitionMatch) {
         assert.equal(member, undefined);
@@ -75,6 +92,27 @@ test('players can review loot and safely build and save gear with their own Bung
         ] });
       }
       if (url.pathname === `/Platform/Destiny2/3/Profile/${member}/`) {
+        if (player.testingProgress) {
+          return envelope({
+            profile: { data: rankInfo }, profileRecords: { data: { records: rankData } },
+            characterRecords: { data: { 301: { records: { 803: { state: 0 } } } } },
+            characters: { data: {
+              300: { characterId: '300', classType: 1, dateLastPlayed: '2026-01-01' },
+              301: { characterId: '301', classType: 2, dateLastPlayed: '2026-01-02' },
+            } },
+            characterProgressions: { data: { 301: { uninstancedItemObjectives: {
+              2125848607: [{ progress: 9, completionValue: 10, complete: false }],
+            } } } },
+            characterInventories: { data: { 301: { items: [{ itemHash: 3893112950 }] }, 300: { items: [] } } },
+            characterEquipment: { data: { 301: { items: [] }, 300: { items: [{ itemHash: 4282591831 }] } } },
+            profilePlugSets: { data: { plugs: { 2676106717: [
+              { plugItemHash: 790664812, canInsert: false, insertFailIndexes: [1] },
+              { plugItemHash: 790664810, canInsert: true },
+              { plugItemHash: 1869939007, canInsert: false, insertFailIndexes: [0] },
+              { plugItemHash: 2835214903, canInsert: true },
+            ] } } },
+          });
+        }
         return envelope({ characters: { data: { 300: { characterId: '300', classType: 1 } } },
           profileInventory: { data: { items: player.vault.map((id) => items[id]) } },
           characterInventories: { data: { 300: { items: player.inventory.map((id) => items[id]) } } },
@@ -148,6 +186,10 @@ test('players can review loot and safely build and save gear with their own Bung
       body: new URLSearchParams(body).toString() });
 
     const landing = await request('/');
+    assert.equal(await (await request('/.well-known/openai-apps-challenge')).text(), 'openai-proof');
+    assert.deepEqual(await (await request('/.well-known/google-connected-apps')).json(), { verification_tokens: ['google-proof'] });
+    assert.ok((await (await request('/support')).text()).includes(resource));
+    assert.match(await (await request('/terms')).text(), /Terms of use/);
     assert.match(await landing.text(), /Sign in with Bungie/);
     const loggedOutSetup = await request('/setup', { redirect: 'manual' });
     assert.equal(loggedOutSetup.headers.get('Location'), '/');
@@ -252,6 +294,33 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.ok(!result.isError, result.content[0].text);
       return JSON.parse(result.content[0].text);
     };
+    players.get('100').testingProgress = true;
+    const plan = await call(reader, 'get_next_steps', {});
+    assert.equal(plan.character.className, 'Warlock');
+    assert.equal(plan.guardianRank.target, 8);
+    assert.equal(plan.guardianRank.remaining[0].counts[0].remaining, 1);
+    assert.equal(plan.recommendations[0].action, 'Claim Orders in Journey.');
+    assert.equal(plan.quests.active[0].reward, 'Exotic Cipher');
+    assert.equal(plan.prismatic.rewards.find(r => r.name === 'Stormtrance').status, 'unknown');
+    const aspects = await call(reader, 'get_next_steps', { className: 'Warlock', focus: 'aspects' });
+    assert.deepEqual(aspects.recommendations.map(r => r.action), ['The Hollow, Part I']);
+    assert.equal(aspects.guardianRank, undefined);
+    const hunter = await call(reader, 'get_next_steps', { className: 'Hunter', focus: 'aspects' });
+    assert.equal(hunter.prismatic.rewards[0].name, 'Gunpowder Gamble');
+    assert.deepEqual(hunter.recommendations, []);
+    assert.equal(hunter.prismatic.status, 'partial');
+    const rankPlan = () => call(reader, 'get_next_steps', { focus: 'rank' });
+    rankData[802] = { state: 36 };
+    assert.equal((await rankPlan()).recommendations.length, 1);
+    delete rankData[802];
+    assert.equal((await rankPlan()).guardianRank.status, 'partial');
+    rankData[802] = { state: 1 };
+    rankData[803] = { state: 1 };
+    assert.equal((await rankPlan()).guardianRank.status, 'ready_to_rank_up');
+    rankInfo.renewedGuardianRank = 11;
+    assert.equal((await rankPlan()).guardianRank.status, 'maximum');
+    players.get('100').testingProgress = false;
+    assert.deepEqual(gearActions, []);
     const baseline = await call(builder, 'get_recent_loot', {});
     assert.ok(baseline.baselineCreated);
     assert.deepEqual(baseline.items.map(({ itemId }) => itemId), ['404']);

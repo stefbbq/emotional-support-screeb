@@ -1,24 +1,26 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.1.0",
-  "description": "Plan Destiny 2 activities, build from your vault, and save in-game loadouts.",
+  "version": "0.2.0",
+  "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
   "extensions": {
     "com.openai": {
       "interface": {
         "displayName": "Emotional Support Screeb",
-        "shortDescription": "Your Destiny 2 loadout helper",
-        "longDescription": "Get activity recommendations based on your Destiny 2 progress, compare rolls on gear you own, or plan a loadout from your vault. Connect your Bungie account to use your inventory. You can grant Screeb permission to move and equip gear and save verified builds in Destiny 2. Emotional Support Screeb is an independent companion app.",
+        "shortDescription": "Plan your next Destiny 2 run and loadout",
+        "longDescription": "See what’s left for your next Guardian Rank, find Prismatic adventures that unlock missing abilities, and pick up an active quest. Compare loot and plan a loadout using gear you own. Connect a Bungie account to read progress and inventory. Optional gear access lets Screeb move and equip gear and save verified loadouts. Screeb is an independent companion.",
         "developerName": "stefbbq",
         "category": "Entertainment",
         "websiteURL": "https://emotional-support-screeb.stefbbq.workers.dev/",
+        "supportURL": "https://emotional-support-screeb.stefbbq.workers.dev/support",
+        "termsOfServiceURL": "https://emotional-support-screeb.stefbbq.workers.dev/terms",
         "privacyPolicyURL": "https://emotional-support-screeb.stefbbq.workers.dev/privacy",
         "defaultPrompt": [
           "What should I play next in Destiny 2?",
           "Build me a Grandmaster Warlock loadout using gear I own.",
-          "Compare the rolls on my recent drops and tell me what to keep."
+          "What’s left for my next Guardian Rank?"
         ],
         "brandColor": "#7652A0",
         "brandColorDark": "#DABAFB",
@@ -38,8 +40,20 @@
             {
               "description": "Recommend an activity based on character progress",
               "prompt": "What should I play next on my Warlock? Use my quest progress and the current rotation.",
-              "tools_triggered": "get_characters, get_progress, get_rotation",
+              "tools_triggered": "get_next_steps, get_rotation",
               "expected_behavior": "Uses the review account's actual quests and public rotation to suggest a next activity. Explains when a rotation detail is unavailable."
+            },
+            {
+              "description": "Find a missing Prismatic aspect",
+              "prompt": "Which adventures do I need for my Warlock’s remaining Prismatic aspects?",
+              "tools_triggered": "get_next_steps",
+              "expected_behavior": "Matches locked aspects to their adventures. Reports unknown unlocks separately and omits already unlocked rewards from the recommendations."
+            },
+            {
+              "description": "Check Guardian Rank",
+              "prompt": "What else do I need to do to rank up?",
+              "tools_triggered": "get_next_steps",
+              "expected_behavior": "Shows remaining seasonal Guardian Rank objectives, counts and any completed objectives awaiting a claim."
             },
             {
               "description": "Recommend a build from owned gear",
@@ -80,7 +94,7 @@
         }
       },
       "publication": {
-        "release_notes": "Initial ChatGPT package for gear recommendations, activity planning, loot review, and in-game Destiny 2 loadouts."
+        "release_notes": "Adds personalized next steps, Guardian Rank progress and Prismatic adventure rewards alongside loot review and loadout planning."
       }
     }
   }

@@ -200,6 +200,9 @@ code { font: .85rem / 1.55 var(--mono); }
 .check-option small { color: var(--muted); display: block; margin-top: 3px; }
 .prose h2 { font-size: 1.17rem; margin: 25px 0 6px; }
 .prose p { max-width: 54ch; color: var(--muted); margin: 0; }
+.prose p + p { margin-top: 1rem; }
+.prose code { overflow-wrap: anywhere; }
+.prose a { color: var(--text); }
 .notice { color: var(--muted); margin: 0; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 

@@ -54,7 +54,7 @@ export function landingPage(signedIn: boolean, configured: boolean) {
     <div class="actions">${action}</div>
   </section>
   <section class="features" aria-label="What Screeb can do">
-    <article><span class="feature-mark" aria-hidden="true">✧</span><h2>Pick an activity</h2><p>Use your quest progress and the current rotation to decide what to play.</p></article>
+    <article><span class="feature-mark" aria-hidden="true">✧</span><h2>Pick an activity</h2><p>See what’s left for your next Guardian Rank, which Prismatic adventures to run, and which quests are nearly done.</p></article>
     <article><span class="feature-mark" aria-hidden="true">◇</span><h2>Build from your vault</h2><p>Get recommendations based on gear you already own.</p></article>
     <article><span class="feature-mark" aria-hidden="true">⊞</span><h2>Save in-game loadouts</h2><p>Equip gear and save it to a loadout slot when you grant gear access.</p></article>
   </section>`, { landing: true });
@@ -95,7 +95,7 @@ export function setupPage(account: string, resource: string) {
 export function consentPage(client: string, handle: string, headers: Headers, callback: URL) {
   return frame(`<section class="panel narrow">
     <h1>Approve MCP access</h1>
-    <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, quests, inventory, and loadouts.</p>
+    <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, Guardian Rank progress, quests, unlocks, inventory, and loadouts.</p>
     <form method="post" action="/authorize" class="consent-form">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <label class="check-option"><input type="checkbox" name="allowGear">
@@ -106,6 +106,35 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
       <p class="caption">After signing in, you’ll return to ${escapeHtml(callback.host)}.</p>
     </form>
   </section>`, { title: 'Approve MCP access', headers, consentRedirect: callback });
+}
+
+export function supportPage(resource: string) {
+  return frame(`<article class="panel narrow prose">
+    <h1>Screeb support</h1>
+    <h2>Connect your account</h2>
+    <p>Open Screeb in your assistant, choose Connect and sign in with Bungie. For a custom connection, use <code>${escapeHtml(resource)}</code> with OAuth. Keep one Screeb connection per assistant.</p>
+    <h2>Get a recommendation</h2>
+    <p>Ask “What should I do next?” for your most recently played character. Name a class to switch, or ask “What’s left for my next Guardian Rank?”</p>
+    <h2>Missing or stale progress</h2>
+    <p>Return to orbit and check again after Bungie updates your profile. For Prismatic adventures, check the reward at the orange flag near Ghost in the Lost City. If sign-in expired, reconnect Screeb in your assistant.</p>
+    <h2>Gear changes</h2>
+    <p>Choose gear access when connecting and preview your build first. If a change stops halfway, check your equipped items and retry the same plan from orbit.</p>
+    <p><a href="/privacy">Account access and privacy</a> · <a href="/terms">Terms of use</a></p>
+  </article>`, { title: 'Support' });
+}
+
+export function termsPage() {
+  return frame(`<article class="panel narrow prose">
+    <h1>Terms of use</h1>
+    <p>Emotional Support Screeb is an independent Destiny 2 companion by stefbbq. Bungie does not sponsor or operate it.</p>
+    <h2>Using Screeb</h2>
+    <p>Connect only a Bungie account you’re authorized to use. Follow Bungie’s rules and the terms of your AI assistant. You can disconnect at any time.</p>
+    <h2>Game actions</h2>
+    <p>Check recommendations against the game before acting. With gear access, your assistant can move and equip items and save or replace loadouts. Review the character, items and destination slot before approving a change.</p>
+    <h2>Availability</h2>
+    <p>Screeb relies on Bungie and your assistant. Progress can lag behind the game and gear changes can stop partway through. Check your character before retrying.</p>
+    <p><a href="/support">Get help</a> · <a href="/privacy">Account access and privacy</a></p>
+  </article>`, { title: 'Terms of use' });
 }
 
 export function privacyPage() {
@@ -119,6 +148,7 @@ export function privacyPage() {
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Disconnecting</h2>
     <p>Remove Screeb from your MCP client and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net account settings. An active access token can last up to 30 minutes.</p>
+    <p><a href="/support">Get help</a> · <a href="/terms">Terms of use</a></p>
   </article>`, { title: 'Privacy' });
 }
 

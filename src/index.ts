@@ -7,12 +7,14 @@ import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
 } from './onboarding.ts';
-import { consentPage, landingPage, noticePage, privacyPage, setupPage } from './site.ts';
+import { consentPage, landingPage, noticePage, privacyPage, setupPage, supportPage, termsPage } from './site.ts';
 import { PlayerState } from './player-state.ts';
 
 export { PlayerState };
 
 interface Env extends OnboardingEnv {
+  GOOGLE_CONNECTED_APPS_TOKEN?: string;
+  OPENAI_APPS_CHALLENGE?: string;
   OAUTH_KV: KVNamespace;
   OAUTH_PROVIDER: OAuthHelpers;
   PLAYER_STATE: DurableObjectNamespace<PlayerState>;
@@ -43,6 +45,14 @@ async function authorize(request: Request, env: Env) {
     return landingPage(Boolean(await readSiteAccount(request, env)), siteReady);
   }
   if (request.method === 'GET' && url.pathname === '/privacy') return privacyPage();
+  if (request.method === 'GET' && url.pathname === '/support') return supportPage(env.MCP_RESOURCE);
+  if (request.method === 'GET' && url.pathname === '/terms') return termsPage();
+  if (request.method === 'GET' && url.pathname === '/.well-known/google-connected-apps' && env.GOOGLE_CONNECTED_APPS_TOKEN) {
+    return Response.json({ verification_tokens: [env.GOOGLE_CONNECTED_APPS_TOKEN] });
+  }
+  if (request.method === 'GET' && url.pathname === '/.well-known/openai-apps-challenge' && env.OPENAI_APPS_CHALLENGE) {
+    return new Response(env.OPENAI_APPS_CHALLENGE, { headers: { 'Content-Type': 'text/plain' } });
+  }
   if (request.method === 'GET' && url.pathname === '/setup') {
     const account = await readSiteAccount(request, env);
     return account ? setupPage(account, env.MCP_RESOURCE) : redirect('/');

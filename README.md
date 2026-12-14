@@ -14,6 +14,12 @@ Approve the client, choose whether it can change gear, and sign in to Bungie. A 
 
 Try “What should I do next on my Hunter?” or “Recommend a build using gear I own, then show me a free loadout slot.” If your inventory query returns a `nextOffset`, use it to continue paging. A filtered vault page can be empty while later pages still contain matches.
 
+## Picking a next step
+
+Ask “What should I do next?”, “What’s left for my next Guardian Rank?” or “Which adventures unlock my Warlock’s missing Prismatic aspects?” The read-only `get_next_steps` tool accepts a class name or character ID and defaults to the most recently played character. Use `overview`, `rank`, `unlocks` or `aspects` as the focus.
+
+The planner checks the seasonal rank and Bungie’s live rank objectives, including claims. It highlights active quests and matches [the six Pale Heart adventures](https://www.reddit.com/r/DestinyTheGame/comments/1ekf4b9/) to class-specific Prismatic rewards. It checks Bungie’s explicit unlock rules. The in-game flag shows current mission availability. Quest recommendations sample up to 12 steps and show up to six. Use `get_progress` for additional pages.
+
 ## Build crafting and loot review
 
 Ask your client what to use for an activity. `get_build_inventory` lists owned candidates and copies across the account. A client can look up known item hashes directly or set a minimum Power to narrow the search. `inspect_build_item` shows actual weapon rolls, armor stats, and available mod or subclass sockets.
@@ -37,7 +43,9 @@ New-Item -ItemType Directory -Path dist -Force | Out-Null
 Compress-Archive -Path ./chatgpt-plugin/* -DestinationPath ./dist/emotional-support-screeb-chatgpt.zip -Force
 ```
 
-Upload the ZIP in the [OpenAI Plugins dashboard](https://platform.openai.com/plugins). Before review, supply the publisher's public support and terms URLs, complete the domain challenge shown by the dashboard, and test the included review cases using a dedicated Bungie review account. Enter reviewer sign-in details in the dashboard and add a link to the walkthrough recording there. [OpenAI’s submission guide](https://developers.openai.com/plugins/deploy/submission)
+Upload the ZIP in the [OpenAI Plugins dashboard](https://platform.openai.com/plugins). Complete the domain challenge and test the included cases using a dedicated Bungie review account. Enter reviewer sign-in details in the dashboard and add a link to the walkthrough recording there. [OpenAI’s submission guide](https://developers.openai.com/plugins/deploy/submission)
+
+See [directory setup](apps/listings.md) for Claude and Gemini, verification settings, and shared listing details.
 
 ## Bungie app
 

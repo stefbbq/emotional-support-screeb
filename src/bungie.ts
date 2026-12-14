@@ -70,13 +70,21 @@ export interface Definition {
   classType?: number;
   inventory?: { bucketTypeHash?: number; tierType?: number; tierTypeName?: string };
   equippingBlock?: { uniqueLabelHash?: number; uniqueLabel?: string; ammoType?: number };
-  plug?: { plugCategoryIdentifier?: string; energyCost?: { energyCost?: number } };
+  plug?: { plugCategoryIdentifier?: string; energyCost?: { energyCost?: number };
+    insertionRules?: Array<{ failureMessage?: string }> };
+  rankNumber?: number;
+  presentationNodeHash?: number;
+  children?: {
+    presentationNodes?: Array<{ presentationNodeHash: number }>;
+    records?: Array<{ recordHash: number }>;
+  };
   sockets?: {
     socketEntries?: SocketEntry[];
     socketCategories?: Array<{ socketCategoryHash: number; socketIndexes: number[] }>;
   };
   reusablePlugItems?: Array<{ plugItemHash: number }>;
-  setData?: { questLineName?: string };
+  setData?: { questLineName?: string; itemList?: Array<{ itemHash: number }> };
+  value?: { itemValue?: Array<{ itemHash: number; quantity: number }> };
   progressDescription?: string;
   activityLightLevel?: number;
 }
