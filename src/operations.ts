@@ -9,6 +9,8 @@ export interface Selection {
   replacements?: Array<{ equippedId: string; replacementId: string }>;
 }
 export interface Operation {
+  batchId?: string;
+  retryAfterMs?: number;
   expiresAt: number;
   membershipId: string;
   selection: Selection;
@@ -23,6 +25,7 @@ export interface Operation {
   completed?: boolean;
 }
 export interface OperationStorage {
+  beforeWrite?(): Promise<void>;
   recentPlans?(): Promise<Operation[]>;
   getPlan(id: string): Promise<Operation | undefined>;
   storePlan(id: string, value: Operation): Promise<void>;
@@ -45,6 +48,8 @@ export class Journal {
   }
   async send<T>(client: BungieClient, key: string, path: string, body: object) {
     if (this.data.writes[key]) throw new Error('Waiting for Bungie to confirm ' + key + '. Check live state before retrying.');
+    await this.storage.beforeWrite?.();
+    delete this.data.retryAfterMs;
     this.data.writes[key] = 'sent';
     await this.persist();
     try {
@@ -54,6 +59,7 @@ export class Journal {
       return response;
     } catch (error) {
       if (error instanceof BungieThrottle || error instanceof BungieRejection) {
+        if (error instanceof BungieThrottle) this.data.retryAfterMs = error.retryAfterMs;
         delete this.data.writes[key];
         await this.persist();
       }

@@ -1,6 +1,7 @@
 import { describeOwned } from './crafting.ts';
 import type { BungieClient, Membership } from './bungie.ts';
 import type { OperationStorage } from './operations.ts';
+import type { BatchTools } from './batch.ts';
 import { inventoryComponents, listOwned, type GearProfile } from './inventory.ts';
 
 const retentionMs = 7 * 24 * 60 * 60_000;
@@ -13,6 +14,7 @@ export interface LootState {
 }
 
 export interface PlayerServices extends OperationStorage {
+  batch: BatchTools;
   serialize<T>(run: () => Promise<T>): Promise<T>;
   getLoot(key: string): Promise<LootState | undefined>;
   storeLoot(key: string, value: LootState): Promise<void>;

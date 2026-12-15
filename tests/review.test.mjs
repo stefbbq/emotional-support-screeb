@@ -21,7 +21,8 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
     compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
     kvNamespaces: ['OAUTH_KV'],
     durableObjects: { PLAYER_STATE: { className: 'PlayerState', useSQLite: true } },
-    bindings: { MCP_RESOURCE: resource, REVIEW_PASSWORD_SHA256: hash(password).digest('hex') },
+    bindings: { MCP_RESOURCE: resource, REVIEW_PASSWORD_SHA256: hash(password).digest('hex'),
+      ONBOARDING_SESSION_KEY: randomBytes(32).toString('base64url') },
     outboundService: async req => { outbound.push(new URL(req.url).origin); return new Response(null, { status: 500 }); },
   }));
   t.after(() => worker.dispose());
@@ -186,6 +187,49 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
     changes: [{ itemId: '1009', socketIndex: 2, plugHash }] });
   assert.equal((await change(790664812)).complete, false);
   assert.ok((await change(790664810)).complete);
+  const demo = await login({ allowGear: 'on' });
+  const setsToSave = [sets.options[0].selection, { ...target, itemIds: original, sockets: [] }];
+  const batch = await call(demo, 'preview_build_queue', { ...target, builds: setsToSave });
+  assert.deepEqual(batch.preview.map(r => r.slot), [2, 3]);
+  assert.deepEqual(await equipped(demo), original);
+  assert.ok(batch.preview[1].changes.some(c => c.itemId === '1005' && c.plugHash === 1285086138));
+  const batchId = batch.batchId;
+  const control = action => call(demo, 'control_build_queue', { batchId, action });
+  const progress = () => call(demo, 'get_build_queue', { batchId });
+  assert.ok((await rpc(full, 'tools/call', { name: 'control_build_queue', arguments: { batchId, action: 'start' } })).isError);
+  assert.equal((await control('start')).status, 'running');
+  assert.equal((await control('start')).status, 'running');
+  assert.ok((await rpc(demo, 'tools/call', { name: 'equip_loadout', arguments: { ...target, slot: 1 } })).isError);
+  assert.equal((await control('pause')).status, 'paused');
+  assert.equal((await control('resume')).status, 'running');
+  let last = await progress();
+  for (let loop = 0; loop < 45 && last.status === 'running'; loop++) {
+    await new Promise(resolve => setTimeout(resolve, 400));
+    last = await progress();
+  }
+  assert.equal(last.status, 'completed', JSON.stringify(last));
+  assert.equal(last.confirmed, 2);
+  assert.ok(last.builds.every(e => e.timing.SnapshotLoadout.calls === 1));
+  assert.ok((await slots(demo)).every(s => !s.empty));
+  assert.deepEqual((await equipped(demo)).sort(), [...original].sort());
+  assert.equal((await call(demo, 'inspect_build_item', { itemId: '1005' })).sockets[1].current.plugHash, 1285086138);
+  const cancelled = await login({ allowGear: 'on' });
+  const cancelPreview = await call(cancelled, 'preview_build_queue', { ...target, builds: setsToSave });
+  const run = action => call(cancelled, 'control_build_queue', { batchId: cancelPreview.batchId, action });
+  await run('start');
+  assert.equal((await run('cancel')).status, 'cancelled');
+  const revoked = await login({ allowGear: 'on' });
+  const revokedPreview = await call(revoked, 'preview_build_queue', { ...target, builds: setsToSave });
+  await call(revoked, 'control_build_queue', { batchId: revokedPreview.batchId, action: 'start' });
+  const revokeUrl = new URL((await (await request('/.well-known/oauth-authorization-server')).json()).revocation_endpoint);
+  assert.equal((await request(revokeUrl.pathname, form({ client_id, token: revoked.access_token,
+    token_type_hint: 'access_token' }))).status, 200);
+  await new Promise(resolve => setTimeout(resolve, 800));
+  assert.ok((await slots(cancelled))[1].empty);
+  const restored = await (await request('/token', form({ client_id, grant_type: 'refresh_token',
+    refresh_token: revoked.refresh_token, resource }))).json();
+  assert.equal((await call(restored, 'get_build_queue', { batchId: revokedPreview.batchId })).status, 'paused');
+  assert.ok((await slots(restored))[1].empty);
   assert.deepEqual(tested, new Set((await rpc(renewed, 'tools/list')).tools.map(tool => tool.name)));
   assert.deepEqual(outbound, []);
 });

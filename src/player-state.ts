@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { LiveBungieClient, type DefinitionCache } from './bungie.ts';
+import { LiveBungieClient, type BungieClient, type DefinitionCache } from './bungie.ts';
+import { BatchRunner } from './batch-runner.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
 import { ReviewClient } from './review-client.ts';
@@ -10,9 +11,12 @@ import type { Operation } from './operations.ts';
 export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
 const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
 
-export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RESOURCE: string }> {
+export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOURCE: string; ONBOARDING_SESSION_KEY: string }> extends DurableObject<Env> {
   private queue: Promise<void> = Promise.resolve();
-  private readonly definitions: DefinitionCache = new Map();
+  protected readonly definitions: DefinitionCache = new Map();
+  protected abstract resolveBatch(token: string, since: number): Promise<BungieClient>;
+  private readonly runner = new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
+    run => this.serialize(run), since => this.authorized(since), (token, since) => this.resolveBatch(token, since));
 
   serialize<T>(run: () => Promise<T>): Promise<T> {
     const task = this.queue.then(run);
@@ -52,6 +56,7 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
           await tx.put('revokedThrough', now);
           const plans = await tx.list({ prefix: 'plan:' });
           if (plans.size) await tx.delete([...plans.keys()]);
+          await this.runner.clear(tx);
           await tx.setAlarm(now + cutoffLifetime);
         }
       });
@@ -61,20 +66,21 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
 
   async alarm() {
     await this.serialize(async () => {
+      const queueNext = await this.runner.tick();
       const stored = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
       const plans = await this.ctx.storage.list<Operation>({ prefix: 'plan:' });
       const now = Date.now();
       const expired: string[] = [];
-      let next = Infinity;
+      let next = queueNext;
       const reviewExpires = await this.ctx.storage.get<number>('reviewExpires');
       if (reviewExpires !== undefined) {
         if (reviewExpires <= now) expired.push('review', 'reviewExpires');
-        else next = reviewExpires;
+        else next = Math.min(next, reviewExpires);
       }
       const cutoff = await this.ctx.storage.get<number>('revokedThrough');
       if (cutoff !== undefined) {
         if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
-        else next = cutoff + cutoffLifetime;
+        else next = Math.min(next, cutoff + cutoffLifetime);
       }
       for (const [key, loot] of [...stored, ...plans]) {
         if (loot.expiresAt <= now) expired.push(key);
@@ -100,17 +106,15 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
         await tx.setAlarm(expires);
       });
     }
-    const planKey = (id: string) => 'plan:' + since + ':' + id;
+    const client = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
+      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions);
+    const plans = this.runner.plans(since);
     const services: PlayerServices = {
-      recentPlans: async () => [...(await this.ctx.storage.list<Operation>({ prefix: 'plan:' })).values()],
-      getPlan: id => this.ctx.storage.get<Operation>(planKey(id)),
+      ...plans,
+      batch: this.runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
       storePlan: async (id, value) => {
-        if (!canWrite || !await this.authorized(since)) throw new Error('Connection revoked.');
-        const key = planKey(id);
-        const storage = this.ctx.storage;
-        const alarm = await storage.getAlarm();
-        if (alarm === null || value.expiresAt < alarm) await storage.setAlarm(value.expiresAt);
-        await storage.put(key, value);
+        if (!canWrite) throw new Error('Gear permission required.');
+        await plans.storePlan(id, value);
       },
       getLoot: key => this.getLoot(key),
       storeLoot: (key, value) => this.storeLoot(key, review ? { ...value, expiresAt: Math.min(value.expiresAt, expires) } : value),
@@ -120,8 +124,6 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
         return run();
       }),
     };
-    const client = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
-      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions);
     const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review));
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
     try {

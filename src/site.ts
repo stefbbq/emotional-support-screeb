@@ -142,7 +142,7 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
     <form method="post" action="/authorize" class="consent-form">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <label class="check-option"><input type="checkbox" name="allowGear">
-        <span><strong>Allow gear and loadout changes</strong><small>This client can move and equip gear, change perks, mods and subclass settings, and equip, save or replace in-game loadouts.</small></span>
+        <span><strong>Allow gear and loadout changes</strong><small>This client can move and equip gear, change perks, mods and subclass settings, and equip, save or replace in-game loadouts. Approved batches can run in the background.</small></span>
       </label>
       <div class="actions"><button class="button primary" type="submit" name="decision" value="approve"${live ? '' : ' disabled'}>Continue to Bungie <span aria-hidden="true">↗</span></button>
         <button class="button secondary" type="submit" name="decision" value="deny">Deny</button></div>
@@ -175,6 +175,7 @@ export function supportPage(resource: string) {
     <p>Return to orbit and check again after Bungie updates your profile. For Prismatic adventures, check the reward at the orange flag near Ghost in the Lost City. If sign-in expired, reconnect Screeb in your assistant.</p>
     <h2>Gear changes</h2>
     <p>Choose gear access when connecting and preview your build first. If a change stops halfway, check your equipped items and retry the same plan from orbit.</p>
+    <p>For a collection, approve the preview once. Ask your assistant to check progress, pause, resume or cancel in the same connection. Stopping a chat does not stop a background batch. Cancelling leaves previous changes in place.</p>
     <h2>Manage or delete your data</h2>
     <p><a href="/signin">Sign in with Bungie</a> on this site and select <a href="/account">Manage Screeb data</a> on the setup page. Choose Clear loot history to keep your connections, or Delete data and disconnect to revoke them all. Check the matching box and confirm.</p>
     <p>Remove the connection in each assistant and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net settings. To switch to read-only access, reconnect with gear changes unchecked.</p>
@@ -207,7 +208,7 @@ export function privacyPage() {
       <h2>Reviewer sandbox</h2>
       <p>Demo sign-ins use a random connection ID and simulated data. Screeb stores simulated gear and loadout changes for up to 30 days from sign-in. Demo tools never contact Bungie.</p>
     <h2>Build progress</h2>
-    <p>For up to 15 minutes, Screeb stores selected item IDs, source characters, socket choices, destination slots, appearance presets and progress of builds and loadout changes. This lets a connected assistant check interrupted actions without repeating them. Deleting your data also clears these plans.</p>
+    <p>Screeb stores selected item IDs, source characters, sockets, presets, slots and progress for 15 minutes. For approved background batches it can retain plans, labels, results and timing measurements for up to one hour after starting. While running, it keeps an encrypted copy of the current Screeb access token to recheck permission. Pausing, stopping or finishing removes that copy. Deleting your data also clears these plans.</p>
     <h2>Reviewing loot</h2>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Delete your data</h2>

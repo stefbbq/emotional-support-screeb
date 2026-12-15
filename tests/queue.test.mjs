@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { previewBatch, stepBatch, summary } from '../src/batch.ts';
+import { BungieClient, BungieThrottle } from '../src/bungie.ts';
+
+const member = { membershipId: '123', membershipType: 3 };
+function fixture() {
+  const db = new Map();
+  const store = {
+    storePlan: async (id, value) => db.set(id, structuredClone(value)),
+    getPlan: async id => structuredClone(db.get(id)), recentPlans: async () => [...db.values()],
+  };
+  const equipped = { itemInstanceId: '450', bucketHash: 3284755031, itemHash: 2849050827 };
+  const loadouts = Array.from({length: 20}, () => ({ items: [], nameHash: 2166136261, iconHash: 0, colorHash: 0 }));
+  const plugs = Array.from({ length: 11 }, (_, i) => ({ plugItemHash: i + 100, canInsert: true }));
+  let active = 100;
+  const actions = [];
+  const client = new class extends BungieClient {
+    async loadoutPresets() { return { loadoutNameHashes: Array.from({length:20}, (_, i) => i + 1), loadoutColorHashes:[30], loadoutIconHashes:[40] }; }
+    async definition() { return { itemType: 16, classType: 2, inventory: { bucketTypeHash: equipped.bucketHash } }; }
+    async request(path, body) {
+      if (!body && path.includes('/Item/')) return {
+        item: { data: equipped }, sockets: { data: { sockets: [{ plugHash: active, isEnabled: true }] } },
+        reusablePlugs: { data: { plugs: { 0: plugs } } },
+      };
+      if (!body) return structuredClone({
+        characters: { data: { 1: { characterId: '1', classType: 2 } } },
+        characterEquipment: { data: { 1: { items: [equipped] } } },
+        characterInventories: { data: { 1: { items: [] } } }, profileInventory: { data: { items: [] } },
+        characterLoadouts: { data: { 1: { loadouts } } },
+      });
+      if (path.endsWith('InsertSocketPlugFree/')) {
+        if (this.throttled) { this.throttled = false; throw new BungieThrottle('Slow down', 3200); }
+        active = body.plug.plugItemHash;
+        actions.push(['plug', active]);
+      } else if (path.endsWith('SnapshotLoadout/')) {
+        actions.push(['save', body.loadoutIndex]);
+        const next = { ...body, items: [{ itemInstanceId: '450', plugItemHashes: [active] }] };
+        if (this.delayed) this.publish = () => { loadouts[body.loadoutIndex] = next; };
+        else loadouts[body.loadoutIndex] = next;
+      } else throw Error('unexpected action');
+    }
+  }();
+  const inputs = Array.from({length:10}, (_, i) => ({
+    itemIds: ['450'], sockets: [{ itemId:'450', socketIndex:0, plugHash:101+i }], overwrite:false,
+  }));
+  const preview = async (builds = inputs) => previewBatch(client, member, '1', builds, 1000, store);
+  return { client, store, actions, loadouts, preview, inputs };
+}
+
+test('ten approved loadouts run in sequence with unique slots and an independent write journal', async () => {
+  const { client, store, actions, loadouts, preview } = fixture();
+  const { batch, previews } = await preview();
+  assert.equal(previews.length, 10);
+  assert.deepEqual(actions, []);
+  assert.equal(new Set(previews.map(p => p.appearance.name)).size, 10);
+  batch.status = 'running';
+  for (let i = 0; i < 10; i++) {
+    await stepBatch(batch, client, store);
+    assert.equal(batch.index, i + 1, JSON.stringify(summary(batch)));
+    assert.deepEqual(loadouts[i].items[0].plugItemHashes, [101 + i]);
+    assert.equal(batch.entries[i].timing.SnapshotLoadout.calls, 1);
+    assert.equal(batch.entries[i].timing.InsertSocketPlugFree.calls, 1);
+  }
+  assert.equal(batch.status, 'completed');
+  assert.equal(actions.length, 20);
+});
+
+test('retries a rejected throttle, waits on a delayed snapshot, never resends it', async () => {
+  const { client, store, actions, preview } = fixture();
+  const { batch } = await preview();
+  batch.status = 'running';
+  client.throttled = true;
+  const start = Date.now();
+  await stepBatch(batch, client, store);
+  assert.ok(batch.next >= start + 3200);
+  assert.deepEqual(actions, []);
+  client.delayed = true;
+  await stepBatch(batch, client, store);
+  assert.equal(batch.index, 0);
+  assert.equal(batch.entries[0].status, 'waiting');
+  assert.deepEqual(actions, [['plug', 101], ['save', 0]]);
+  client.publish();
+  await stepBatch(batch, client, store);
+  assert.equal(batch.index, 1);
+  assert.deepEqual(actions, [['plug', 101], ['save', 0]]);
+  assert.equal(batch.entries[0].timing.InsertSocketPlugFree.errors, 1);
+});
+
+test('rejects conflicting destinations, includes explicit slots and stops on destination drift', async () => {
+  const { client, store, actions, loadouts, preview, inputs } = fixture();
+  await assert.rejects(preview(inputs.map(b => ({ ...b, slot: 6 }))), /different slot/);
+  const { batch, previews } = await preview([inputs[0], { ...inputs[1], slot: 1 }]);
+  assert.deepEqual(previews.map(p => p.slot), [2, 1]);
+  loadouts[1].items = [{ itemInstanceId: '999' }];
+  batch.status = 'running';
+  await stepBatch(batch, client, store);
+  assert.equal(batch.status, 'blocked');
+  assert.deepEqual(actions, []);
+});

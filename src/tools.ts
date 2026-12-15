@@ -56,13 +56,16 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.4.0',
+    name: 'emotional-support-screeb', version: '0.5.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
       'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data.',
   });
-  const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
+  const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(async () => {
+    await state.batch.checkIdle();
+    return run();
+  }));
 
   server.registerTool('get_account', {
     description: 'List Destiny memberships for the signed-in player and identify the Cross Save primary.',
@@ -250,6 +253,28 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
 
   if (!canWrite) return server;
 
+  server.registerTool('preview_build_queue', {
+    description: 'Prepare one to ten loadouts for one character in order. Include the full item IDs and socket choices including mods for each build. Omit slots for distinct empty slots. Only specify overwrite on a particular approved destination. Previews transfers, shared sockets and styles without changing game state. Show the complete collection for player approval before starting a background run.',
+    inputSchema: { membershipId, characterId, builds: z.array(z.object({
+      characterId: characterId.optional(), label: textFilter, itemIds: z.array(id).min(1).max(9),
+      sockets: z.array(socketChange).max(60).default([]), appearance: appearance.optional(),
+      slot: slotNumber.optional(), overwrite: z.boolean().default(false),
+    }).strict()).min(1).max(10) }, annotations: write,
+  }, (args) => respond(async () => {
+    if (args.builds.some(b => b.characterId && b.characterId !== args.characterId)) throw new Error('Choose one character per collection.');
+    return state.batch.preview(await client.membership(args.membershipId), args.characterId, args.builds);
+  }));
+
+  server.registerTool('control_build_queue', {
+    description: 'Start the exact previewed batch by ID only after the player approves every change, slot and overwrite. Runs in the background. Pause, resume or cancel by ID. Stops between writes. Already completed changes remain. Do not resend builds or run other gear changes concurrently.',
+    inputSchema: { batchId: z.string().uuid(), action: z.enum(['start', 'pause', 'resume', 'cancel']) }, annotations: write,
+  }, args => respond(() => state.batch.control(args.batchId, args.action)));
+
+  server.registerTool('get_build_queue', {
+    description: 'Read background loadout progress, confirmed slots, outstanding writes, errors and timing measurements in milliseconds. Omit batchId for this connection’s latest run. Progress is automatic. Avoid polling more often than every 15 seconds.',
+    inputSchema: { batchId: z.string().uuid().optional() }, annotations: readOnly,
+  }, args => respond(() => state.batch.status(args.batchId)));
+
   server.registerTool('customize_loadout', {
     description: 'Rename or restyle an existing slot using Bungie presets without changing gear. Omitted fields are preserved. Preview first and set preview=false only after approval.',
     inputSchema: { membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) }, annotations: write,
@@ -285,6 +310,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false,
       replacements, appearance: args.appearance };
     const journal = await operation(state, member, selection, planId, false, preview);
+    if (journal.data.batchId) throw new Error('Use batch controls for a queued build.');
     if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
     if (journal.data.completed && !planId) return { status: 'blocked', reason: 'Already completed. Preview again to make another change.' };
     try {

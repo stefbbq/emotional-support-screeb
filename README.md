@@ -34,6 +34,17 @@ New saves choose an available name, matching color and icon where possible. Supp
 
 The save outcome is `confirmed` after matching readback, `accepted` when Bungie acknowledged the write but the profile has not confirmed it, `pending` when the write response is uncertain, or `failed` on rejection or failed checks. For accepted or pending changes use `verify_loadout` with the returned operation ID and the same connection. This sends no write. Recent saves reserve slots for the 15-minute operation window if Bungie still reports them empty.
 
+## Background collections
+
+Try “Prepare ten different Warlock builds with full armor mods. Preview them as one queue, show me the empty slots and wait for my approval.”
+
+1. Collect one to ten selections for one character. Use `preview_build_queue` with the character and `builds` array. Include each selection's item IDs, ordered sockets and optional label, appearance or destination. Unspecified slots use distinct empty destinations. Occupied destinations require explicit per-slot overwrite permission. Items equipped on other characters need a separate approved swap before queueing. Omitted gear slots keep the original equipment. The preview accounts for mods that need restoring when sharing gear.
+2. Show the full preview. On approval call `control_build_queue` with the returned `batchId` and action `start`. Leave the character in a state where Bungie permits changes and avoid other gear edits. A per-player Durable Object runs the builds serially on alarms. Each save must be confirmed before the next build. The last kit stays equipped.
+3. Use `get_build_queue` for status. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. Use these measurements before estimating completion time.
+4. Use the same batch ID with `pause`, `resume` or `cancel`. Stopping the chat does not cancel a queue. In-flight changes may finish. Cancellation does not revert changes. Check any blocked or uncertain step before resuming. A modified collection requires a new preview.
+
+One collection runs per account. Use the same connection for monitoring and control. Start within 15 minutes of previewing. Active jobs are limited to an hour from start. Paused or blocked collections can be resumed for up to 15 minutes within that hour. The worker encrypts the current MCP access token with the configured session key and validates it again on each alarm. Expired access pauses execution. Resume with refreshed access from the same connection. No refresh token goes into the queue.
+
 The Worker bundles a compact English index and armor energy costs generated from Bungie's public game manifest. Refresh both with `npm run catalog` using `BUNGIE_API_KEY` or the ignored local key file when Bungie publishes a new manifest. Check in the regenerated files and redeploy. Searches flag a version mismatch as incomplete. No player data goes into the catalog.
 
 The individual `equip_build`, `set_build_sockets`, `verify_build`, and `save_loadout` tools are also available. Use them if an aspect must be equipped before Bungie exposes a fragment socket. Gear actions require gear permission, and Bungie generally requires the character to be in orbit, in a social space, or offline.

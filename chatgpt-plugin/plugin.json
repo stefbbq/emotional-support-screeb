@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -61,6 +61,12 @@
               "prompt": "Preview a Grandmaster Warlock build using gear I own. Explain the rolls and any missing pieces. Show me an empty slot. After I approve, equip and save the verified build there.",
               "tools_triggered": "get_characters, compare_builds, inspect_build_item, apply_build",
               "expected_behavior": "Shows the preview, armor mod costs and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back. Reports delayed updates without resending the save."
+            },
+            {
+              "description": "Prepare two loadouts",
+              "prompt": "Prepare two different Warlock builds with armor mods in my first two empty slots. Show them together and wait for me to approve before running them in the background.",
+              "tools_triggered": "get_characters, compare_builds, preview_build_queue",
+              "expected_behavior": "Shows a single collection with two distinct empty slots, relevant mods and transfers. Explains the background run and waits for approval."
             },
             {
               "description": "Restyle an existing slot",

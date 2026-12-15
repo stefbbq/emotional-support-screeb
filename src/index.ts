@@ -2,17 +2,33 @@ import { Buffer } from 'node:buffer';
 import { timingSafeEqual } from 'node:crypto';
 import {
   AuthorizationError, OAuthError, OAuthProvider, authorizationErrorRedirect, insufficientScope,
-  type OAuthHelpers, type OAuthResourceContext, type TokenExchangeCallbackOptions,
+  getOAuthApi, type OAuthHelpers, type OAuthProviderOptions, type OAuthResourceContext, type TokenExchangeCallbackOptions,
 } from '@cloudflare/workers-oauth-provider';
-import { BungieGrantExpired, exchangeBungieToken, type BungieGrant } from './bungie.ts';
+import { BungieGrantExpired, exchangeBungieToken, LiveBungieClient, type BungieGrant } from './bungie.ts';
+import { ReviewClient } from './review-client.ts';
 import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
 } from './onboarding.ts';
 import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewPage, setupPage, supportPage, termsPage } from './site.ts';
-import { grantLifetimeSeconds, PlayerState } from './player-state.ts';
+import { grantLifetimeSeconds, PlayerBase } from './player-state.ts';
 
-export { PlayerState };
+export class PlayerState extends PlayerBase<Env> {
+  protected async resolveBatch(token: string, since: number) {
+    const auth = await getOAuthApi(providerOptions(this.env), this.env).unwrapToken<AccessProps>(token);
+    if (!auth || !auth.scope.includes(write) || !auth.scope.includes(read) ||
+        ![auth.audience].flat().includes(this.env.MCP_RESOURCE) || auth.expiresAt * 1000 < Date.now() + 15000 ||
+        !this.env.PLAYER_STATE.idFromName(auth.userId).equals(this.ctx.id) ||
+        auth.grant.props.authorizedAt !== since || !await this.authorized(since)) throw new Error('Invalid batch authorization.');
+    const props = auth.grant.props;
+    if (props.review) {
+      if (!validReviewGrant(this.env, auth.userId, props)) throw new Error('Review expired.');
+      return new ReviewClient(this.ctx.storage, since, props.fullSlots, true);
+    }
+    if (auth.userId.startsWith('review-') || !props.accessToken) throw new Error('Invalid account.');
+    return new LiveBungieClient(this.env.BUNGIE_API_KEY, props.accessToken, this.definitions);
+  }
+}
 
 interface Env extends OnboardingEnv {
   GOOGLE_CONNECTED_APPS_TOKEN?: string;
@@ -232,6 +248,8 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   headers.delete('Cookie');
   headers.delete('x-screeb-bungie-token');
   headers.delete('x-screeb-review');
+  headers.delete('x-screeb-batch-access');
+  if (scopes.includes(write)) headers.set('x-screeb-batch-access', context.auth.token);
   if (context.props.review) {
     if (!validReviewGrant(env, context.auth.userId, context.props)) return new Response('Review expired', { status: 401 });
     headers.set('x-screeb-review', context.props.fullSlots ? 'full' : 'standard');
@@ -244,8 +262,8 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));
 }
 
-function provider(env: Env) {
-  return new OAuthProvider<Env>({
+function providerOptions(env: Env): OAuthProviderOptions<Env> {
+  return {
     apiRoute: env.MCP_RESOURCE,
     apiHandler: { fetch: serveMcp },
     defaultHandler: { fetch: authorize },
@@ -258,8 +276,10 @@ function provider(env: Env) {
     requiredScopes: [read],
     refreshTokenTTL: grantLifetimeSeconds,
     tokenExchangeCallback: refreshGrant,
-  });
+  };
 }
+
+function provider(env: Env) { return new OAuthProvider<Env>(providerOptions(env)); }
 
 export default {
   fetch(request, env, ctx) {

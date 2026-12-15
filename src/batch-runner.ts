@@ -1,0 +1,182 @@
+import type { BungieClient } from './bungie.ts';
+import type { Operation, OperationStorage } from './operations.ts';
+import { previewBatch, stepBatch, stopBatch, summary, type BatchTools, type Batch } from './batch.ts';
+
+const key = 'buildQueue';
+const accessKey = 'buildQueueAccess';
+const signalKey = 'buildQueueStop';
+const minute = 60_000;
+type Signal = { id: string; action: 'pause' | 'cancel' };
+
+// A short-lived encrypted reference to the original MCP access grant. Never persist
+// a Bungie token or refresh token. Revalidate the grant on every alarm.
+async function cipher(secret: string, batch: Batch, value: string, encrypt: boolean) {
+  const raw = Buffer.from(secret, 'base64url');
+  if (raw.length !== 32) throw new Error('Queue encryption is unavailable.');
+  const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const data = Buffer.from(value, encrypt ? 'utf8' : 'base64url');
+  const iv = encrypt ? crypto.getRandomValues(new Uint8Array(12)) : data.subarray(0, 12);
+  const additionalData = new TextEncoder().encode('screeb/batch/v1/' + batch.id + '/' + batch.since);
+  const algorithm = { name: 'AES-GCM', iv, additionalData };
+  if (!encrypt) return Buffer.from(await crypto.subtle.decrypt(algorithm, aes, data.subarray(12))).toString('utf8');
+  return Buffer.concat([iv, Buffer.from(await crypto.subtle.encrypt(algorithm, aes, data))]).toString('base64url');
+}
+
+export class BatchRunner {
+  constructor(private storage: DurableObjectStorage, private secret: string,
+    private serialize: <T>(run: () => Promise<T>) => Promise<T>,
+    private authorized: (since: number) => Promise<boolean>,
+    private resolve: (token: string, since: number) => Promise<BungieClient>) {}
+
+  async clear(tx: DurableObjectTransaction) {
+    await tx.delete([key, accessKey, signalKey]);
+  }
+
+  async schedule(at: number) {
+    const alarm = await this.storage.getAlarm();
+    if (alarm === null || at < alarm) await this.storage.setAlarm(at);
+  }
+
+  plans(since: number): OperationStorage {
+    const planKey = (id: string) => 'plan:' + since + ':' + id;
+    return {
+      recentPlans: async () => [...(await this.storage.list<Operation>({ prefix: 'plan:' })).values()],
+      getPlan: id => this.storage.get<Operation>(planKey(id)),
+      storePlan: async (id, value) => {
+        if (!await this.authorized(since)) throw new Error('Connection revoked.');
+        await this.schedule(value.expiresAt);
+        await this.storage.put(planKey(id), value);
+      },
+    };
+  }
+
+  tools(since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools {
+    const get = async (id?: string) => {
+      const b = await this.storage.get<Batch>(key);
+      if (!b || b.since !== since || (id && id !== b.id) || b.expires <= Date.now())
+        throw new Error('No matching collection for this connection. It may have expired.');
+      return b;
+    };
+    const check = async () => {
+      if (!canWrite || !await this.authorized(since)) throw new Error('Gear permission is required.');
+    };
+    return {
+      checkIdle: async () => {
+        const b = await this.storage.get<Batch>(key);
+        if (b?.status === 'running' && b.expires > Date.now()) throw new Error('A loadout batch is running. Pause or cancel it before changing gear separately.');
+      },
+      status: async id => {
+        const b = await get(id);
+        const entry = b.entries[b.index];
+        const op = entry && await this.plans(since).getPlan(entry.id);
+        return { ...summary(b), currentWrites: op?.writes };
+      },
+      preview: async (member, characterId, builds) => this.serialize(async () => {
+        await check();
+        const old = await this.storage.get<Batch>(key);
+        if (old && old.expires > Date.now() && (['running', 'paused'].includes(old.status) ||
+            (old.since !== since && ['preview','blocked'].includes(old.status))))
+          throw new Error('Finish or cancel the previous collection first.');
+        const { batch, previews } = await previewBatch(client, member, characterId, builds, since, this.plans(since));
+        await this.schedule(batch.expires);
+        await this.storage.transaction(async tx => {
+          await this.clear(tx);
+          await tx.put(key, batch);
+        });
+        return { ...summary(batch), preview: previews, nextStep: 'Show the player each slot and change. Start by batchId only after approval of the entire collection.' };
+      }),
+      control: async (id, action) => {
+        await check();
+        if (action === 'pause' || action === 'cancel') {
+          const active = await get(id);
+          if (active.status === 'running') await this.storage.put(signalKey, { id, action });
+        }
+        return this.serialize(async () => {
+          await check();
+          const b = await get(id);
+          if (action === 'cancel' || action === 'pause') {
+            if (action === 'cancel' && b.status !== 'completed') stopBatch(b, 'cancelled', 'Stopped. Already applied changes remain.');
+            if (action === 'pause' && b.status === 'running') stopBatch(b, 'paused', 'Paused by player.');
+            await this.finish(b);
+            return summary(b);
+          }
+          if (b.status === 'running' || b.status === 'completed') return summary(b);
+          if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
+            throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
+          const access = await cipher(this.secret, b, token, true);
+          await this.resolve(token, since);
+          b.started ??= Date.now();
+          b.status = 'running';
+          b.finished = undefined;
+          b.reason = undefined;
+          b.next = Date.now() + 300;
+          b.expires = b.started + 60 * minute;
+          if (b.expires <= Date.now()) throw new Error('Collection expired. Preview a new batch.');
+          b.entries[b.index].waits = 0;
+          const store = this.plans(since);
+          for (const e of b.entries.slice(b.index)) {
+            const op = await store.getPlan(e.id);
+            if (!op || op.batchId !== b.id || op.expiresAt <= Date.now()) throw new Error('Plan expired. Preview the collection again.');
+            op.expiresAt = b.expires;
+            await store.storePlan(e.id, op);
+          }
+          await this.storage.transaction(async tx => {
+            await tx.delete(signalKey);
+            await tx.put(accessKey, access);
+            await tx.put(key, b);
+            await tx.setAlarm(b.next);
+          });
+          return summary(b);
+        });
+      },
+    };
+  }
+
+  private async finish(b: Batch) {
+    await this.storage.transaction(async tx => {
+      await tx.put(key, b);
+      await tx.delete([accessKey, signalKey]);
+      const alarm = await tx.getAlarm();
+      if (alarm === null || b.expires < alarm) await tx.setAlarm(b.expires);
+    });
+  }
+
+  // Called by the same serialized alarm as loot expiration. Intent records are
+  // durable before each external write, so a redelivered alarm reconciles state.
+  async tick(): Promise<number> {
+    const b = await this.storage.get<Batch>(key);
+    if (!b) return Infinity;
+    if (b.expires <= Date.now()) {
+      await this.storage.transaction(tx => this.clear(tx));
+      return Infinity;
+    }
+    if (b.status !== 'running') return b.expires;
+    if (b.next > Date.now()) return Math.min(b.expires, b.next);
+    const signal = async () => {
+      const s = await this.storage.get<Signal>(signalKey);
+      return s?.id === b.id ? s.action : undefined;
+    };
+    try {
+      const access = await this.storage.get<string>(accessKey);
+      if (!access || !await this.authorized(b.since)) throw new Error('Authorization expired.');
+      const token = await cipher(this.secret, b, access, false);
+      const client = await this.resolve(token, b.since);
+      const plans = this.plans(b.since);
+      plans.beforeWrite = async () => {
+        if (await signal() || Date.now() >= b.expires || !await this.authorized(b.since)) throw new Error('Queue interrupted.');
+      };
+      if (!await signal()) await stepBatch(b, client, plans);
+    } catch {
+      stopBatch(b, 'paused', 'Could not validate access or resume the task. Check this connection and resume with the same batch ID.');
+    }
+    const action = await signal();
+    if (action && (b.status as string) !== 'completed')
+      stopBatch(b, action === 'pause' ? 'paused' : 'cancelled', 'Stopped by player. Already applied changes remain.');
+    if (b.status !== 'running') {
+      await this.finish(b);
+      return b.expires;
+    }
+    await this.storage.put(key, b);
+    return Math.min(b.expires, b.next);
+  }
+}
