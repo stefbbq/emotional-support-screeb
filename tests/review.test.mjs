@@ -106,6 +106,9 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const rolls = await call(builder, 'get_build_inventory', { ...target, itemHashes: [501, 599] });
   assert.deepEqual(rolls.unownedHashes, [599]);
   assert.equal(rolls.items[0].copies.length, 2);
+  const weapons = await call(builder, 'get_build_inventory', { ...target, kind: 'weapon' });
+  assert.equal(weapons.items.length, 4);
+  assert.ok(weapons.items.every(group => group.copies.every(item => item.damage && !item.energy)));
   assert.equal((await call(builder, 'inspect_build_item', { itemId: '1011' })).sockets[1].current.name, 'Explosive Payload');
   const build = { ...target, slot: 2, itemIds: ['1013', '1012', '1010', '1003'], sockets: [
     { itemId: '1010', socketIndex: 0, plugHash: 302 },

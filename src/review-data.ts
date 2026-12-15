@@ -61,7 +61,7 @@ export const gear: Record<string, Gear> = {};
 function add(id: string, hash: number, bucket: number, name: string, type: string, power: number,
   choices: number[][], damage?: number, ammoType?: number, exotic = false) {
   const subclass = bucket === 3284755031;
-  gear[id] = { hash, bucket, power, choices };
+  gear[id] = { hash, bucket, power, choices, damage };
   define(itemDefinition, hash, name, {
     itemType: subclass ? 16 : damage ? 3 : 2, itemTypeDisplayName: type, classType: damage ? 3 : 2,
     inventory: { bucketTypeHash: bucket, tierTypeName: exotic ? 'Exotic' : 'Legendary' },
