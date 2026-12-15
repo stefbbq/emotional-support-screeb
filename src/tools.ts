@@ -11,6 +11,7 @@ import { inspectItem } from './sockets.ts';
 import { inventory, searchInventory } from './search.ts';
 import { operation } from './operations.ts';
 import { compareBuilds } from './compare.ts';
+import { customize, describeStyle, presetMenu, verifyLoadout } from './loadouts.ts';
 import { nextSteps, questPage, type Milestone, type Profile } from './progress.ts';
 
 const id = z.string().regex(/^\d{1,20}$/).describe('A Destiny ID as a decimal string');
@@ -23,6 +24,8 @@ const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true 
 const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass']);
 const hash = z.number().int().min(1).max(0xffffffff);
 const textFilter = z.string().trim().min(1).max(100).optional();
+const appearance = z.object({ name: textFilter, color: textFilter, icon: textFilter })
+  .describe('Bungie preset labels or decimal hashes as strings. For example name Void, color Purple, icon Void.');
 const filters = {
   kind: z.enum(['weapon', 'armor', 'subclass']).optional(), slot: slotName.optional(), name: textFilter,
   element: textFilter.describe('Damage element such as Void'), rarity: textFilter.describe('For example Exotic'),
@@ -53,11 +56,11 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.3.0',
+    name: 'emotional-support-screeb', version: '0.4.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
-      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide filtered counts for ownership. Partial results are lower bounds. Never infer best from Power alone. Cite returned effects and flag unknowns. Resolve ambiguous choices before acting. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character.',
+      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
 
@@ -165,10 +168,11 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('compare_builds', {
-    description: 'Compare complete owned sets for a goal or explain equipped gear. Includes current roll evidence, subclass effects, tradeoffs and exact candidate selections for preview. Use equippedOnly=true for a play guide after changes. Explain trigger, sustain, recovery and Super from the supplied effects. Never invent missing effects. Ranking is heuristic. Check unknowns before promising compatibility.',
+    description: 'Compare different owned exotic builds. Plans affordable armor mod changes by default. Use excludeSaved to try new exotic armor and avoidExotics for prior ideas. Preview the exact selection including sockets. Use equippedOnly for a play guide. Explain the loop from supplied effects. Ranking is heuristic. Check unknowns.',
     inputSchema: { membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
       goal: z.string().trim().min(1).max(200).default('balanced'), activity: textFilter, retain: z.array(id).max(9).optional(),
-      equippedOnly: z.boolean().default(false), limit: z.number().int().min(1).max(3).default(3) },
+      equippedOnly: z.boolean().default(false), armorMods: z.boolean().default(true), excludeSaved: z.boolean().default(false),
+      avoidExotics: z.array(z.string().max(100)).max(30).optional(), limit: z.number().int().min(1).max(5).default(3) },
     annotations: readOnly,
   }, (args) => respond(async () => compareBuilds(client, await client.membership(args.membershipId), args)));
 
@@ -213,40 +217,73 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('get_loadouts', {
-    description: 'List in-game loadout slots on a character, including empty slots and preset names.',
+    description: 'List in-game slots with profile timestamp and appearance. Reserved slots can still appear empty during delayed updates. Do not reuse them.',
     inputSchema: { membershipId, characterId }, annotations: readOnly,
   }, (args) => respond(async () => {
-    const profile = await client.profile<Profile>(await client.membership(args.membershipId), [200, 206]);
+    const member = await client.membership(args.membershipId);
+    const profile = await client.profile<Profile>(member, [200, 206]);
     requireCharacter(profile, args.characterId);
     const slots = profile.characterLoadouts?.data?.[args.characterId]?.loadouts;
     if (!slots) throw new Error('Bungie did not return loadout slots for this character.');
+    const reserved = (await state.recentPlans?.() ?? []).filter(op => op.membershipId === member.membershipId &&
+      op.selection.characterId === args.characterId && op.writes.save && op.expiresAt > Date.now());
     return Promise.all(slots.map(async (slot, index) => ({ slot: index + 1, empty: !occupied(slot),
-      nameHash: slot.nameHash, name: slot.nameHash ? (await client.definition('DestinyLoadoutNameDefinition', slot.nameHash))?.name : undefined,
+      reserved: !occupied(slot) && reserved.some(op => op.selection.slot === index + 1),
+      profileMintedAt: profile.responseMintedTimestamp,
+      appearance: occupied(slot) ? describeStyle(slot) : undefined,
+      nameHash: slot.nameHash, name: occupied(slot) ? (await client.definition('DestinyLoadoutNameDefinition', slot.nameHash))?.name : undefined,
       itemIds: slot.items.map((item) => item.itemInstanceId).filter(usableId) })));
   }));
 
+  server.registerTool('get_loadout_presets', {
+    description: 'List available in-game loadout names, icon aliases and color swatches. Only preset labels or their decimal hashes are supported.',
+    annotations: readOnly,
+  }, () => respond(async () => presetMenu(await client.loadoutPresets())));
+
+  server.registerTool('verify_loadout', {
+    description: 'Read the status of an accepted or pending snapshot or customization using its operationId. Never repeats the write. Confirm only after matching readback. Wait before rechecking stale data.',
+    inputSchema: { membershipId, operationId: z.string().min(10).max(64) }, annotations: readOnly,
+  }, (args) => respond(async () => {
+    const member = await client.membership(args.membershipId);
+    return verifyLoadout(client, member, await operation(state, member, undefined, args.operationId));
+  }));
+
   if (!canWrite) return server;
+
+  server.registerTool('customize_loadout', {
+    description: 'Rename or restyle an existing slot using Bungie presets without changing gear. Omitted fields are preserved. Preview first and set preview=false only after approval.',
+    inputSchema: { membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) }, annotations: write,
+  }, (args) => mutate(async () => {
+    const member = await client.membership(args.membershipId);
+    const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot,
+      appearance: args.appearance, itemIds: [], sockets: [], overwrite: false }, undefined, 'customize');
+    return customize(client, member, journal, args.preview);
+  }));
 
   server.registerTool('apply_build', {
     description: 'Preview exact gear, ordered socket changes, optional source replacements and save slot. Use firstEmpty for the first free slot. After player approval send only characterId, planId, preview=false and same membership. Resume continue with that ID. Stop on blocked. Replacements require explicit approval and a carried replacement on the source. Confirm overwrites separately.',
     inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(9).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
-      overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: write,
+      appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: write,
   }, (args) => mutate(async () => {
     const member = await client.membership(args.membershipId);
     const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args;
-    if (planId && (itemIds || sockets || replacements || args.slot || overwrite || firstEmpty))
+    if (planId && (itemIds || sockets || replacements || args.slot || overwrite || firstEmpty || args.appearance))
       throw new Error('Send just the plan ID, character, membership and preview flag. Preview changes as a new build.');
     let slot = args.slot;
     if (firstEmpty) {
       if (!preview || slot || overwrite) throw new Error('Resolve the first empty slot in preview, then use that plan ID.');
       const profile = await client.profile<GearProfile>(member, [200, 206]);
-      const index = profile.characterLoadouts?.data?.[characterId]?.loadouts.findIndex(row => !occupied(row));
+      const recent = (await state.recentPlans?.() ?? []).filter(op => op.membershipId === member.membershipId &&
+        op.selection.characterId === characterId && op.writes.save && op.expiresAt > Date.now());
+      const index = profile.characterLoadouts?.data?.[characterId]?.loadouts.findIndex((row, i) =>
+        !occupied(row) && !recent.some(op => op.selection.slot === i + 1));
       if (index === undefined || index < 0) return { status: 'blocked', reason: 'No available empty slot.' };
       slot = index + 1;
     }
-    const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false, replacements };
+    const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false,
+      replacements, appearance: args.appearance };
     const journal = await operation(state, member, selection, planId, false, preview);
     if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
     if (journal.data.completed && !planId) return { status: 'blocked', reason: 'Already completed. Preview again to make another change.' };
@@ -331,11 +368,13 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('save_loadout', {
-    description: 'Save currently equipped gear and subclass to an in-game slot. For crafted builds pass expected gear and sockets to prevent saving a partial build. Set overwrite only when the player explicitly approves replacing that slot.',
-    inputSchema: { membershipId, characterId, slot: slotNumber, overwrite: z.boolean().default(false), expected: expectedBuild.optional() }, annotations: write,
+    description: 'Snapshot current gear. For a named build pass expectedSubclass (element or subclass) and expected item IDs and sockets. Omit appearance to match subclass and avoid duplicate names. Overwrite only with explicit approval. Accepted or pending means check operationId later without repeating the write.',
+    inputSchema: { membershipId, characterId, slot: slotNumber, appearance: appearance.optional(),
+      overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() }, annotations: write,
   }, (args) => mutate(async () => {
     const member = await client.membership(args.membershipId);
     const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot, overwrite: args.overwrite,
+      expectedSubclass: args.expectedSubclass, appearance: args.appearance,
       itemIds: args.expected?.itemIds ?? [], sockets: args.expected?.sockets ?? [] }, undefined, true);
     return saveBuild(client, member, args.characterId, args.slot, args.overwrite, args.expected, journal);
   }));

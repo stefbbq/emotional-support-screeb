@@ -3,11 +3,8 @@ import { inventoryComponents, itemDefinition, type GearProfile, type ItemDetails
 import { inventory, catalogPlug, type Candidate } from './search.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
 
-const elements: Record<string, string[]> = {
-  Void: ['Voidwalker', 'Nightstalker', 'Sentinel'], Solar: ['Dawnblade', 'Gunslinger', 'Sunbreaker'],
-  Arc: ['Stormcaller', 'Arcstrider', 'Striker'], Strand: ['Broodweaver', 'Threadrunner', 'Berserker'],
-  Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
-};
+import { elements, elementOf as subclassElement } from './loadouts.ts';
+import { armorPlanner, preferences } from './armor.ts';
 type Effect = NonNullable<ReturnType<typeof catalogPlug>>;
 const req: Record<string, RegExp> = {
   'Phoenix Protocol': /^Well of Radiance$/, 'Skull of Dire Ahamkara': /^Nova Bomb/,
@@ -24,20 +21,24 @@ const brief = (r: Candidate) => ({ itemId: r.itemId!, name: r.name, slot: r.slot
 
 interface Request {
   characterId: string; subclass?: string; goal: string; activity?: string; retain?: string[]; limit: number;
-  equippedOnly?: boolean;
+  equippedOnly?: boolean; armorMods?: boolean; excludeSaved?: boolean; avoidExotics?: string[];
 }
 
 export async function compareBuilds(client: BungieClient, membership: Membership, args: Request) {
   const { characterId, goal, activity, equippedOnly } = args;
-  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 300, 304, 305]);
+  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 300, 304, 305]);
   const { rows, coverage } = await inventory(client, profile, { characterId });
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped';
   const subclasses = rows.filter(r => r.kind === 'subclass' && r.characterId === characterId);
-  const elementOf = (r: Candidate) => Object.keys(elements).find(e => elements[e].includes(r.name!)) ??
-    (r.name?.startsWith('Prismatic') ? 'Prismatic' : undefined);
+  const elementOf = (r: Candidate) => subclassElement(r.name);
   const sub = subclasses.find(r => (!args.subclass || equippedOnly) ? on(r) :
     [normal(r.name), normal(elementOf(r))].includes(normal(args.subclass)));
-  const context = { coverage, characterId, goal, activity, inspected: 'Active socket rolls where reported. Alternate rolls and mods require inspection.' };
+  const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts;
+  const savedIds = new Set(saved?.flatMap(row => row.items.map(i => i.itemInstanceId)));
+  const savedAnchors = new Set(rows.filter(r => exotic(r) && r.kind === 'armor' && savedIds.has(r.itemId!)).map(r => r.name));
+  const context = { coverage, characterId, goal, activity, savedExotics: saved && [...savedAnchors],
+    inspected: 'Active rolls where reported. Mod changes use insertable standard sockets only. Preview to validate current gear.' };
+  if (!equippedOnly && args.excludeSaved && !saved) return { ...context, options: [], reason: 'Saved loadouts are unavailable.' };
   if (!sub) return { ...context, options: [], reason: 'Requested subclass unavailable or unresolved.', available: subclasses.map(brief) };
   const element = elementOf(sub);
   const keep = (args.retain ?? []).map(id => rows.find(r => r.itemId === id));
@@ -91,6 +92,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     if (matches.length) { score += Math.min(3, matches.length) * 5; reasons.push(...matches.slice(0, 3).map(t => t.name)); }
     if (exotic(r) && traits.some(t => t.effect)) score += 3;
     if (r.kind === 'armor') {
+      if (args.armorMods !== false && r.energy) score += Math.min(5, r.energy.energyCapacity / 2);
       const stats = Object.values(profile.itemComponents?.stats?.data?.[r.itemId!]?.stats ?? {});
       score += Math.min(5, stats.reduce((n, s) => n + s.value, 0) / 25);
     }
@@ -131,7 +133,10 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     }
   };
   visit(0, []);
-  const anchors = ranked.filter(x => x.r.kind === 'armor' && exotic(x.r));
+  const anchors = ranked.filter(x => x.r.kind === 'armor' && exotic(x.r) && (equippedOnly ||
+    ((!args.excludeSaved || !savedAnchors.has(x.r.name)) && !args.avoidExotics?.some(n => normal(n) === normal(x.r.name)))))
+    .sort((a, b) => Number(savedAnchors.has(a.r.name)) - Number(savedAnchors.has(b.r.name)));
+  const planMods = armorPlanner(client, membership, profile, characterId);
   const options = [];
   const used = new Set<string>();
   for (const anchor of [...anchors, undefined]) {
@@ -183,9 +188,16 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     const loop = [...(intrinsic ? [intrinsic] : []), ...selected].filter(p => p.effect);
     const guide = (pattern: RegExp) => loop.filter(p => pattern.test(p.effect)).map(p => p.name);
     const itemIds = [...set.map(x => x.r.itemId!), sub.itemId!];
+    const primary = best.find(x => x.r.ammo === 'Primary' && x.r.damage === element)
+      ?? best.find(x => x.r.ammo === 'Primary') ?? best.find(x => x.r.slot === 'energy');
+    const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage, best.find(x => x.r.slot === 'power')?.r.damage);
+    const armorMods = equippedOnly || args.armorMods === false || coverage.catalogStale ? [] :
+      await Promise.all(armor.map(x => planMods(x.r, priority)));
+    for (const { changes } of armorMods) for (const { itemId, socketIndex, plugHash } of changes)
+      sockets.push({ itemId, socketIndex, plugHash });
     const reasons = set.map(x => ({ ...brief(x.r), reasons: x.reasons,
       activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
-    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name,
+    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods,
       abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),
       warnings: [required && 'Equipped exotic requires another ability.', offElement && 'Check exotic element compatibility.',
         anchor && !intrinsic?.effect && 'Exotic effect unavailable.', coverage.catalogStale && 'Effects may be out of date.'].filter(Boolean),

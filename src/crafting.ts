@@ -6,6 +6,8 @@ import {
 import { socketChoices, type SocketChange } from './sockets.ts';
 import { inventory } from './search.ts';
 import { dispatch, type Journal, type Selection } from './operations.ts';
+import { describeStyle, saveStyle, verifyLoadout } from './loadouts.ts';
+import { armorMod } from './armor.ts';
 
 export interface BuildSelection { itemIds?: string[]; sockets?: SocketChange[] }
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -134,7 +136,7 @@ async function planBuildSockets(client: BungieClient, membership: Membership, ch
   for (const id of plannedItems) carriedItems.add(id);
   const itemIds = [...new Set(changes.map(({ itemId }) => itemId))].filter((id) => carriedItems.has(id));
   const loaded = new Map(await Promise.all(itemIds.map(async (id) => {
-    const item = await client.item<ItemDetails>(membership, id, [305, 307, 310]);
+    const item = await client.item<ItemDetails>(membership, id, [300, 305, 307, 310]);
     const hash = item.item?.data?.itemHash;
     const definition = hash ? await client.definition(itemDefinition, hash) : undefined;
     return [id, { item, definition }] as const;
@@ -167,9 +169,29 @@ async function planBuildSockets(client: BungieClient, membership: Membership, ch
       problems.push({ ...change, name, reason: 'Bungie did not list this option on the owned item or its socket. Check the roll, unlock, and socket index.' });
       continue;
     }
-    plan.push({ ...change, name, previousPlug: socket.plugHash ?? null, canInsert: choice.canInsert,
+    const before = armorMod(socket.plugHash), after = armorMod(change.plugHash);
+    const mod = row.definition.itemType === 2 && after && before ?
+      { from: before.name, to: after.name, cost: after.cost, delta: after.cost - before.cost } : undefined;
+    if (mod && socket.plugHash !== change.plugHash && (choice.source === 'definition' || choice.canInsert !== true ||
+        choice.failureIndexes?.length || socket.isEnabled === false)) {
+      problems.push({ ...change, name, reason: 'The armor mod is not currently insertable on this item.' });
+      continue;
+    }
+    plan.push({ ...change, name, mod, previousPlug: socket.plugHash ?? null, canInsert: choice.canInsert,
       failureIndexes: choice.failureIndexes, alreadyInstalled: socket.plugHash === change.plugHash });
   }
+  for (const [itemId, row] of loaded) {
+    const mods = plan.filter(p => p.itemId === itemId && p.mod && !p.alreadyInstalled);
+    if (!mods.length) continue;
+    const energy = row.item.instance?.data?.energy ?? profile.itemComponents?.instances?.data?.[itemId]?.energy;
+    const delta = mods.reduce((sum, p) => sum + p.mod!.delta, 0);
+    if (!energy || !Number.isFinite(energy.energyUsed) || !energy.energyCapacity ||
+        energy.energyUsed + delta > energy.energyCapacity || energy.energyUsed + delta < 0) {
+      problems.push({ itemId, reason: 'Cannot fit these armor mods within the reported energy budget.', energy, delta });
+    }
+  }
+  // Free energy before spending it. Preserve the order of prerequisite subclass plugs.
+  plan.sort((a, b) => (a.mod?.delta ?? 0) - (b.mod?.delta ?? 0));
   return { ready: problems.length === 0, plan, problems };
 }
 
@@ -244,79 +266,51 @@ function socketKey(change: SocketChange) {
   return 'socket:' + change.itemId + ':' + change.socketIndex;
 }
 
-async function identifiers(client: BungieClient, slot: ReturnType<typeof requireLoadout>) {
-  const presets = await client.loadoutPresets();
-  const choose = (current: number, options: number[]) => {
-    const valid = options.filter(hash => hash && hash !== 2166136261);
-    if (!valid.length) throw new Error('No valid loadout presets were available. No snapshot was sent.');
-    return valid.includes(current) ? current : valid[0];
-  };
-  return { nameHash: choose(slot.nameHash, presets.loadoutNameHashes),
-    iconHash: choose(slot.iconHash, presets.loadoutIconHashes), colorHash: choose(slot.colorHash, presets.loadoutColorHashes) };
-}
-
 export async function saveBuild(client: BungieClient, membership: Membership, characterId: string, slot: number,
-  overwrite: boolean, expected?: BuildSelection, journal?: Journal) {
+  overwrite: boolean, expected: BuildSelection | undefined, journal: Journal) {
+  if (journal.data.writes.save) return { ...await verifyLoadout(client, membership, journal), verification: undefined };
   const read = () => client.profile<GearProfile>(membership, [200, 205, 206]);
-  const resuming = !!journal?.data.writes.save;
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot);
-    if (!resuming && occupied(row) && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
+    if (occupied(row) && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
+    if (journal.data.sources?.slot && journal.data.sources.slot !== JSON.stringify(row))
+      throw new Error('Slot changed since preview. No snapshot was sent.');
     return row;
   };
   let profile = await read();
-  let row = guard(profile);
+  const row = guard(profile);
+  const presets = await saveStyle(client, profile, characterId, slot, journal);
+  const gearIds = (p: GearProfile) => (p.characterEquipment?.data?.[characterId]?.items ?? [])
+    .flatMap(i => gearSlots[i.bucketHash] && i.itemInstanceId ? [i.itemInstanceId] : []).sort();
+  const selection = expected ?? { itemIds: gearIds(profile) };
   let verification;
-  let failure: string | undefined;
-  const replacedExisting = occupied(row);
-  let savedItems = journal?.data.savedItems ?? [];
-  if (!resuming) {
-    const presets = await identifiers(client, row);
-    if (expected) {
-      for (const wait of [0, 400, 1000]) {
-        if (wait) { await delay(wait); profile = await read(); }
-        verification = await checkEquipped(client, membership, profile, characterId, expected);
-        if (verification.matches && !verification.inactiveSockets.length) break;
-      }
-      if (!verification?.matches || verification.inactiveSockets.length) return { saved: false, verification,
-        reason: 'Requested gear or sockets are not active. No snapshot was sent.' };
-    }
-    // Recheck the target and all equipped gear after potentially slow preset and socket reads.
-    const gearIds = (p: GearProfile) => (p.characterEquipment?.data?.[characterId]?.items ?? [])
-      .flatMap(i => gearSlots[i.bucketHash] && i.itemInstanceId ? [i.itemInstanceId] : []).sort();
-    savedItems = gearIds(profile);
-    profile = await read();
-    const fresh = guard(profile);
-    if (!savedItems.length || JSON.stringify(savedItems) !== JSON.stringify(gearIds(profile))
-      || JSON.stringify(fresh) !== JSON.stringify(row)) {
-      return { saved: false, verification, reason: 'Equipment or destination changed. Preview again.' };
-    }
-    if (journal) journal.data.savedItems = savedItems;
-    try {
-      await dispatch(client, journal, 'save', '/Destiny2/Actions/Loadouts/SnapshotLoadout/', {
-        characterId, membershipType: membership.membershipType, loadoutIndex: slot - 1, ...presets,
-      });
-    } catch (error) {
-      failure = message(error);
-      if (!journal?.data.writes.save) return { saved: false, verification, stage: 'save', reason: failure,
-        next: 'Bungie declined the snapshot. Review the request before retrying the save only.' };
-    }
+  for (const wait of [0, 400, 1000]) {
+    if (wait) { await delay(wait); profile = await read(); }
+    verification = await checkEquipped(client, membership, profile, characterId, selection);
+    if (verification.matches && !verification.inactiveSockets.length) break;
   }
-  for (const wait of [0, 450, 1200]) {
-    if (wait) await delay(wait);
-    try {
-      row = requireLoadout(await read(), characterId, slot);
-      if (!savedItems.length || !savedItems.every(id => row.items.some(i => i.itemInstanceId === id))) continue;
-      const sockets = expected?.sockets ?? [];
-      const found = sockets.filter(s => row.items.find(i => i.itemInstanceId === s.itemId)?.plugItemHashes?.includes(s.plugHash));
-      const mismatched = sockets.filter(s => row.items.find(i => i.itemInstanceId === s.itemId)?.plugItemHashes?.length && !found.includes(s));
-      if (mismatched.length) { failure = 'Slot does not yet show the expected plugs.'; continue; }
-      return { saved: true, savedSlot: slot, characterId, replacedExisting: resuming ? undefined : replacedExisting, verification,
-        readback: { itemIds: savedItems, confirmedPlugs: found.length, unreportedPlugs: sockets.length - found.length } };
-    } catch (error) { failure = message(error); break; }
+  if (!verification?.matches || verification.inactiveSockets.length) return { saved: false, outcome: 'failed', verification,
+    reason: 'Requested gear or sockets are not active. No snapshot was sent.' };
+  const savedItems = gearIds(profile);
+  profile = await read();
+  const fresh = guard(profile);
+  if (!savedItems.length || JSON.stringify(savedItems) !== JSON.stringify(gearIds(profile))
+    || JSON.stringify(fresh) !== JSON.stringify(row)) {
+    return { saved: false, outcome: 'failed', verification, reason: 'Equipment or destination changed. Preview again.' };
   }
-  return { saved: false, verification, stage: 'readback', outcome: 'unknown', reason: failure ?? 'Slot has not updated yet.',
-    next: 'Check this slot again with the same operation. Do not submit a new save.' };
+  journal.data.savedItems = savedItems;
+  journal.data.beforeMint = profile.responseMintedTimestamp;
+  journal.data.submittedAt = Date.now();
+  try {
+    await dispatch(client, journal, 'save', '/Destiny2/Actions/Loadouts/SnapshotLoadout/', {
+      characterId, membershipType: membership.membershipType, loadoutIndex: slot - 1, ...presets,
+    });
+  } catch (error) {
+    if (!journal.data.writes.save) return { saved: false, verification, outcome: 'failed', stage: 'save', reason: message(error),
+      next: 'Bungie declined the snapshot. Review the request before retrying the save only.' };
+  }
+  return { ...await verifyLoadout(client, membership, journal, true), verification,
+    replacedExisting: occupied(row), verifiedAgainst: expected ? 'requested selection' : 'current equipment only' };
 }
 
 export async function applyBuild(client: BungieClient, membership: Membership, args: Selection & { preview: boolean },
@@ -328,7 +322,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const blocked = (stage: string, reason: string) => ({ status: 'blocked', stage, reason, writes });
   const save = async () => {
     const result = await saveBuild(client, membership, characterId, slot!, overwrite, expected, journal);
-    return { status: result.savedSlot ? 'saved' : 'blocked', stage: 'save', ...result };
+    return { status: result.outcome === 'confirmed' ? 'saved' : result.outcome === 'failed' ? 'blocked' : result.outcome,
+      stage: 'save', ...result };
   };
   if (!preview && writes.save) return save();
   if (sockets.some(({ itemId }) => !itemIds.includes(itemId))) {
@@ -338,7 +333,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   let profile = await read();
   const target = slot === undefined ? undefined : requireLoadout(profile, characterId, slot);
   if (target && occupied(target) && !overwrite) return blocked('save', 'The requested loadout slot is occupied.');
-  const presets = target && await identifiers(client, target);
+  const presets = slot && target ? await saveStyle(client, profile, characterId, slot, journal, itemIds) : undefined;
   const sourceChanges: { characterId: string; equippedId: string; replacementId: string; name?: string }[] = [];
   const owned = listOwned(profile);
   const sources = Object.fromEntries(itemIds.map(id => [id, (owned.get(id)?.characterId ?? '') + '/' + owned.get(id)?.location]));
@@ -398,11 +393,13 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (unavailable.length) return { status: 'blocked', stage: 'sockets', unavailable,
     reason: 'Bungie reports blocked options. Check unlocks or apply prerequisites separately and inspect again.' };
   if (preview) {
-    const emptySlots = profile.characterLoadouts?.data?.[characterId]?.loadouts.flatMap((row, i) => occupied(row) ? [] : [i + 1]);
+    const reserved = new Set((await journal.recent()).map(op => op.selection.slot));
+    const emptySlots = profile.characterLoadouts?.data?.[characterId]?.loadouts.flatMap((row, i) =>
+      occupied(row) || reserved.has(i + 1) ? [] : [i + 1]);
     await journal.persist();
     return { status: 'preview', gear: equipment.plan.map(p => ({ ...p,
       replaces: equippedBefore.find(i => gearSlots[i.bucketHash] === p.slot && i.itemInstanceId !== p.itemId)?.itemInstanceId })),
-      sourceChanges, sockets: prepared.plan, slot, emptySlots, presets };
+      sourceChanges, sockets: prepared.plan, slot, emptySlots, presets, appearance: presets && describeStyle(presets) };
   }
   await journal.persist();
   for (const swap of sourceChanges) {

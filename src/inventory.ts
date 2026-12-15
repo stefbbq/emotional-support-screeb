@@ -23,6 +23,7 @@ export interface GearComponents {
   sockets?: Component<Record<string, Sockets>>;
 }
 export interface GearProfile {
+  responseMintedTimestamp?: string;
   characters?: Component<Record<string, Character>>;
   profileInventory?: Component<Inventory>;
   characterInventories?: Component<Record<string, Inventory>>;

@@ -116,7 +116,8 @@ for (const slot of [5, 11]) for (const direct of [true, false]) {
       assert.match(path, /SnapshotLoadout/);
       assert.deepEqual([body.nameHash, body.colorHash, body.iconHash, body.loadoutIndex], [12, 13, 14, slot - 1]);
       posts++;
-      const update = () => { loadouts[slot - 1].items = [{ itemInstanceId: itemIds[0] }]; };
+      const update = () => { loadouts[slot - 1] = { nameHash: body.nameHash, colorHash: body.colorHash,
+        iconHash: body.iconHash, items: [{ itemInstanceId: itemIds[0] }] }; };
       if (slot === 5) update();
       else { setTimeout(update, 150); throw new Error('Response timed out'); }
     };
@@ -174,4 +175,85 @@ test('a moved source item or newly occupied destination invalidates the preview 
   profile.characterInventories.data[200].items.length = 0;
   assert.equal((await execute()).stage, 'source');
   assert.deepEqual(j.data.writes, {});
+});
+
+test('accepted snapshots survive a stale read and are verified later without any extra write', async () => {
+  const { verifyLoadout } = await import('../src/loadouts.ts');
+  const { client, add, equipped, loadouts, profile } = account();
+  const itemIds = [add(2849050827, equipped)];
+  const args = { characterId: '100', slot: 5, itemIds, sockets: [], overwrite: false };
+  profile.responseMintedTimestamp = new Date(Date.now() - 60000).toISOString();
+  const state = storage();
+  let posted;
+  let requests = 0;
+  client.request = async (path, body) => { posted = body; requests++; };
+  const j = await operation(state, member, args);
+  const result = await applyBuild(client, member, { ...args, preview: false }, j, true);
+  assert.equal(result.status, 'accepted');
+  assert.equal(result.outcome, 'accepted');
+  assert.equal(result.freshness, 'stale');
+  assert.ok(!('saved' in result));
+  assert.equal(result.operationId, j.id);
+  const resume = await operation(state, member, undefined, result.operationId);
+  resume.data.writes.save = 'sent';
+  assert.equal((await verifyLoadout(client, member, resume)).outcome, 'pending');
+  resume.data.writes.save = 'accepted';
+  const competing = await operation({ ...state, recentPlans: async () => [resume.data] }, member, args, undefined, false, true);
+  await assert.rejects(applyBuild(client, member, { ...args, preview: true }, competing, false), /reserves/);
+  loadouts[4] = { ...posted, items: [{ itemInstanceId: itemIds[0] }] };
+  assert.equal((await verifyLoadout(client, member, resume)).outcome, 'accepted');
+  profile.responseMintedTimestamp = new Date().toISOString();
+  assert.equal((await verifyLoadout(client, member, resume)).outcome, 'confirmed');
+  assert.equal(requests, 1);
+});
+
+test('automatic Void styling avoids duplicate names and manual changes preserve other fields', async () => {
+  const { chooseStyle, describeStyle, saveStyle } = await import('../src/loadouts.ts');
+  const { client, profile, equipped, add, loadouts } = account();
+  const p = { loadoutNameHashes: [752612103, 752612102, 2755629642], loadoutColorHashes: [3871954967, 1693821588],
+    loadoutIconHashes: [1143786716, 1143786712] };
+  client.loadoutPresets = async () => p;
+  add(2849050827, equipped);
+  const ids = await saveStyle(client, profile, '100', 5);
+  assert.deepEqual(describeStyle(ids), { name: 'Void', color: 'Purple', icon: 'Void' });
+  loadouts[4] = { ...ids, items: [{ itemInstanceId: '77' }] };
+  loadouts[2] = { ...ids, nameHash: 752612103, items: [{ itemInstanceId: '88' }] };
+  assert.equal(describeStyle(await saveStyle(client, profile, '100', 6)).name, 'Beta');
+  const manual = chooseStyle(p, loadouts[4], [], undefined, { name: 'beta' });
+  assert.deepEqual(manual, { ...ids, nameHash: 752612102 });
+  assert.throws(() => chooseStyle(p, loadouts[4], [], undefined, { name: 'Unsupported' }), /Unknown preset/);
+});
+
+test('armor planner budgets all sockets, honors blocked options and frees energy before spending', async () => {
+  const { armorPlanner, preferences } = await import('../src/armor.ts');
+  const { client, add, equipped, profile, sockets } = account();
+  const id = add(925466716, equipped, 475, [787139317, 2595839237]);
+  const energy = { energyCapacity: 10, energyUsed: 9, energyUnused: 1 };
+  profile.itemComponents.instances.data[id].energy = energy;
+  const options = [[2773358872, 1210012576], [644105]].map(row => row.map(plugItemHash =>
+    ({ plugItemHash, canInsert: plugItemHash !== 1210012576 })));
+  const read = client.item;
+  client.item = async (...a) => ({ ...await read(...a), instance: { data: { energy } },
+    reusablePlugs: { data: { plugs: options } } });
+  const choose = armorPlanner(client, member, profile, '100');
+  const piece = { itemId: id, itemHash: 925466716, slot: 'helmet', energy };
+  const plan = await choose(piece, preferences('grenade', 'Void'));
+  assert.equal(plan.after, 10);
+  assert.deepEqual(plan.changes.map(c => c.delta), [-2, 3]);
+  assert.deepEqual(plan.changes.map(c => c.plugHash), [644105, 2773358872]);
+  const args = { characterId: '100', itemIds: [id], overwrite: false, preview: false,
+    sockets: plan.changes.map(({ socketIndex, plugHash }) => ({ itemId: id, socketIndex, plugHash })).reverse() };
+  const bad = { ...args, sockets: args.sockets.slice(0, 1) };
+  const rejected = await applyBuild(client, member, bad, await operation(storage(), member, bad), true);
+  assert.equal(rejected.status, 'blocked');
+  assert.match(rejected.problems[0].reason, /energy budget/);
+  const writes = [];
+  client.request = async (_, { plug }) => {
+    writes.push(plug.socketIndex);
+    sockets[id].sockets[plug.socketIndex].plugHash = plug.plugItemHash;
+  };
+  const applied = await applyBuild(client, member, args, await operation(storage(), member, args), true);
+  assert.equal(applied.status, 'applied');
+  assert.deepEqual(writes, [1, 0]);
+  assert.ok(applied.verification.matches);
 });

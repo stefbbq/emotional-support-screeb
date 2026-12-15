@@ -102,6 +102,7 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
     }
     const planKey = (id: string) => 'plan:' + since + ':' + id;
     const services: PlayerServices = {
+      recentPlans: async () => [...(await this.ctx.storage.list<Operation>({ prefix: 'plan:' })).values()],
       getPlan: id => this.ctx.storage.get<Operation>(planKey(id)),
       storePlan: async (id, value) => {
         if (!canWrite || !await this.authorized(since)) throw new Error('Connection revoked.');

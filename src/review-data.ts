@@ -24,11 +24,14 @@ define(itemDefinition, 88, 'A Question', { itemType: 12, setData: { questLineNam
   value: { itemValue: [{ itemHash: 89, quantity: 1 }] } }, 'Finish Vanguard activities, then return to Xûr.');
 define(itemDefinition, 89, 'Exotic Cipher');
 define('DestinyLoadoutNameDefinition', 90, 'Vanguard', { name: 'Vanguard' });
+for (const [hash, name] of [[2755629636, 'Solar'], [2755629642, 'Void'], [2738852078, 'Support']] as const)
+  define('DestinyLoadoutNameDefinition', hash, name, { name });
 define('DestinyStatDefinition', 91, 'Health');
 define('DestinyStatDefinition', 92, 'Grenade');
 
 const perks: Record<number, string> = {
   101: 'Outlaw', 102: 'Frenzy', 103: 'Explosive Payload', 104: 'Firefly', 105: 'Rapid Hit',
+  1285086138: 'Empty Mod Socket', 2485657760: 'Firepower', 3726719281: 'Bolstering Detonation',
   106: 'Heal Clip', 107: 'Incandescent', 108: 'Auto-Loading Holster', 109: 'Explosive Light',
   110: 'Reconstruction', 111: 'Bait and Switch', 112: 'Snapshot Sights', 113: 'Vorpal Weapon',
   201: 'Health Mod', 202: 'Grenade Mod', 203: 'Solar Siphon', 204: 'Heavy Ammo Finder',
@@ -42,10 +45,10 @@ const perks: Record<number, string> = {
 };
 for (const [key, name] of Object.entries(perks)) {
   const hash = Number(key);
-  const mod = hash >= 200 && hash < 300;
+  const mod = (hash >= 200 && hash < 300) || [1285086138, 2485657760, 3726719281].includes(hash);
   define(itemDefinition, hash, name, {
     itemTypeDisplayName: mod ? 'Armor mod' : hash < 200 ? 'Weapon perk' : 'Subclass option',
-    plug: mod ? { energyCost: { energyCost: 3 } } :
+    plug: mod ? { energyCost: { energyCost: hash === 1285086138 ? 0 : hash === 3726719281 ? 2 : 3 } } :
       hash === lockedAspect ? { insertionRules: [{ failureMessage: 'Not Yet Unlocked' }] } : {},
   });
 }
@@ -73,7 +76,7 @@ add('1001', 501, 1498876634, 'Hung Jury SR4', 'Scout Rifle', 445, [[101], [104]]
 add('1002', 502, 2465295065, 'Luna’s Howl', 'Hand Cannon', 449, [[106], [107]], 3, 1);
 add('1003', 503, 953998645, 'Apex Predator', 'Rocket Launcher', 448, [[108, 110], [109, 111]], 3, 3);
 add('1004', 504, 3448274439, 'Vanguard Helm', 'Helmet', 445, [[201, 202], [203, 204]]);
-add('1005', 505, 3551918588, 'Vanguard Gloves', 'Gauntlets', 447, [[202, 201], [205, 206]]);
+add('1005', 505, 3551918588, 'Vanguard Gloves', 'Gauntlets', 447, [[202, 201], [1285086138, 2485657760, 3726719281]]);
 add('1006', 506, 14239492, 'Vanguard Robes', 'Chest Armor', 445, [[201, 202], [207, 208]]);
 add('1007', 507, 20886954, 'Vanguard Boots', 'Leg Armor', 448, [[201, 202], [209, 210]]);
 add('1008', 508, 1585787867, 'Vanguard Bond', 'Class Item', 447, [[202, 201], [212, 211]]);

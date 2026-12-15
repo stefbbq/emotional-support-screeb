@@ -5,6 +5,7 @@ import { gearSummary, itemDefinition, listOwned, requireCharacter, type GearProf
 const excluded = new Set(catalog.other);
 const gear: Record<number, (string | number | null)[]> = catalog.gear;
 const plugs: Record<number, (string | null)[]> = catalog.plugs;
+export function catalogName(hash: number) { return gear[hash]?.[0]?.toString(); }
 export function catalogPlug(hash: number) {
   const row = plugs[hash];
   if (row) return { hash, name: row[0]!, type: row[1] ?? '', effect: row[2] ?? '', category: row[3] ?? '' };

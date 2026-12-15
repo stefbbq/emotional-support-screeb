@@ -96,6 +96,9 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.ok(found.complete && found.nextCursor);
   const sets = await call(read, 'compare_builds', { ...target, subclass: 'Solar', goal: 'Support' });
   assert.equal(sets.options[0].anchor, 'Phoenix Protocol');
+  assert.ok(sets.options[0].selection.sockets.some(s => s.itemId === '1005' && s.plugHash === 2485657760));
+  const noMods = await call(read, 'compare_builds', { ...target, subclass: 'Solar', armorMods: false });
+  assert.ok(!noMods.options[0].selection.sockets.some(s => s.itemId === '1005'));
   assert.ok(sets.options[0].abilities.includes('Well of Radiance'));
   const plan = await call(builder, 'get_next_steps', { className: 'Warlock' });
   assert.equal(plan.guardianRank.target, 8);
@@ -130,11 +133,12 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.ok((await slots(full)).every(s => !s.empty));
   assert.equal((await call(full, 'apply_build', { ...build, preview: false })).status, 'blocked');
   assert.deepEqual(await equipped(full), original);
-  assert.equal((await rpc(read, 'tools/list')).tools.length, 13);
+  assert.equal((await rpc(read, 'tools/list')).tools.length, 15);
   const forbidden = await rpc(read, 'tools/call', { name: 'save_loadout', arguments: { ...target, slot: 2 } });
   assert.ok(!forbidden || forbidden.isError);
   const preview = await call(builder, 'apply_build', { ...build, slot: undefined, firstEmpty: true });
   assert.deepEqual(preview.emptySlots, [2, 3]);
+  assert.deepEqual(preview.appearance, { name: 'Solar', color: 'Orange', icon: 'Solar' });
   assert.equal(preview.slot, 2);
   const approve = { ...target, planId: preview.planId, preview: false };
   assert.ok((await rpc(full, 'tools/call', { name: 'apply_build', arguments: approve })).isError);
@@ -143,8 +147,24 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.equal(saved.status, 'saved');
   assert.ok(saved.verification.matches);
   assert.equal(saved.readback.confirmedPlugs, 3);
+  assert.equal(saved.outcome, 'confirmed');
+  assert.equal((await call(builder, 'verify_loadout', { operationId: saved.operationId })).outcome, 'confirmed');
+  assert.ok((await call(read, 'get_loadout_presets')).names.some(n => n.label === 'Void'));
   assert.equal((await call(builder, 'apply_build', approve)).status, 'saved');
   assert.equal((await slots(builder))[1].empty, false);
+  assert.ok((await rpc(builder, 'tools/call', { name: 'save_loadout',
+    arguments: { ...target, slot: 3, expectedSubclass: 'Void' } })).isError);
+  assert.equal((await slots(builder))[2].empty, true);
+  const freshIdeas = await call(builder, 'compare_builds', { ...target, subclass: 'Solar', excludeSaved: true });
+  assert.ok(freshIdeas.savedExotics.includes('Phoenix Protocol'));
+  assert.ok(!freshIdeas.options.some(o => o.anchor === 'Phoenix Protocol'));
+  const beforeStyle = (await slots(builder))[1];
+  const style = { ...target, slot: 2, appearance: { name: 'Support', color: 'Purple', icon: 'Void' } };
+  assert.equal((await call(builder, 'customize_loadout', style)).status, 'preview');
+  assert.deepEqual((await slots(builder))[1], beforeStyle);
+  assert.equal((await call(builder, 'customize_loadout', { ...style, preview: false })).outcome, 'confirmed');
+  assert.deepEqual((await slots(builder))[1].appearance, style.appearance);
+  assert.deepEqual((await slots(builder))[1].itemIds, beforeStyle.itemIds);
   assert.equal((await slots(read))[1].empty, true);
   assert.deepEqual(await equipped(read), original);
   const refresh = await request('/token', form({ client_id, grant_type: 'refresh_token',

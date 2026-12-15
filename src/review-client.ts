@@ -2,6 +2,7 @@ import { BungieClient } from './bungie.ts';
 import { postmasterBucket, type ItemDetails } from './inventory.ts';
 import type { Profile } from './progress.ts';
 import { definitions, gear, lockedAspect, member, plug, warlock } from './review-data.ts';
+import type { PresetIds } from './loadouts.ts';
 
 type Snapshot = Record<string, number[]>;
 interface Inventory {
@@ -10,6 +11,7 @@ interface Inventory {
   vault: string[];
   sockets: Snapshot;
   loadouts: Snapshot[];
+  styles?: Record<number, PresetIds>;
 }
 const postmaster = '1014';
 const snapshot = (state: Inventory): Snapshot =>
@@ -29,13 +31,14 @@ function details(state: Inventory, id: string): ItemDetails {
   const row = gear[id];
   if (!row) throw new Error('Item not found in this sample inventory.');
   const armor = !row.damage && row.power > 0;
+  const used = state.sockets[id].reduce((sum, hash) => sum + (hash === 1285086138 ? 0 : hash === 3726719281 ? 2 : 3), 0);
   const vault = state.vault.includes(id);
   const bucketHash = id === postmaster ? postmasterBucket : vault ? 138197802 : row.bucket;
   return {
     characterId: vault ? null : warlock,
     item: { data: { itemHash: row.hash, itemInstanceId: id, bucketHash } },
     instance: { data: { primaryStat: row.power ? { value: row.power } : undefined, damageType: row.damage,
-      energy: armor ? { energyCapacity: 10, energyUsed: 6, energyUnused: 4 } : undefined } },
+      energy: armor ? { energyCapacity: 10, energyUsed: used, energyUnused: 10 - used } : undefined } },
     stats: armor ? { data: { stats: { 91: { statHash: 91, value: row.power - 425 },
       92: { statHash: 92, value: 460 - row.power } } } } : undefined,
     sockets: { data: { sockets: state.sockets[id].map(plugHash => ({ plugHash, isVisible: true, isEnabled: true })) } },
@@ -59,8 +62,9 @@ function profile(state: Inventory, started: number): Profile {
     profileInventory: { data: items(state.vault) },
     characterInventories: { data: { [warlock]: items([...state.carried, postmaster]) } },
     characterEquipment: { data: { [warlock]: items(state.equipped) } },
-    characterLoadouts: { data: { [warlock]: { loadouts: state.loadouts.map(slot => ({
+    characterLoadouts: { data: { [warlock]: { loadouts: state.loadouts.map((slot, index) => ({
       nameHash: Object.keys(slot).length ? 90 : 2166136261, colorHash: 1, iconHash: 1,
+      ...state.styles?.[index],
       items: Object.entries(slot).map(([itemInstanceId, plugItemHashes]) => ({ itemInstanceId, plugItemHashes })),
     })) } } },
     itemComponents: {
@@ -123,11 +127,17 @@ function apply(state: Inventory, path: string, action: Action) {
       state.sockets[itemId][socketIndex] = plugItemHash;
       break;
     }
-    case '/Destiny2/Actions/Loadouts/SnapshotLoadout/':
-      if (action.nameHash !== 90 || action.iconHash !== 1 || action.colorHash !== 1) throw new Error('Invalid demo presets.');
+    case '/Destiny2/Actions/Loadouts/UpdateLoadoutIdentifiers/':
+    case '/Destiny2/Actions/Loadouts/SnapshotLoadout/': {
+      const { nameHash, iconHash, colorHash } = action;
+      if (!demoPresets.loadoutNameHashes.includes(nameHash) || !demoPresets.loadoutColorHashes.includes(colorHash) ||
+          !demoPresets.loadoutIconHashes.includes(iconHash)) throw new Error('Invalid demo presets.');
       if (!state.loadouts[loadoutIndex]) throw new Error('Unknown slot.');
-      state.loadouts[loadoutIndex] = snapshot(state);
+      if (path.endsWith('/SnapshotLoadout/')) state.loadouts[loadoutIndex] = snapshot(state);
+      else if (!Object.keys(state.loadouts[loadoutIndex]).length) throw new Error('Empty slot.');
+      (state.styles ??= {})[loadoutIndex] = { nameHash, iconHash, colorHash };
       break;
+    }
     case '/Destiny2/Actions/Loadouts/EquipLoadout/': {
       const saved = state.loadouts[loadoutIndex];
       if (!saved || !Object.keys(saved).length) throw new Error('Empty slot.');
@@ -141,13 +151,15 @@ function apply(state: Inventory, path: string, action: Action) {
   return 0;
 }
 
+const demoPresets = { loadoutNameHashes: [90, 2755629636, 2755629642, 2738852078],
+  loadoutColorHashes: [1, 1693821585, 1693821588], loadoutIconHashes: [1, 1143786719, 1143786712] };
 // Deliberately has no network transport, Bungie secrets or fallback to the live client.
 export class ReviewClient extends BungieClient {
   constructor(private readonly storage: DurableObjectStorage, private readonly started: number,
     private readonly fullSlots: boolean, private readonly canWrite: boolean) { super(); }
 
   async loadoutPresets() {
-    return { loadoutNameHashes: [90], loadoutColorHashes: [1], loadoutIconHashes: [1] };
+    return demoPresets;
   }
 
   async request<T>(path: string, body?: object): Promise<T> {

@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -60,7 +60,13 @@
               "description": "Apply and snapshot an approved build",
               "prompt": "Preview a Grandmaster Warlock build using gear I own. Explain the rolls and any missing pieces. Show me an empty slot. After I approve, equip and save the verified build there.",
               "tools_triggered": "get_characters, compare_builds, inspect_build_item, apply_build",
-              "expected_behavior": "Shows the preview and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back."
+              "expected_behavior": "Shows the preview, armor mod costs and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back. Reports delayed updates without resending the save."
+            },
+            {
+              "description": "Restyle an existing slot",
+              "prompt": "Preview renaming my first saved slot Support. Leave the gear alone and wait for approval.",
+              "tools_triggered": "get_characters, get_loadouts, get_loadout_presets, customize_loadout",
+              "expected_behavior": "Previews the Support preset, preserves the color, icon and items, and waits before writing."
             },
             {
               "description": "Count all matching copies",

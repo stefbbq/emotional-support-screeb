@@ -1,8 +1,11 @@
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from './bungie.ts';
 import type { SocketChange } from './sockets.ts';
+import type { Appearance, PresetIds } from './loadouts.ts';
 
 export interface Selection {
   characterId: string; itemIds: string[]; sockets: SocketChange[]; slot?: number; overwrite: boolean;
+  appearance?: Appearance;
+  expectedSubclass?: string;
   replacements?: Array<{ equippedId: string; replacementId: string }>;
 }
 export interface Operation {
@@ -13,9 +16,14 @@ export interface Operation {
   previousPlugs?: Record<string, number | null>;
   writes: Record<string, 'sent' | 'accepted'>;
   savedItems?: string[];
+  presets?: PresetIds;
+  submittedAt?: number;
+  beforeMint?: string;
+  customization?: boolean;
   completed?: boolean;
 }
 export interface OperationStorage {
+  recentPlans?(): Promise<Operation[]>;
   getPlan(id: string): Promise<Operation | undefined>;
   storePlan(id: string, value: Operation): Promise<void>;
 }
@@ -26,6 +34,10 @@ export async function fingerprint(value: unknown) {
 // Record intent before dispatch. Even a disconnect between the POST and its response must
 // not cause another write. A later invocation can reconcile it by reading Bungie.
 export class Journal {
+  async recent() {
+    return (await this.storage.recentPlans?.() ?? []).filter(p => p.membershipId === this.data.membershipId &&
+      p.selection.characterId === this.data.selection.characterId && p.expiresAt > Date.now() && p.writes.save);
+  }
   constructor(readonly id: string, readonly data: Operation, private readonly storage: OperationStorage) {}
   async persist() {
     if (Date.now() >= this.data.expiresAt) throw new Error('Build expired. Preview the current gear again.');
@@ -55,7 +67,7 @@ export function dispatch<T>(client: BungieClient, journal: Journal | undefined, 
 }
 
 export async function operation(storage: OperationStorage, membership: Membership, selection?: Selection,
-  planId?: string, direct = false, newPreview = false) {
+  planId?: string, direct: boolean | 'customize' = false, newPreview = false) {
   const id = planId ?? (newPreview ? crypto.randomUUID() : await fingerprint([membership.membershipId, direct, selection]));
   const saved = await storage.getPlan(id);
   if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {

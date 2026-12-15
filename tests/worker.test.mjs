@@ -130,8 +130,9 @@ test('players can review loot and safely build and save gear with their own Bung
             sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets({ plugs: {} }, id)])) },
             instances: { data: { 401: { primaryStat: { value: 450 } }, 405: { primaryStat: { value: 10 } } } },
           },
-          characterLoadouts: { data: { 300: { loadouts: player.loadouts.map((items) => ({ nameHash: items.length ? 2 : 2166136261,
+          characterLoadouts: { data: { 300: { loadouts: player.loadouts.map((items, index) => ({ nameHash: items.length ? 2 : 2166136261,
             colorHash: items.length ? 3 : 0, iconHash: items.length ? 4 : 2166136261,
+            ...player.styles?.[index],
             items: items.map((itemInstanceId) => ({ itemInstanceId })) })) } } } });
       }
       const detailMatch = url.pathname.match(/^\/Platform\/Destiny2\/3\/Profile\/(\d+)\/Item\/(\d+)\/$/);
@@ -181,6 +182,8 @@ test('players can review loot and safely build and save gear with their own Bung
           return Response.json({ ErrorCode: 1622, ErrorStatus: 'DestinyInvalidRequest' });
         writes.push({ member, ...snapshot });
         player.loadouts[snapshot.loadoutIndex] = [...player.equipped];
+        (player.styles ??= {})[snapshot.loadoutIndex] = { nameHash: snapshot.nameHash,
+          colorHash: snapshot.colorHash, iconHash: snapshot.iconHash };
         return envelope(0);
       }
       throw new Error(`Unexpected Bungie request ${url.pathname}`);
@@ -305,8 +308,8 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
-    assert.equal(catalog.length, 20);
-    const writesData = new Set(['get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets',
+    assert.equal(catalog.length, 23);
+    const writesData = new Set(['get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
     const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},
       clientInfo: { name: 'Catalog reviewer', version: '1' } });

@@ -17,8 +17,13 @@ const paths = manifest.jsonWorldComponentContentPaths.en;
 const db = await read('DestinyInventoryItemDefinition', paths.DestinyInventoryItemDefinition);
 const perks = await read('DestinySandboxPerkDefinition', paths.DestinySandboxPerkDefinition);
 const gear = {}, plugs = {}, other = [];
+const costs = {};
 for (const [hash, d] of Object.entries(db)) {
   const { name, description } = d.displayProperties ?? {};
+  if (d.plug?.plugCategoryIdentifier?.startsWith('enhancements.v2_') && name &&
+      (d.plug.energyCost || name === 'Empty Mod Socket')) {
+    costs[hash] = [name, d.plug.energyCost?.energyCost ?? 0, d.plug.plugCategoryIdentifier.slice(16)];
+  }
   if ([2, 3, 16].includes(d.itemType)) {
     const intrinsic = d.sockets?.socketEntries.find(s =>
       db[s.singleInitialItemHash]?.displayProperties.name &&
@@ -39,4 +44,5 @@ const rows = data => Object.entries(data).map(([key, value]) => JSON.stringify(k
 const out = '{"version":' + JSON.stringify(manifest.version) + ',\n"gear":{\n' + rows(gear) +
   '\n},\n"plugs":{\n' + rows(plugs) + '\n},\n"other":' + JSON.stringify(other) + '}\n';
 await writeFile('src/catalog.json', out);
+await writeFile('src/mod-costs.json', '{\n' + rows(costs) + '\n}\n');
 console.log(manifest.version, Object.keys(gear).length, 'items', Object.keys(plugs).length, 'plugs', out.length, 'characters');
