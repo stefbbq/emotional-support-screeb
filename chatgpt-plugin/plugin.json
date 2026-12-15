@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -24,11 +24,12 @@
         ],
         "brandColor": "#7652A0",
         "brandColorDark": "#DABAFB",
-        "composerIcon": "./assets/screeb-v5.png",
-        "logo": "./assets/screeb-v5.png"
+        "composerIcon": "./assets/screeb-v6.png",
+        "logo": "./assets/screeb-v6.png"
       },
       "review": {
         "commerce": false,
+        "demo_recording_url": "https://emotional-support-screeb.stefbbq.workers.dev/assets/screeb-review-024.mp4",
         "test_cases": {
           "positive": [
             {
