@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.2.4",
+  "version": "0.3.0",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -59,8 +59,14 @@
             {
               "description": "Apply and snapshot an approved build",
               "prompt": "Preview a Grandmaster Warlock build using gear I own. Explain the rolls and any missing pieces. Show me an empty slot. After I approve, equip and save the verified build there.",
-              "tools_triggered": "get_characters, get_build_inventory, inspect_build_item, apply_build",
-              "expected_behavior": "Shows the preview and empty slot, then waits for approval. On approval, equips the chosen instances, sets available sockets, verifies the result, and confirms the snapshot in the selected slot."
+              "tools_triggered": "get_characters, compare_builds, inspect_build_item, apply_build",
+              "expected_behavior": "Shows the preview and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back."
+            },
+            {
+              "description": "Count all matching copies",
+              "prompt": "How many Hung Jury rolls do I have including the Postmaster?",
+              "tools_triggered": "search_inventory",
+              "expected_behavior": "The demo has three copies including one Postmaster copy. Distinguishes item count from copies and flags any incomplete scan."
             }
           ],
           "negative": [

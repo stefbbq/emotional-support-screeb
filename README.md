@@ -12,7 +12,7 @@ Use `https://emotional-support-screeb.stefbbq.workers.dev/mcp` as the server URL
 
 Approve the client, choose whether it can change gear, and sign in to Bungie. A read-only connection exposes quest progress, activity rotations, characters, inventory and in-game loadouts. A gear-enabled connection can transfer items through the vault, equip gear or an existing loadout, and snapshot equipped gear to a slot. Saving to an occupied slot requires an explicit overwrite. Bungie restricts some gear actions when a character is in an activity.
 
-Try “What should I do next on my Hunter?” or “Recommend a build using gear I own, then show me a free loadout slot.” If your inventory query returns a `nextOffset`, use it to continue paging. A filtered vault page can be empty while later pages still contain matches.
+Try “What should I do next on my Hunter?”, “Do I have any Void exotic heavies?” or “Recommend three builds using gear I own and show me a free loadout slot.”
 
 ## Picking a next step
 
@@ -22,9 +22,13 @@ The planner checks the seasonal rank and Bungie’s live rank objectives, includ
 
 ## Build crafting and loot review
 
-Ask your client what to use for an activity. `get_build_inventory` lists owned candidates and copies across the account. A client can look up known item hashes directly or set a minimum Power to narrow the search. `inspect_build_item` shows actual weapon rolls, armor stats, and available mod or subclass sockets.
+Use `search_inventory` for account-wide counts and ownership. It filters before paging, includes the Postmaster with a separate subtotal, and counts distinct definitions and copies. Leave minimum Power unset to include low-Power gear. If `complete` is false the counts are lower bounds. Use `nextCursor` with unchanged filters to see more matching copies. A changed result set requires restarting the query. Use `get_build_inventory` for compatible duplicates and stats and `inspect_build_item` for alternate perks, mods and subclass sockets.
 
-Use `apply_build` to preview the whole plan, including transfers, socket choices, and empty slots. After the player approves, call it with `preview: false` and the chosen slot. Repeat the same approved call while it returns `continue`. Screeb checks live gear each time and skips finished changes, so an interrupted call can be resumed. It saves only after it verifies the equipped gear and active sockets. A `blocked` result reports the step that needs attention.
+Use `compare_builds` with a character, goal, optional activity, subclass name or element and any instance IDs to retain. Screeb compares owned kits using installed traits, ability effects, ammo coverage, Power and availability. Ranking is heuristic. It includes a Voidwalker ability preference and checks several exotic prerequisites. Other subclasses generally keep their existing abilities. Review alternate rolls, mods, activity restrictions and unverified effects before committing. Use `equippedOnly: true` to explain the current kit after changes.
+
+Preview a selection with `apply_build`, passing a specific slot or `firstEmpty: true` if saving. Identify any required replacements on another character explicitly. A replacement must already be carried on that character. Review the exact preview with the player. Once approved send just `characterId`, the same membership, `planId` and `preview: false`. Resume a `continue` with the same ID. Stop on `blocked` and check the reason. Plans and write progress expire after 15 minutes. A changed plan needs a fresh preview. An uncertain save must be reconciled against the same slot before attempting another. A later equip does not update a saved slot automatically.
+
+The Worker bundles a compact English index generated from Bungie's public game manifest. Refresh it with `npm run catalog` using `BUNGIE_API_KEY` or the ignored local key file when Bungie publishes a new manifest. Check in the regenerated index and redeploy. Searches flag a version mismatch as incomplete. No player data goes into the catalog.
 
 The individual `equip_build`, `set_build_sockets`, `verify_build`, and `save_loadout` tools are also available. Use them if an aspect must be equipped before Bungie exposes a fragment socket. Gear actions require gear permission, and Bungie generally requires the character to be in orbit, in a social space, or offline.
 

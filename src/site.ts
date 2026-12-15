@@ -206,6 +206,8 @@ export function privacyPage() {
     <p>Cloudflare hosts Screeb and stores connection records including account and client IDs, permissions, expiration times and encrypted Bungie credentials. Connections expire after 30 days unless revoked sooner. Screeb does not request chat history or sell player data.</p>
       <h2>Reviewer sandbox</h2>
       <p>Demo sign-ins use a random connection ID and simulated data. Screeb stores simulated gear and loadout changes for up to 30 days from sign-in. Demo tools never contact Bungie.</p>
+    <h2>Build progress</h2>
+    <p>For up to 15 minutes, Screeb stores the selected item IDs, source characters, socket choices, destination slot and progress of a build or save. This lets a connected assistant check interrupted actions without repeating them. Deleting your data also clears these plans.</p>
     <h2>Reviewing loot</h2>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Delete your data</h2>

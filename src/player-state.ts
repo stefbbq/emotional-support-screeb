@@ -4,12 +4,13 @@ import { LiveBungieClient, type DefinitionCache } from './bungie.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
 import { ReviewClient } from './review-client.ts';
+import type { Operation } from './operations.ts';
 
 // Keep only a revocation cutoff while old grants could still be presented from KV.
 export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
 const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
 
-export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RESOURCE: string }> implements PlayerServices {
+export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RESOURCE: string }> {
   private queue: Promise<void> = Promise.resolve();
   private readonly definitions: DefinitionCache = new Map();
 
@@ -49,6 +50,8 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
         if (disconnect) {
           const now = Date.now();
           await tx.put('revokedThrough', now);
+          const plans = await tx.list({ prefix: 'plan:' });
+          if (plans.size) await tx.delete([...plans.keys()]);
           await tx.setAlarm(now + cutoffLifetime);
         }
       });
@@ -59,6 +62,7 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
   async alarm() {
     await this.serialize(async () => {
       const stored = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
+      const plans = await this.ctx.storage.list<Operation>({ prefix: 'plan:' });
       const now = Date.now();
       const expired: string[] = [];
       let next = Infinity;
@@ -72,7 +76,7 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
         if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
         else next = cutoff + cutoffLifetime;
       }
-      for (const [key, loot] of stored) {
+      for (const [key, loot] of [...stored, ...plans]) {
         if (loot.expiresAt <= now) expired.push(key);
         else next = Math.min(next, loot.expiresAt);
       }
@@ -96,7 +100,17 @@ export class PlayerState extends DurableObject<{ BUNGIE_API_KEY: string; MCP_RES
         await tx.setAlarm(expires);
       });
     }
+    const planKey = (id: string) => 'plan:' + since + ':' + id;
     const services: PlayerServices = {
+      getPlan: id => this.ctx.storage.get<Operation>(planKey(id)),
+      storePlan: async (id, value) => {
+        if (!canWrite || !await this.authorized(since)) throw new Error('Connection revoked.');
+        const key = planKey(id);
+        const storage = this.ctx.storage;
+        const alarm = await storage.getAlarm();
+        if (alarm === null || value.expiresAt < alarm) await storage.setAlarm(value.expiresAt);
+        await storage.put(key, value);
+      },
       getLoot: key => this.getLoot(key),
       storeLoot: (key, value) => this.storeLoot(key, review ? { ...value, expiresAt: Math.min(value.expiresAt, expires) } : value),
       // Recheck queued operations after any intervening account deletion.

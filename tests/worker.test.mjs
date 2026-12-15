@@ -77,6 +77,13 @@ test('players can review loot and safely build and save gear with their own Bung
       }
       const member = request.headers.get('Authorization')?.split('-').at(-1);
       const player = players.get(member);
+      if (url.pathname === '/Platform/Destiny2/Manifest/') return envelope({
+        version: '245114.26.10.13.2000-1-bnet.66137',
+        jsonWorldComponentContentPaths: { en: { DestinyLoadoutConstantsDefinition: '/common/destiny2_content/test.json' } },
+      });
+      if (url.pathname === '/common/destiny2_content/test.json') return Response.json({
+        1: { loadoutNameHashes: [12, 2], loadoutColorHashes: [13, 3], loadoutIconHashes: [14, 4] },
+      });
       const rankMatch = url.pathname.match(/^\/Platform\/Destiny2\/Manifest\/Destiny(GuardianRank|PresentationNode|Record)Definition\/(\d+)\/$/);
       if (rankMatch) return envelope(rankDefinitions[rankMatch[1] + '/' + rankMatch[2]]);
       const definitionMatch = url.pathname.match(/^\/Platform\/Destiny2\/Manifest\/DestinyInventoryItemDefinition\/(\d+)\/$/);
@@ -123,8 +130,9 @@ test('players can review loot and safely build and save gear with their own Bung
             sockets: { data: Object.fromEntries(player.equipped.map((id) => [id, itemSockets({ plugs: {} }, id)])) },
             instances: { data: { 401: { primaryStat: { value: 450 } }, 405: { primaryStat: { value: 10 } } } },
           },
-          characterLoadouts: { data: { 300: { loadouts: player.loadouts.map((items) => ({ nameHash: 2,
-            colorHash: 3, iconHash: 4, items: items.map((itemInstanceId) => ({ itemInstanceId })) })) } } } });
+          characterLoadouts: { data: { 300: { loadouts: player.loadouts.map((items) => ({ nameHash: items.length ? 2 : 2166136261,
+            colorHash: items.length ? 3 : 0, iconHash: items.length ? 4 : 2166136261,
+            items: items.map((itemInstanceId) => ({ itemInstanceId })) })) } } } });
       }
       const detailMatch = url.pathname.match(/^\/Platform\/Destiny2\/3\/Profile\/(\d+)\/Item\/(\d+)\/$/);
       if (detailMatch) {
@@ -169,6 +177,8 @@ test('players can review loot and safely build and save gear with their own Bung
       }
       if (url.pathname === '/Platform/Destiny2/Actions/Loadouts/SnapshotLoadout/') {
         const snapshot = await request.json();
+        if (![2, 12].includes(snapshot.nameHash) || ![3, 13].includes(snapshot.colorHash) || ![4, 14].includes(snapshot.iconHash))
+          return Response.json({ ErrorCode: 1622, ErrorStatus: 'DestinyInvalidRequest' });
         writes.push({ member, ...snapshot });
         player.loadouts[snapshot.loadoutIndex] = [...player.equipped];
         return envelope(0);
@@ -295,7 +305,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
-    assert.equal(catalog.length, 18);
+    assert.equal(catalog.length, 20);
     const writesData = new Set(['get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
     const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},

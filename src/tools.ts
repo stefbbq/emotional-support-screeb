@@ -8,6 +8,9 @@ import {
 } from './inventory.ts';
 import { recentLoot, type PlayerServices } from './loot.ts';
 import { inspectItem } from './sockets.ts';
+import { inventory, searchInventory } from './search.ts';
+import { operation } from './operations.ts';
+import { compareBuilds } from './compare.ts';
 import { nextSteps, questPage, type Milestone, type Profile } from './progress.ts';
 
 const id = z.string().regex(/^\d{1,20}$/).describe('A Destiny ID as a decimal string');
@@ -19,6 +22,14 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: tr
 const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
 const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass']);
 const hash = z.number().int().min(1).max(0xffffffff);
+const textFilter = z.string().trim().min(1).max(100).optional();
+const filters = {
+  kind: z.enum(['weapon', 'armor', 'subclass']).optional(), slot: slotName.optional(), name: textFilter,
+  element: textFilter.describe('Damage element such as Void'), rarity: textFilter.describe('For example Exotic'),
+  ammo: textFilter.describe('Primary, Special or Heavy'), type: textFilter.describe('Item type such as Sword'),
+  location: z.enum(['equipped', 'inventory', 'vault', 'postmaster']).optional(),
+  minPower: z.number().int().min(1).max(100_000).optional(), itemHashes: z.array(hash).min(1).max(18).optional(),
+};
 const socketIndex = z.number().int().min(0).max(100);
 const socketChange = z.object({ itemId: id, socketIndex, plugHash: hash });
 const expectedBuild = z.object({ itemIds: z.array(id).max(9).optional(), sockets: z.array(socketChange).max(60).optional() });
@@ -42,11 +53,11 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.1.0',
+    name: 'emotional-support-screeb', version: '0.3.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
-      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Recommendations should explain where to go, why, and any prerequisites. Unresolved searches leave ownership unknown. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot.',
+      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide filtered counts for ownership. Partial results are lower bounds. Never infer best from Power alone. Cite returned effects and flag unknowns. Resolve ambiguous choices before acting. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(run));
 
@@ -113,8 +124,14 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       ...page }, annotations: readOnly,
   }, (args) => respond(async () => {
     const component = { vault: 102, inventory: 201, equipped: 205 }[args.location];
-    const profile = await client.profile<Profile>(await client.membership(args.membershipId), [200, component]);
+    const profile = await client.profile<Profile>(await client.membership(args.membershipId),
+      args.location === 'vault' && args.slot ? inventoryComponents : [200, component]);
     if (args.characterId) requireCharacter(profile, args.characterId);
+    if (args.location === 'vault' && args.slot) {
+      const { rows, coverage } = await inventory(client, profile, { slot: args.slot, location: 'vault' });
+      return { ...coverage, items: rows.slice(args.offset, args.offset + args.limit),
+        nextOffset: args.offset + args.limit < rows.length ? args.offset + args.limit : null };
+    }
     const charData = args.location === 'equipped' ? profile.characterEquipment?.data : profile.characterInventories?.data;
     if (args.location !== 'vault' && !args.characterId) throw new Error('A character ID is required for this location.');
     const items = args.location === 'vault' ? profile.profileInventory?.data?.items : charData?.[args.characterId!]?.items;
@@ -127,17 +144,33 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       nextOffset: args.offset + args.limit < candidates.length ? args.offset + args.limit : null };
   }));
 
+  server.registerTool('search_inventory', {
+    description: 'Answer ownership and count questions across all characters, vault and Postmaster. Filters before pagination. For Void exotic heavies use slot power, element Void, rarity Exotic. Omit minPower for ownership. Counts cover all matches even with moreMatches. If complete=false never claim none, only or best. Reuse identical filters with nextCursor for more copies.',
+    inputSchema: { membershipId, characterId: characterId.optional(), ...filters,
+      limit: z.number().int().min(1).max(60).default(30), cursor: z.string().max(100).optional() }, annotations: readOnly,
+  }, (args) => respond(async () => {
+    const member = await client.membership(args.membershipId);
+    const profile = await client.profile<GearProfile>(member, [...inventoryComponents, 300]);
+    return searchInventory(client, profile, args, member.membershipId);
+  }));
+
   server.registerTool('get_build_inventory', {
-    description: 'Find build candidates and duplicates across the vault and every character. Includes power, tier, stats by hash, ammo, damage, class compatibility, and locations. Use itemHashes for a targeted ownership check and minPower to filter copies before paging. Limit and offset page through definitions before name/slot filtering. A non-null nextOffset indicates more results may match.',
-    inputSchema: { membershipId, characterId, kind: z.enum(['weapon', 'armor', 'subclass']).optional(), slot: slotName.optional(),
-      name: z.string().trim().min(1).max(100).optional(), itemHashes: z.array(hash).min(1).max(18).optional(),
-      minPower: z.number().int().min(1).max(100_000).optional(),
+    description: 'Find class-compatible gear and compare copies and stats across all characters and vault. Filters run before pagination. Postmaster items are excluded. Check complete and totalDefinitions. Use nextOffset for more matches.',
+    inputSchema: { membershipId, characterId, ...filters, location: z.enum(['equipped', 'inventory', 'vault']).optional(),
       offset: page.offset, limit: z.number().int().min(1).max(22).default(18) }, annotations: readOnly,
   }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
     const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 300, 304]);
     return findBuildGear(client, profile, args);
   }));
+
+  server.registerTool('compare_builds', {
+    description: 'Compare complete owned sets for a goal or explain equipped gear. Includes current roll evidence, subclass effects, tradeoffs and exact candidate selections for preview. Use equippedOnly=true for a play guide after changes. Explain trigger, sustain, recovery and Super from the supplied effects. Never invent missing effects. Ranking is heuristic. Check unknowns before promising compatibility.',
+    inputSchema: { membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
+      goal: z.string().trim().min(1).max(200).default('balanced'), activity: textFilter, retain: z.array(id).max(9).optional(),
+      equippedOnly: z.boolean().default(false), limit: z.number().int().min(1).max(3).default(3) },
+    annotations: readOnly,
+  }, (args) => respond(async () => compareBuilds(client, await client.membership(args.membershipId), args)));
 
   server.registerTool('inspect_build_item', {
     description: 'Read one owned gear instance, including named stats, active plugs, weapon perk rolls and socket indexes. Use socketIndex to page all candidate perks, armor mods or subclass abilities for that socket. canInsert=false means currently blocked by Bungie. Definition-only choices are unverified until Bungie accepts them.',
@@ -195,11 +228,40 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   if (!canWrite) return server;
 
   server.registerTool('apply_build', {
-    description: 'Preview or apply an entire Warlock, Titan, or Hunter build. Provide the approved item IDs, ordered socket changes, and optional destination loadout slot. Preview is the default and checks gear and sockets before any change. After approval set preview=false. If status is continue, repeat the same call until saved, applied, or blocked. It reads current gear and skips sockets that already match. A save requires all requested sockets to be active.',
-    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(9),
-      sockets: z.array(socketChange).max(60).default([]), slot: slotNumber.optional(),
-      overwrite: z.boolean().default(false), preview: z.boolean().default(true) }, annotations: write,
-  }, (args) => mutate(async () => applyBuild(client, await client.membership(args.membershipId), args)));
+    description: 'Preview exact gear, ordered socket changes, optional source replacements and save slot. Use firstEmpty for the first free slot. After player approval send only characterId, planId, preview=false and same membership. Resume continue with that ID. Stop on blocked. Replacements require explicit approval and a carried replacement on the source. Confirm overwrites separately.',
+    inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
+      itemIds: z.array(id).min(1).max(9).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
+      sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
+      overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: write,
+  }, (args) => mutate(async () => {
+    const member = await client.membership(args.membershipId);
+    const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args;
+    if (planId && (itemIds || sockets || replacements || args.slot || overwrite || firstEmpty))
+      throw new Error('Send just the plan ID, character, membership and preview flag. Preview changes as a new build.');
+    let slot = args.slot;
+    if (firstEmpty) {
+      if (!preview || slot || overwrite) throw new Error('Resolve the first empty slot in preview, then use that plan ID.');
+      const profile = await client.profile<GearProfile>(member, [200, 206]);
+      const index = profile.characterLoadouts?.data?.[characterId]?.loadouts.findIndex(row => !occupied(row));
+      if (index === undefined || index < 0) return { status: 'blocked', reason: 'No available empty slot.' };
+      slot = index + 1;
+    }
+    const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false, replacements };
+    const journal = await operation(state, member, selection, planId, false, preview);
+    if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
+    if (journal.data.completed && !planId) return { status: 'blocked', reason: 'Already completed. Preview again to make another change.' };
+    try {
+      const result = await applyBuild(client, member, { ...journal.data.selection, preview }, journal, !!planId);
+      if (['saved', 'applied'].includes(result.status)) {
+        journal.data.completed = true;
+        await journal.persist();
+      }
+      return { ...result, planId: journal.id, expiresAt: journal.data.expiresAt, writes: journal.data.writes };
+    } catch (error) {
+      return { status: 'blocked', planId: journal.id, writes: journal.data.writes,
+        reason: error instanceof Error ? error.message : 'Check current gear and slot before resuming.' };
+    }
+  }));
 
   server.registerTool('equip_build', {
     description: 'Move selected owned gear through the vault as needed and equip it on the chosen character. Preview first to catch missing items, class or exotic conflicts, and gear equipped on another character. Set preview=false to apply an approved build. Reports partial progress if Bungie declines an action.',
@@ -271,7 +333,11 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   server.registerTool('save_loadout', {
     description: 'Save currently equipped gear and subclass to an in-game slot. For crafted builds pass expected gear and sockets to prevent saving a partial build. Set overwrite only when the player explicitly approves replacing that slot.',
     inputSchema: { membershipId, characterId, slot: slotNumber, overwrite: z.boolean().default(false), expected: expectedBuild.optional() }, annotations: write,
-  }, (args) => mutate(async () => saveBuild(client, await client.membership(args.membershipId),
-    args.characterId, args.slot, args.overwrite, args.expected)));
+  }, (args) => mutate(async () => {
+    const member = await client.membership(args.membershipId);
+    const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot, overwrite: args.overwrite,
+      itemIds: args.expected?.itemIds ?? [], sockets: args.expected?.sockets ?? [] }, undefined, true);
+    return saveBuild(client, member, args.characterId, args.slot, args.overwrite, args.expected, journal);
+  }));
   return server;
 }

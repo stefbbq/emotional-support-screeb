@@ -63,6 +63,9 @@ export interface BungieAccount {
 }
 
 export interface Definition {
+  perks?: Array<{ perkHash: number }>;
+  defaultDamageType?: number;
+  intrinsicHash?: number;
   name?: string;
   displayProperties?: { name?: string; description?: string };
   itemTypeDisplayName?: string;
@@ -104,6 +107,7 @@ export interface LoadoutPresets {
 
 export type DefinitionCache = Map<string, { value: Definition; expiresAt: number }>;
 
+export class BungieRejection extends Error {}
 export class BungieThrottle extends Error {
   constructor(message: string, readonly retryAfterMs: number) { super(message); }
 }
@@ -115,6 +119,8 @@ export abstract class BungieClient {
   constructor(private readonly definitionCache: DefinitionCache = new Map()) {}
   abstract request<T>(path: string, body?: object, authenticated?: boolean): Promise<T>;
   abstract loadoutPresets(): Promise<LoadoutPresets>;
+  // Synthetic clients only use their own definitions.
+  catalogVersion(): Promise<string | undefined> { return Promise.resolve(undefined); }
 
   account(): Promise<BungieAccount> {
     return this.accountRequest ??= this.request('/User/GetMembershipsForCurrentUser/');
@@ -155,7 +161,17 @@ export abstract class BungieClient {
   }
 }
 
+interface GameManifest { version: string; jsonWorldComponentContentPaths: { en: Record<string, string> } }
 export class LiveBungieClient extends BungieClient {
+  private manifestRequest?: Promise<GameManifest>;
+  private presetRequest?: Promise<LoadoutPresets>;
+  private manifest() {
+    return this.manifestRequest ??= this.request<GameManifest>('/Destiny2/Manifest/', undefined, false);
+  }
+
+  override async catalogVersion() {
+    return (await this.manifest().catch(() => undefined))?.version ?? 'unknown';
+  }
   private readonly connectionWaiters: Array<() => void> = [];
   private activeConnections = 0;
 
@@ -196,15 +212,18 @@ export class LiveBungieClient extends BungieClient {
         const seconds = Number(response.headers.get('Retry-After')) || data?.ThrottleSeconds || 1;
         throw new BungieThrottle(message, Math.max(550, seconds * 1000));
       }
+      if (data?.ErrorCode && data.ErrorCode !== 1 && response.status < 500) throw new BungieRejection(message);
       throw new Error(message);
     }
     return data.Response;
   }
 
-  async loadoutPresets(): Promise<LoadoutPresets> {
-    const manifest = await this.request<{
-      jsonWorldComponentContentPaths: { en: Record<string, string> };
-    }>('/Destiny2/Manifest/', undefined, false);
+  loadoutPresets() {
+    return this.presetRequest ??= this.fetchPresets();
+  }
+
+  private async fetchPresets(): Promise<LoadoutPresets> {
+    const manifest = await this.manifest();
     const path = manifest.jsonWorldComponentContentPaths.en.DestinyLoadoutConstantsDefinition;
     if (!path?.startsWith('/common/destiny2_content/')) throw new Error('Loadout presets are unavailable.');
     const response = await fetch(`${BUNGIE_ORIGIN}${path}`, { redirect: 'error', signal: AbortSignal.timeout(12_000) });

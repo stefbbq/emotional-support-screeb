@@ -7,9 +7,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "catalog": "node scripts/catalog.mjs",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
-    "test": "npm run build && node --test tests/*.test.mjs",
+    "test": "npm run build && node --experimental-transform-types --test tests/*.test.mjs",
     "deploy": "wrangler deploy",
     "build": "wrangler deploy --dry-run --outdir dist"
   },

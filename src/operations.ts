@@ -1,0 +1,68 @@
+import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from './bungie.ts';
+import type { SocketChange } from './sockets.ts';
+
+export interface Selection {
+  characterId: string; itemIds: string[]; sockets: SocketChange[]; slot?: number; overwrite: boolean;
+  replacements?: Array<{ equippedId: string; replacementId: string }>;
+}
+export interface Operation {
+  expiresAt: number;
+  membershipId: string;
+  selection: Selection;
+  sources?: Record<string, string>;
+  previousPlugs?: Record<string, number | null>;
+  writes: Record<string, 'sent' | 'accepted'>;
+  savedItems?: string[];
+  completed?: boolean;
+}
+export interface OperationStorage {
+  getPlan(id: string): Promise<Operation | undefined>;
+  storePlan(id: string, value: Operation): Promise<void>;
+}
+export async function fingerprint(value: unknown) {
+  return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))).toString('base64url');
+}
+
+// Record intent before dispatch. Even a disconnect between the POST and its response must
+// not cause another write. A later invocation can reconcile it by reading Bungie.
+export class Journal {
+  constructor(readonly id: string, readonly data: Operation, private readonly storage: OperationStorage) {}
+  async persist() {
+    if (Date.now() >= this.data.expiresAt) throw new Error('Build expired. Preview the current gear again.');
+    await this.storage.storePlan(this.id, this.data);
+  }
+  async send<T>(client: BungieClient, key: string, path: string, body: object) {
+    if (this.data.writes[key]) throw new Error('Waiting for Bungie to confirm ' + key + '. Check live state before retrying.');
+    this.data.writes[key] = 'sent';
+    await this.persist();
+    try {
+      const response = await client.request<T>(path, body);
+      this.data.writes[key] = 'accepted';
+      await this.persist();
+      return response;
+    } catch (error) {
+      if (error instanceof BungieThrottle || error instanceof BungieRejection) {
+        delete this.data.writes[key];
+        await this.persist();
+      }
+      throw error;
+    }
+  }
+}
+
+export function dispatch<T>(client: BungieClient, journal: Journal | undefined, key: string, path: string, body: object) {
+  return journal ? journal.send<T>(client, key, path, body) : client.request<T>(path, body);
+}
+
+export async function operation(storage: OperationStorage, membership: Membership, selection?: Selection,
+  planId?: string, direct = false, newPreview = false) {
+  const id = planId ?? (newPreview ? crypto.randomUUID() : await fingerprint([membership.membershipId, direct, selection]));
+  const saved = await storage.getPlan(id);
+  if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {
+    if (selection && JSON.stringify(selection) !== JSON.stringify(saved.selection)) throw new Error('Build changed. Preview the new selection.');
+    return new Journal(id, saved, storage);
+  }
+  if (planId || !selection) throw new Error('Unknown or expired build. Preview it again for this account.');
+  return new Journal(id, { expiresAt: Date.now() + 15 * 60_000, membershipId: membership.membershipId,
+    selection, writes: {} }, storage);
+}

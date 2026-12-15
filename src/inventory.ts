@@ -3,7 +3,7 @@ import { BungieClient, type Definition } from './bungie.ts';
 export interface Component<T> { data?: T }
 export interface Item { itemHash: number; itemInstanceId?: string; bucketHash: number; state?: number; transferStatus?: number }
 export interface Character { characterId: string; classType: number; light: number; dateLastPlayed: string }
-export interface Loadout { nameHash: number; colorHash: number; iconHash: number; items: { itemInstanceId: string }[] }
+export interface Loadout { nameHash: number; colorHash: number; iconHash: number; items: { itemInstanceId: string; plugItemHashes?: number[] }[] }
 export interface Socket { plugHash?: number | null; isVisible?: boolean; isEnabled?: boolean }
 export interface Plug { plugItemHash: number; canInsert?: boolean; insertFailIndexes?: number[] }
 interface ItemInstance {
@@ -109,7 +109,7 @@ export function gearSummary(item: Item, definition?: Definition, instance?: Item
     type: definition?.itemTypeDisplayName, slot: gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash],
     class: definition?.classType !== undefined ? classes[definition.classType] : undefined,
     rarity: definition?.inventory?.tierTypeName, tier: instance?.gearTier ?? undefined,
-    power: instance?.primaryStat?.value, damage: instance?.damageType ? damageTypes[instance.damageType] : undefined,
+    power: instance?.primaryStat?.value, damage: damageTypes[instance?.damageType || definition?.defaultDamageType || -1],
     ammo: definition?.equippingBlock?.ammoType ? ammoTypes[definition.equippingBlock.ammoType] : undefined,
     energy: instance?.energy, locked: ((item.state ?? 0) & 1) !== 0,
     stats: stats ? Object.fromEntries(Object.entries(stats.stats).map(([hash, stat]) => [hash, stat.value])) : undefined,

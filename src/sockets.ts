@@ -51,8 +51,15 @@ export async function socketChoices(
 async function describePlug(client: BungieClient, hash?: number | null) {
   if (!hash) return null;
   const plug = await client.definition(itemDefinition, hash);
+  let description = plug?.displayProperties?.description;
+  if (!description && /aspect|fragment|ability|trait|intrinsic/i.test(plug?.itemTypeDisplayName ?? '')) {
+    for (const perk of plug?.perks?.slice(0, 3) ?? []) {
+      description = (await client.definition('DestinySandboxPerkDefinition', perk.perkHash))?.displayProperties?.description;
+      if (description) break;
+    }
+  }
   return { plugHash: hash, name: plug?.displayProperties?.name, type: plug?.itemTypeDisplayName,
-    description: plug?.displayProperties?.description, category: plug?.plug?.plugCategoryIdentifier,
+    description, category: plug?.plug?.plugCategoryIdentifier,
     energyCost: plug?.plug?.energyCost?.energyCost };
 }
 

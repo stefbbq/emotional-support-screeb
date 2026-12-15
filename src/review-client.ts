@@ -60,8 +60,8 @@ function profile(state: Inventory, started: number): Profile {
     characterInventories: { data: { [warlock]: items([...state.carried, postmaster]) } },
     characterEquipment: { data: { [warlock]: items(state.equipped) } },
     characterLoadouts: { data: { [warlock]: { loadouts: state.loadouts.map(slot => ({
-      nameHash: Object.keys(slot).length ? 90 : 0, colorHash: 1, iconHash: 1,
-      items: Object.keys(slot).map(itemInstanceId => ({ itemInstanceId })),
+      nameHash: Object.keys(slot).length ? 90 : 2166136261, colorHash: 1, iconHash: 1,
+      items: Object.entries(slot).map(([itemInstanceId, plugItemHashes]) => ({ itemInstanceId, plugItemHashes })),
     })) } } },
     itemComponents: {
       instances: { data: Object.fromEntries(rows.map(({ id, item }) => [id, item.instance!.data!])) },
@@ -93,6 +93,9 @@ function equip(state: Inventory, ids: string[]) {
 }
 
 interface Action {
+  nameHash: number;
+  colorHash: number;
+  iconHash: number;
   characterId: string;
   itemId: string;
   itemIds: string[];
@@ -121,6 +124,7 @@ function apply(state: Inventory, path: string, action: Action) {
       break;
     }
     case '/Destiny2/Actions/Loadouts/SnapshotLoadout/':
+      if (action.nameHash !== 90 || action.iconHash !== 1 || action.colorHash !== 1) throw new Error('Invalid demo presets.');
       if (!state.loadouts[loadoutIndex]) throw new Error('Unknown slot.');
       state.loadouts[loadoutIndex] = snapshot(state);
       break;

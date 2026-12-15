@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { compareBuilds } from '../src/compare.ts';
+import { searchInventory } from '../src/search.ts';
+import { applyBuild, saveBuild } from '../src/crafting.ts';
+import { operation } from '../src/operations.ts';
+import catalog from '../src/catalog.json' with { type: 'json' };
+
+const member = { membershipId: '1', membershipType: 3 };
+function storage() {
+  const map = new Map();
+  return { getPlan: async id => structuredClone(map.get(id)), storePlan: async (id, v) => map.set(id, structuredClone(v)) };
+}
+function account() {
+  const vault = [], equipped = [], carried = [], instances = {}, sockets = {};
+  const loadouts = Array.from({ length: 20 }, () => ({ nameHash: 2166136261, colorHash: 2166136261, iconHash: 0, items: [] }));
+  const profile = {
+    characters: { data: { 100: { characterId: '100', classType: 2 }, 200: { characterId: '200', classType: 1 } } },
+    profileInventory: { data: { items: vault } },
+    characterInventories: { data: { 100: { items: carried }, 200: { items: [] } } },
+    characterEquipment: { data: { 100: { items: equipped }, 200: { items: [] } } },
+    characterLoadouts: { data: { 100: { loadouts } } },
+    itemComponents: { instances: { data: instances }, sockets: { data: sockets } },
+  };
+  let id = 1000;
+  function add(hash, dest = vault, power = 475, active = []) {
+    const itemInstanceId = String(++id);
+    const bucketHash = dest === vault ? 138197802 : catalog.gear[hash]?.[3];
+    dest.push({ itemInstanceId, itemHash: hash, bucketHash });
+    instances[itemInstanceId] = { primaryStat: { value: power } };
+    sockets[itemInstanceId] = { sockets: active.map(plugHash => ({ plugHash, isEnabled: true })) };
+    return itemInstanceId;
+  }
+  const client = {
+    profile: async () => structuredClone(profile),
+    catalogVersion: async () => catalog.version,
+    definition: async (_, hash) => {
+      const g = catalog.gear[hash];
+      return g && { itemType: g[1], displayProperties: { name: g[0] }, inventory: { bucketTypeHash: g[3] }, classType: g[5] };
+    },
+    item: async (_, id) => ({ item: { data: equipped.find(i => i.itemInstanceId === id) }, sockets: { data: structuredClone(sockets[id]) } }),
+    loadoutPresets: async () => ({ loadoutNameHashes: [12], loadoutColorHashes: [13], loadoutIconHashes: [14] }),
+  };
+  return { add, profile, client, vault, equipped, carried, loadouts, sockets };
+}
+
+test('whole vault search counts distinct items and copies before pagination, including low Power', async t => {
+  const { add, profile, client, vault } = account();
+  for (const hash of [1363886209, 2376481550, 3325463374]) add(hash);
+  for (const [hash] of Object.entries(catalog.gear).filter(([, row]) => row[1] === 2).slice(0, 750)) add(+hash);
+  for (const hash of [2399110176, 1891561814, 3118061004]) add(hash);
+  add(3766045777, vault, 10);
+  add(1363886209);
+  const query = { slot: 'power', rarity: 'Exotic', limit: 3 };
+  const search = (extra = {}) => searchInventory(client, profile, { ...query, ...extra }, '1');
+  const start = performance.now();
+  const first = await search();
+  assert.ok(first.complete && first.moreMatches);
+  assert.equal(first.definitions, 7);
+  assert.equal(first.copies, 8);
+  const result = await search({ element: 'Void' });
+  assert.equal(result.items[0].name, 'Black Talon');
+  assert.equal(result.items[0].power, 10);
+  assert.equal(result.copies, 1);
+  t.diagnostic('Two local filtered queries across 758 copies in ' + Math.round(performance.now() - start) + 'ms');
+  vault.reverse();
+  assert.equal((await search({ cursor: first.nextCursor })).items.length, 3);
+  await assert.rejects(search({ cursor: first.nextCursor, element: 'Solar' }), /Restart/);
+  add(123456789);
+  await assert.rejects(search({ cursor: first.nextCursor }), /Restart/);
+  assert.equal((await search()).countMeaning, 'at_least');
+  vault.pop();
+  delete profile.characterInventories.data[200];
+  assert.equal((await search()).complete, false);
+});
+
+test('Void comparison checks actual rolls, exotic requirements, linked effects and source equipment', async () => {
+  const { add, client, profile, equipped } = account();
+  add(2849050827, equipped, 0, [1656118681, 2321824284, 2321824287, 3232422679, 2272984666]);
+  for (const bucket of [3448274439, 3551918588, 14239492, 20886954, 1585787867]) {
+    add(+Object.keys(catalog.gear).find(h => {
+      const g = catalog.gear[h];
+      return g[3] === bucket && g[4] === 'Legendary' && g[5] === 2;
+    }), equipped);
+  }
+  add(2533990645, equipped);
+  add(1851777734, equipped);
+  add(1832481283, equipped, 481);
+  const betterRoll = add(1832481283, undefined, 465, [3523296417]);
+  add(3098328572, profile.characterEquipment.data[200].items, 484);
+  add(3488362707);
+  add(925466716);
+  const result = await compareBuilds(client, member, { characterId: '100', subclass: 'Void', goal: 'fun grenades', limit: 3 });
+  const best = result.options[0];
+  assert.equal(best.anchor, "Nezarec's Sin");
+  assert.equal(best.selection.itemIds.length, 9);
+  assert.ok(best.selection.itemIds.includes(betterRoll));
+  assert.equal(result.comparison[1].candidates.length, 2);
+  assert.ok(result.rejected.some(i => i.name === 'Phoenix Protocol'));
+  assert.ok(result.alternatives.some(i => i.name === 'The Recluse' && i.action === 'replace_on_source'));
+  const effects = Object.fromEntries(best.effects.map(e => [e.name, e.effect]));
+  assert.match(effects['Abyssal Extractors'], /Void final blows/);
+  assert.match(effects['Child of the Old Gods'], /weakening/);
+  assert.doesNotMatch(effects['Child of the Old Gods'], /overshield/i);
+  assert.match(effects['Feed the Void'], /Devour/);
+});
+
+for (const slot of [5, 11]) for (const direct of [true, false]) {
+  test('placeholder presets and delayed readback, slot ' + slot + (direct ? ' direct' : ' via build'), async () => {
+    const { add, client, equipped, loadouts } = account();
+    const itemIds = [add(2849050827, equipped)];
+    const args = { characterId: '100', itemIds, sockets: [], slot, overwrite: false };
+    const state = storage();
+    let posts = 0;
+    client.request = async (path, body) => {
+      assert.match(path, /SnapshotLoadout/);
+      assert.deepEqual([body.nameHash, body.colorHash, body.iconHash, body.loadoutIndex], [12, 13, 14, slot - 1]);
+      posts++;
+      const update = () => { loadouts[slot - 1].items = [{ itemInstanceId: itemIds[0] }]; };
+      if (slot === 5) update();
+      else { setTimeout(update, 150); throw new Error('Response timed out'); }
+    };
+    const run = async () => {
+      const journal = await operation(state, member, args);
+      return direct ? saveBuild(client, member, '100', slot, false, args, journal) :
+        applyBuild(client, member, { ...args, preview: false }, journal, true);
+    };
+    assert.equal((await run()).savedSlot, slot);
+    assert.equal((await run()).savedSlot, slot);
+    assert.equal(posts, 1);
+  });
+}
+
+test('stale sockets do not replay after resuming. Expired plans and other memberships cannot resume', async () => {
+  const { add, client, equipped, sockets } = account();
+  const id = add(2849050827, equipped, 0, [11, 12, 13, 14]);
+  const changes = [0, 1, 2, 3].map(socketIndex => ({ itemId: id, socketIndex, plugHash: 901 + socketIndex }));
+  const args = { characterId: '100', itemIds: [id], sockets: changes, overwrite: false, preview: false };
+  const read = client.item;
+  client.item = async (...a) => ({ ...await read(...a), reusablePlugs: { data: {
+    plugs: changes.map(c => [{ plugItemHash: c.plugHash, canInsert: true }]) } } });
+  const sent = [];
+  client.request = async (_, body) => {
+    sent.push(body.plug.socketIndex);
+    if (sent.length === 4) sockets[id].sockets[3].plugHash = 904;
+  };
+  const state = storage();
+  const j = await operation(state, member, args);
+  assert.equal((await applyBuild(client, member, args, j, false)).status, 'continue');
+  const resume = async () => applyBuild(client, member, args, await operation(state, member, undefined, j.id), true);
+  assert.equal((await resume()).status, 'blocked');
+  assert.deepEqual(sent, [0, 1, 2]);
+  for (let i = 0; i < 3; i++) sockets[id].sockets[i].plugHash = changes[i].plugHash;
+  assert.equal((await resume()).status, 'applied');
+  assert.deepEqual(sent, [0, 1, 2, 3]);
+  await assert.rejects(operation(state, { ...member, membershipId: '2' }, undefined, j.id), /expired/);
+  await state.storePlan(j.id, { ...j.data, expiresAt: 0 });
+  await assert.rejects(resume(), /expired/);
+});
+
+test('a moved source item or newly occupied destination invalidates the preview before writes', async () => {
+  const { add, client, profile, loadouts } = account();
+  const item = add(1832481283, profile.characterEquipment.data[200].items);
+  const replacementId = add(3098328572, profile.characterInventories.data[200].items);
+  const args = { characterId: '100', itemIds: [item], replacements: [{ equippedId: item, replacementId }],
+    sockets: [], slot: 5, overwrite: false };
+  const j = await operation(storage(), member, args);
+  const plan = await applyBuild(client, member, { ...args, preview: true }, j, false);
+  assert.equal(plan.sourceChanges[0].replacementId, replacementId);
+  loadouts[4].items = [{ itemInstanceId: '99' }];
+  const execute = () => applyBuild(client, member, { ...args, preview: false }, j, true);
+  assert.equal((await execute()).stage, 'save');
+  loadouts[4].items = [];
+  profile.characterInventories.data[200].items.length = 0;
+  assert.equal((await execute()).stage, 'source');
+  assert.deepEqual(j.data.writes, {});
+});
