@@ -12,6 +12,7 @@ export function catalogPlug(hash: number) {
   const row = plugs[hash];
   if (row) return { hash, name: row[0]!, type: row[1] ?? '', effect: row[2] ?? '', category: row[3] ?? '' };
 }
+export { definition as catalogDefinition };
 function definition(hash: number): Definition | undefined {
   const row = gear[hash];
   if (!row) return;

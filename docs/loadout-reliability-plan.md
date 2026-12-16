@@ -1,6 +1,12 @@
 # Reliable loadouts and armor advice
 
-Proposed changes against [527d058](https://github.com/stefbbq/emotional-support-screeb/commit/527d0586c2695375bc9a0fc456f3df430b7cc3e0). The goal is one preview, one approval for the listed changes and a verified result per slot. The player should only need to intervene when a decision changes the plan or the game cannot confirm an action.
+Implementation in Screeb 0.7.0. The original findings below refer to [527d058](https://github.com/stefbbq/emotional-support-screeb/commit/527d0586c2695375bc9a0fc456f3df430b7cc3e0). The goal is one preview, one approval for the listed changes and a verified result per slot. The player should only need to intervene when a decision changes the plan or the game cannot confirm an action.
+
+## Verification
+
+[Regression tests](../tests/reliability.test.mjs) replay the two Hunter swaps, an interrupted 20-slot grid, partial refusal, stale profiles, missing or duplicate item results, changed gear, shared armor and legacy upgrade costs. The timing fixture runs ten slots each with zero, three and fifteen mod changes. It advances the clock 50 ms per ordinary request and 550 ms per insert. These synthetic timings test queue overhead. They cannot predict live Bungie latency.
+
+The hosted service needs a separately approved player trial to measure actual timing. Armor advice checks up to four compatible replacement candidates per blocked piece, sorted by reported capacity. A fresh preview is required to use a suggestion. The generator indexes installed masterwork plugs from the English Bungie manifest. Unrecognized rolls and dynamic costs remain unknown.
 
 ## What the code explains
 

@@ -1,0 +1,316 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BungieClient } from '../src/bungie.ts';
+import { previewBatch, stepBatch, receipt, stopBatch, summary, PreviewBlocked } from '../src/batch.ts';
+import { assessPiece } from '../src/armor-advice.ts';
+import { energyReport } from '../src/energy.ts';
+
+const member = { membershipId: '88', membershipType: 3 };
+const helmet = 3448274439, arms = 3551918588, heavy = 953998645, subclass = 3284755031;
+function fixture() {
+  const db = new Map();
+  const store = { storePlan: async (id, op) => db.set(id, structuredClone(op)),
+    getPlan: async id => structuredClone(db.get(id)), recentPlans: async () => [...db.values()] };
+  const defs = {
+    1: ['Renewal Grasps', arms, true], 2: ['Old helmet', helmet], 3: ['Celestial Nighthawk', helmet, true],
+    4: ['Replacement gloves', arms], 5: ['Caliban’s Hand', arms, true], 6: ['Aurora Dawn', heavy],
+    7: ['Gunslinger', subclass], 8: ['New heavy', heavy], 9: ['Other helmet', helmet],
+  };
+  const item = id => ({ itemInstanceId: id, itemHash: +id, bucketHash: defs[id][1] });
+  const slots = Array.from({ length:20 }, () => ({ items: [], nameHash:0, colorHash:0, iconHash:0 }));
+  const state = { characters:{data:{1:{characterId:'1',classType:1}}},
+    characterEquipment:{data:{1:{items:['1','2','6','7'].map(item)}}},
+    characterInventories:{data:{1:{items:['3','4','5','8','9'].map(item)}}},
+    profileInventory:{data:{items:[]}}, characterLoadouts:{data:{1:{loadouts:slots}}} };
+  const start = structuredClone(state);
+  const calls = [];
+  let stamp = Date.now()+10000;
+  const client = new class extends BungieClient {
+    async loadoutPresets() { return { loadoutNameHashes:[2738852079,2755629636,752612103],
+      loadoutColorHashes:[1693821591,1693821585], loadoutIconHashes:[814121290,1143786719] }; }
+    async definition(type, hash) {
+      if (this.failOnce === hash) { delete this.failOnce; return; }
+      const [name,bucket,exotic] = defs[hash];
+      return { itemType:bucket===heavy ? 3 : bucket===subclass ? 16 : 2,
+        displayProperties:{name}, inventory:{bucketTypeHash:bucket}, equippingBlock:{uniqueLabelHash:exotic?761097285:0} };
+    }
+    equip(id) {
+      const carried = state.characterInventories.data[1].items;
+      const equipped = state.characterEquipment.data[1].items;
+      const a = carried.findIndex(i=>i.itemInstanceId===id);
+      assert.ok(a>=0);
+      const b = equipped.findIndex(i=>i.bucketHash===carried[a].bucketHash);
+      [carried[a],equipped[b]] = [equipped[b],carried[a]];
+    }
+    async request(path,body) {
+      if (!body) {
+        stamp = Math.max(stamp, Date.now());
+        const stale = this.lag && path.endsWith('components=200,205,206') && ++this.guards%2 === 0;
+        return { ...structuredClone(stale ? start : state), responseMintedTimestamp:new Date(stale ? stamp-5000 : ++stamp).toISOString() };
+      }
+      if (path.endsWith('EquipItems/')) {
+        calls.push(body.itemIds);
+        if (this.disconnect) throw Error('lost response');
+        const equipResults = body.itemIds.flatMap(id => {
+          if (this.omit === id) return [];
+          const code = this.refuse?.[id]?.shift() ?? 1;
+          if (code===1) this.equip(id);
+          return [{itemInstanceId:id,equipStatus:code}];
+        });
+        return {equipResults};
+      }
+      assert.ok(path.endsWith('SnapshotLoadout/'));
+      calls.push('save '+(body.loadoutIndex+1));
+      slots[body.loadoutIndex]={...body,items:structuredClone(state.characterEquipment.data[1].items)};
+    }
+  }();
+  const build = (itemIds,slot=1) => ({ itemIds,slot,sockets:[],overwrite:false });
+  const preview = (builds=[build(['3','4'])]) => previewBatch(client,member,'1',builds,123,store);
+  const step = async b => { b.status='running'; await stepBatch(b,client,store); };
+  return { client, calls, build, preview, slots, step, state, db };
+}
+
+test('Hunter releases each Exotic first, restyles an overwrite and confirms once per slot', async () => {
+  const { calls, slots, build, preview, step } = fixture();
+  slots[0]={items:[{itemInstanceId:'1'}], nameHash:2738852079,colorHash:1693821591,iconHash:814121290};
+  const {batch,previews} = await preview([{...build(['3','4']),overwrite:true}, build(['2','5'],2)]);
+  assert.deepEqual(previews.map(p=>p.releaseFirst),[['4'],['2']]);
+  assert.equal(previews[0].before.name,'Prismatic');
+  assert.deepEqual(previews[0].appearance,{name:'Solar',color:'Orange',icon:'Solar'});
+  assert.equal(previews[0].gear.find(g=>g.itemId==='6').origin,'retained');
+  assert.deepEqual(calls,[]);
+  await step(batch);
+  await step(batch);
+  assert.deepEqual(calls,[['4'],['3'],'save 1',['2'],['5'],'save 2']);
+  assert.deepEqual(receipt(batch).confirmedSlots,[1,2]);
+  assert.equal(batch.entries[0].timing.backoff,undefined);
+});
+
+test('restart after partial refusal retries only the refused item once', async () => {
+  const { client, calls, build, preview, step } = fixture();
+  client.refuse={'3':[1641]};
+  const {batch} = await preview([build(['3','4','8'])]);
+  await step(batch);
+  assert.match(receipt(batch).message,/Nighthawk refused.*1641/);
+  const resumed = structuredClone(batch);
+  await step(resumed);
+  assert.deepEqual(calls,[['4'],['3','8'],['3'],'save 1']);
+  assert.equal(resumed.status,'completed');
+});
+
+test('permanent refusal, exhausted retry and manual completion', async () => {
+  for (const codes of [[1640],[1641,1641]]) {
+    const {client, calls, preview, step} = fixture();
+    const count = codes.length;
+    client.refuse={'3':codes};
+    const {batch} = await preview();
+    for(let n=0;n<count+1;n++) await step(batch);
+    assert.equal(batch.status,'blocked');
+    assert.equal(calls.length,1+count);
+    client.equip('3');
+    await step(batch);
+    assert.equal(batch.status,'completed');
+    assert.equal(calls.at(-1),'save 1');
+  }
+});
+
+test('lost and missing item results pause after 90s without repeating or guessing', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for (const opt of [{disconnect:true},{omit:'4'}]) {
+    const {client,calls,preview,step} = fixture();
+    Object.assign(client,opt);
+    const {batch} = await preview();
+    await step(batch);
+    t.mock.timers.tick(91000);
+    await step(batch);
+    assert.equal(batch.status,'paused');
+    await step(batch);
+    assert.equal(batch.status,'paused');
+    assert.deepEqual(calls,[['4']]);
+    assert.deepEqual(receipt(batch).pendingSlots,[1]);
+  }
+});
+
+test('20 seconds of stale final guards never snapshot old gear or replay equips', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {client,calls,preview,step} = fixture();
+  client.guards=0;
+  client.lag=true;
+  const {batch}=await preview();
+  for (let n=0;n<10;n++) {
+    await step(batch);
+    assert.equal(batch.status,'running');
+    t.mock.timers.tick(2000);
+  }
+  assert.deepEqual(calls,[['4'],['3']]);
+  client.lag=false;
+  await step(batch);
+  assert.equal(batch.status,'completed');
+  assert.deepEqual(calls,[['4'],['3'],'save 1']);
+});
+
+test('independent previews resolve a transient definition and distinguish retained and restored gear',async()=>{
+  const {client,preview,build,state}=fixture();
+  client.failOnce=8;
+  const before=structuredClone(state);
+  const [a,b]=await Promise.all([preview([build(['8']),build(['7'],2)]),preview()]);
+  assert.ok(!a.previews[0].gear.some(g=>g.itemId==='6'));
+  assert.equal(a.previews[1].gear.find(g=>g.itemId==='6').origin,'restored');
+  assert.equal(b.previews[0].gear.find(g=>g.itemId==='6').origin,'retained');
+  assert.deepEqual(state,before);
+});
+
+test('two ten-slot collections preserve a stopped grid and require overwrite for 16',async()=>{
+  const {build,preview,step,slots,calls}=fixture();
+  const prior={items:[{itemInstanceId:'1'}],nameHash:2755629639,colorHash:3871954961,iconHash:1143786713};
+  slots[15]=prior;
+  const grid=Array.from({length:20},(_,i)=>build(['7'],i+1));
+  const {batch}=await preview(grid.slice(0,10));
+  await step(batch);await step(batch);stopBatch(batch,'paused');
+  assert.equal(calls.length,2);
+  assert.deepEqual(receipt(batch).untouchedSlots,[3,4,5,6,7,8,9,10]);
+  assert.deepEqual(slots[15],prior);
+  for (let i=2;i<10;i++) await step(batch);
+  assert.equal(batch.status,'completed');
+  assert.equal(summary(batch).durationMs.samples,10);
+  await assert.rejects(preview(grid.slice(10)),/occupied/);
+  grid[15].overwrite=true;
+  const next=await preview(grid.slice(10));
+  for(let i=0;i<10;i++) await step(next.batch);
+  assert.deepEqual(calls,grid.map(b=>'save '+b.slot));
+});
+
+test('legacy upgrade quotes need a verified path, with a free alternative and no paid calls',async()=>{
+  const {client,state}=fixture();
+  const energy={energyUsed:6,energyCapacity:7};
+  const item={instance:{data:{energy}},sockets:{data:{sockets:[{plugHash:1980618587},{plugHash:3482456151}]}},
+    reusablePlugs:{data:{plugs:{0:[1180408010,2113881316].map(plugItemHash=>({plugItemHash,canInsert:true}))}}}};
+  const def={sockets:{socketEntries:[{}, {reusablePlugItems:[3482456152,3482456153].map(plugItemHash=>({plugItemHash}))}]}};
+  client.definition=async()=>undefined;
+  const check=()=>assessPiece(client,member,'1',state,'1',item,def,[{itemId:'1',socketIndex:0,plugHash:1180408010}],['1'],true);
+  const first=await check();
+  assert.equal(first.generation,'Armor 2.0');
+  assert.equal(first.shortBy,2);
+  assert.equal(first.alternatives[0].frees,2);
+  assert.deepEqual(first.upgrade.steps,[8,9]);
+  assert.equal(first.upgrade.cost,'unknown');
+  client.definition=async()=>({materials:[{itemHash:100,count:2,deleteOnAction:true,countIsConstant:true}]});
+  state.profileCurrencies={data:{items:[{itemHash:100,quantity:3}]}};
+  assert.equal((await check()).upgrade.cost[0].shortBy,1);
+  item.reusablePlugs.data.plugs[0][0].canInsert=false;
+  assert.equal((await check()).upgrade,undefined);
+  const full=energyReport({energyCapacity:10,energyUsed:9},[{plugHash:2024015889}],[{cost:3,delta:3}]);
+  assert.equal(full.generation,'Armor 3.0');
+  assert.match(full.guidance,/Masterworking will not/);
+  assert.equal(energyReport(energy,[],[]).generation,'unknown');
+});
+
+test('a shared piece produces one actionable issue with both destinations and no writes',async()=>{
+  const {client,build,preview,calls}=fixture();
+  const base=client.request.bind(client);
+  client.request=async(path,body)=>path.includes('/Item/') ? {
+    item:{data:{itemHash:1}},
+    instance:{data:{energy:{energyCapacity:7,energyUsed:6}}},
+    sockets:{data:{sockets:[{plugHash:1980618587},{plugHash:3482456151}]}},
+    reusablePlugs:{data:{plugs:{0:[1180408010,2113881316].map(plugItemHash=>({plugItemHash,canInsert:true}))}}},
+  } : base(path,body);
+  const builds=[4,6].map(slot=>({...build(['1'],slot),sockets:[{itemId:'1',socketIndex:0,plugHash:1180408010}]}));
+  await assert.rejects(preview(builds),error=>{
+    assert.ok(error instanceof PreviewBlocked);
+    const [piece]=error.details.armor;
+    assert.equal(piece.shortBy,2);
+    assert.deepEqual(piece.affectedSlots,[4,6]);
+    assert.equal(piece.alternatives[0].type,'cheaper_mod');
+    return true;
+  });
+  assert.deepEqual(calls,[]);
+});
+
+test('legacy journals and malformed multi-item replies never authorize replay',async()=>{
+  for(const legacy of [true,false]){
+    const {client,preview,step,db,calls}=fixture();
+    const {batch}=await preview();
+    if(legacy) db.get(batch.entries[0].id).writes['equip:1']='accepted';
+    else {
+      const request=client.request.bind(client);
+      client.request=async(path,body)=>{
+        if(!body) return request(path);
+        calls.push(body.itemIds);
+        return {equipResults:[{itemInstanceId:'4',equipStatus:1641},{itemInstanceId:'4',equipStatus:1}]};
+      };
+    }
+    await step(batch);
+    await step(batch);
+    assert.equal(batch.entries[0].status,'waiting');
+    assert.equal(calls.length,legacy?0:1);
+  }
+});
+
+test('a new third item during verification stops the snapshot',async()=>{
+  const {client,calls,step,preview}=fixture();
+  client.lag=true;
+  client.guards=0;
+  const {batch}=await preview();
+  await step(batch);
+  client.lag=false;
+  client.equip('9');
+  await step(batch);
+  assert.equal(batch.status,'blocked');
+  assert.match(batch.reason,/Unexpected gear/);
+  assert.deepEqual(calls,[['4'],['3']]);
+});
+
+test('same-slot Exotic swaps stay single-phase and preservation is explicit',async()=>{
+  const {calls,preview,step,build,slots}=fixture();
+  slots[0]={items:[{itemInstanceId:'1'}],nameHash:2738852079,colorHash:1693821591,iconHash:814121290};
+  const {batch,previews}=await preview([{...build(['5']),overwrite:true,appearance:{preserve:true}}]);
+  assert.equal(previews[0].appearance.name,'Prismatic');
+  assert.deepEqual(previews[0].releaseFirst,[]);
+  await step(batch);
+  assert.deepEqual(calls,[['5'],'save 1']);
+});
+
+test('measure ten gear-only, shared armor and full-mod slots under identical simulated latency', async t => {
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const buckets=[helmet,arms,14239492,20886954,1585787867];
+  const empty=[787139317,1285086138,1659393211,79843948,1137289077];
+  const mods=[644105,95934356,293178904,56663992,84503918];
+  for (const count of [0,1,5]) {
+    const {client,preview,step,build,state,calls}=fixture();
+    const gear=buckets.map((bucketHash,i)=>({itemHash:100+i,itemInstanceId:String(100+i),bucketHash}));
+    state.characterEquipment.data[1].items=gear;
+    const live=gear.map((_,i)=>[1980618587,empty[i],empty[i]]);
+    const desired=gear.map((_,i)=>[2113881316,mods[i],mods[i]]);
+    const baseline=structuredClone(live);
+    const request=client.request.bind(client);
+    let inserts=0;
+    client.definition=async(_,hash)=>({itemType:2,inventory:{bucketTypeHash:buckets[hash-100]}});
+    client.request=async(path,body)=>{
+      if (body?.plug) {
+        t.mock.timers.tick(550);
+        live[Number(body.itemId)-100][body.plug.socketIndex]=body.plug.plugItemHash;
+        inserts++;
+        return;
+      }
+      t.mock.timers.tick(50);
+      if (!path.includes('/Item/')) return request(path,body);
+      const i=Number(path.split('/Item/')[1].split('/')[0])-100;
+      return {item:{data:gear[i]},instance:{data:{energy:{energyCapacity:10,
+        energyUsed:live[i].filter((v,j)=>v!==baseline[i][j]).length}}},
+        sockets:{data:{sockets:live[i].map(plugHash=>({plugHash}))}},
+        reusablePlugs:{data:{plugs:live[i].map((_,j)=>[baseline[i][j],desired[i][j]].map(plugItemHash=>({plugItemHash,canInsert:true})))}}};
+    };
+    const builds=Array.from({length:10},(_,n)=>({...build(gear.map(i=>i.itemInstanceId),n+1),
+      sockets:gear.slice(0,count).flatMap(({itemInstanceId},i)=>(n%2?baseline:desired)[i].map((plugHash,socketIndex)=>
+        ({itemId:itemInstanceId,socketIndex,plugHash}))) }));
+    const {batch}=await preview(builds);
+    for(let n=0;n<10;n++) await step(batch);
+    assert.equal(batch.status,'completed',batch.reason);
+    assert.equal(calls.length,10);
+    assert.equal(inserts,30*count);
+    const timing=summary(batch).durationMs;
+    assert.equal(timing.samples,10);
+    assert.ok(batch.entries.every(e=>!e.timing.backoff));
+    t.diagnostic(count*3+' mods per slot, simulated milliseconds '+JSON.stringify(timing));
+  }
+});

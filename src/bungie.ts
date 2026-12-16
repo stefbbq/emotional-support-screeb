@@ -63,6 +63,8 @@ export interface BungieAccount {
 }
 
 export interface Definition {
+  itemCount?: number;
+  materials?: { itemHash: number; count: number; countIsConstant: boolean; deleteOnAction: boolean; hasVirtualStackSize?: boolean }[];
   perks?: Array<{ perkHash: number }>;
   defaultDamageType?: number;
   intrinsicHash?: number;
@@ -154,7 +156,11 @@ export abstract class BungieClient {
           }
           return value;
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .then(value => {
+          if (!value) this.definitions.delete(key);
+          return value;
+        });
       this.definitions.set(key, lookup);
     }
     return lookup;

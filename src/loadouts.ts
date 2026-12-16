@@ -3,7 +3,7 @@ import { itemDefinition, occupied, requireLoadout, type GearProfile, type Loadou
 import { dispatch, type Journal, type Operation } from './operations.ts';
 import { catalogName } from './search.ts';
 
-export interface Appearance { name?: string; color?: string; icon?: string }
+export interface Appearance { preserve?: boolean; name?: string; color?: string; icon?: string }
 export interface PresetIds { nameHash: number; colorHash: number; iconHash: number }
 
 // Optional organization for the first 20 slots. A preset name does not prove
@@ -56,7 +56,7 @@ export function presetMenu(p: LoadoutPresets) {
   return { names: options(p.loadoutNameHashes, names), colors: options(p.loadoutColorHashes, colors),
     icons: options(p.loadoutIconHashes, icons) };
 }
-export function chooseStyle(p: LoadoutPresets, row: Loadout, used: number[], theme?: string, choice?: Appearance) {
+export function chooseStyle(p: LoadoutPresets, row: Loadout, used: number[], theme?: string, choice?: Appearance, preserve = true) {
   const menu = presetMenu(p);
   function pick(list: typeof menu.names, value: number, requested?: string, preferred?: string, unique = false) {
     if (!list.length) throw new Error('No valid presets available. No change sent.');
@@ -66,7 +66,7 @@ export function chooseStyle(p: LoadoutPresets, row: Loadout, used: number[], the
       if (!found) throw new Error('Unknown preset "' + requested + '". Choose from ' + list.map(o => o.label).join(', '));
       return found.hash;
     }
-    if (occupied(row) && list.some(o => o.hash === value)) return value;
+    if (preserve && occupied(row) && list.some(o => o.hash === value)) return value;
     const allowed = (hash: number) => !unique || !used.includes(hash);
     const wanted = match(preferred);
     if (wanted && allowed(wanted.hash)) return wanted.hash;
@@ -80,7 +80,7 @@ export async function saveStyle(client: BungieClient, profile: GearProfile, char
   journal?: Journal, selected: string[] = []) {
   const row = requireLoadout(profile, characterId, slot);
   const recent = await journal?.recent() ?? [];
-  if (!occupied(row) && recent.some(op => op.selection.slot === slot))
+  if (recent.some(op => op.selection.slot === slot && (!occupied(row) || !op.completed)))
     throw new Error('A recent save reserves that slot. Verify it before choosing another empty slot.');
   const p = await client.loadoutPresets();
   const data = journal?.data;
@@ -90,7 +90,7 @@ export async function saveStyle(client: BungieClient, profile: GearProfile, char
     return validated;
   }
   const list = profile.characterLoadouts!.data![characterId].loadouts;
-  const used = [...list.filter(occupied).map(r => r.nameHash), ...recent.flatMap(r => r.presets?.nameHash ?? [])];
+  const used = [...list.filter((r, i) => i !== slot - 1 && occupied(r)).map(r => r.nameHash), ...recent.filter(r => r.selection.slot !== slot).flatMap(r => r.presets?.nameHash ?? [])];
   const all = [...(profile.characterEquipment?.data?.[characterId]?.items ?? []),
     ...(profile.characterInventories?.data?.[characterId]?.items ?? [])];
   const sub = all.find(i => i.bucketHash === 3284755031 && selected.includes(i.itemInstanceId!))
@@ -101,7 +101,7 @@ export async function saveStyle(client: BungieClient, profile: GearProfile, char
   const requested = data?.selection.expectedSubclass;
   if (requested && ![subclass, theme].some(s => s?.toLowerCase() === requested.toLowerCase()))
     throw new Error('Expected ' + requested + ' but found ' + (subclass ?? 'an unverified subclass') + '. No snapshot was sent.');
-  const result = chooseStyle(p, row, used, theme, data?.selection.appearance);
+  const result = chooseStyle(p, row, used, theme, data?.selection.appearance, data?.selection.appearance?.preserve ?? !theme);
   if (data) data.presets = result;
   return result;
 }
@@ -138,6 +138,10 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
       if (reported.some(s => !row.items.find(i => i.itemInstanceId === s.itemId)?.plugItemHashes?.includes(s.plugHash))) {
         reason = 'The slot does not show the selected plugs yet.'; continue;
       }
+      if (!op.completed) {
+        op.completed = true;
+        await journal.persist();
+      }
       return { ...base, ...observed, outcome: 'confirmed' as const, saved: true, savedSlot: slot,
         readback: { itemIds: op.savedItems, confirmedPlugs: reported.length, unreportedPlugs: sockets.length - reported.length } };
     } catch (error) { reason = error instanceof Error ? error.message : 'Verification unavailable.'; break; }
@@ -151,7 +155,7 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
 export async function customize(client: BungieClient, member: Membership, journal: Journal, preview: boolean) {
   const op = journal.data;
   const { characterId, slot, appearance } = op.selection;
-  if (!slot || !appearance || !Object.values(appearance).some(Boolean)) throw new Error('Choose a name, color or icon.');
+  if (!slot || !appearance || ![appearance.name, appearance.color, appearance.icon].some(Boolean)) throw new Error('Choose a name, color or icon.');
   if (op.writes.save) return verifyLoadout(client, member, journal);
   const read = () => client.profile<GearProfile>(member, [200, 206]);
   const profile = await read();

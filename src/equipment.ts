@@ -1,0 +1,98 @@
+import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from './bungie.ts';
+import { gearSlots, type GearProfile } from './inventory.ts';
+import type { EquipAttempt, Journal, Operation } from './operations.ts';
+
+export function observation(profile: GearProfile, characterId: string) {
+  const items = profile.characterEquipment?.data?.[characterId]?.items;
+  if (!items) throw new Error('Bungie did not report the equipped gear.');
+  const slots: Record<string, string> = {};
+  for (const i of items) if (gearSlots[i.bucketHash] && i.itemInstanceId) slots[gearSlots[i.bucketHash]] = i.itemInstanceId;
+  return { characterId, slots, mintedAt: profile.responseMintedTimestamp, readAt: Date.now() };
+}
+
+// Older snapshots never replace newer evidence. For timestamps that cannot
+// establish ordering, require a second consistent observation after a conflict.
+export function observeGear(op: Operation, profile: GearProfile) {
+  const current = observation(profile, op.selection.characterId);
+  const previous = op.latestGear;
+  const time = Date.parse(current.mintedAt ?? '');
+  const last = Date.parse(previous?.mintedAt ?? '');
+  if (op.earliestMint && time < Date.parse(op.earliestMint)) return false;
+  const key = JSON.stringify(Object.entries(current.slots).sort());
+  if (time < last || (previous && Number.isFinite(last) && !Number.isFinite(time))) return false;
+  if (previous && !(time > last) && key !== JSON.stringify(Object.entries(previous.slots).sort()) &&
+      op.gearConflict !== key) {
+    op.gearConflict = key;
+    return false;
+  }
+  delete op.gearConflict;
+  if (Number.isFinite(time) && (!Number.isFinite(last) || time > last)) op.freshReads = (op.freshReads ?? 0) + 1;
+  op.latestGear = current;
+  return true;
+}
+
+export function started(op: Operation, characterId: string) {
+  return !!op.writes['equip:' + characterId] || !!op.equips?.some(a => a.characterId === characterId);
+}
+
+type Target = { itemId: string; name?: string; slot: string; from: string };
+export interface EquipOutcome {
+  complete: boolean;
+  pending?: boolean;
+  reason?: string;
+  results: EquipAttempt['items'];
+}
+
+// PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
+const messages: Record<number, string> = {
+  1623: 'item not found on character', 1640: 'item cannot be equipped',
+  1641: 'unique equip limit', 1655: 'must equip in game', 1672: 'game server throttle',
+};
+export async function sendEquipment(client: BungieClient, member: Membership, characterId: string,
+  plan: Target[], release: string[], journal: Journal): Promise<EquipOutcome> {
+  const { data } = journal;
+  const prior = (data.equips ?? []).filter(a => a.characterId === characterId).flatMap(a => a.items);
+  const phase = release.length ? 'release' : 'equip';
+  const missing = plan.filter(p => p.from !== 'equipped' && (!release.length || release.includes(p.itemId)));
+  const items: EquipAttempt['items'] = [];
+  const pending: string[] = [];
+  for (const p of missing) {
+    const last = prior.findLast(r => r.itemId === p.itemId);
+    const name = p.name ?? p.itemId;
+    if (data.writes['equip:' + characterId] || last && (last.code === undefined || last.code === 1)) {
+      pending.push(name + (last?.code === 1 ? ' accepted' : ' delivery uncertain'));
+      continue;
+    }
+    if (last && (!retryable(last) || last.attempt >= 2)) return refusal(last, prior);
+    items.push({ itemId: p.itemId, name, attempt: (last?.attempt ?? 0) + 1 });
+  }
+  if (pending.length) return { complete: false, pending: true, results: prior,
+    reason: pending.join(', ') + '. Checking equipped items without repeating the request.' };
+  if (!items.length) return { complete: true, results: prior };
+  const attempt: EquipAttempt = { characterId, phase, items };
+  try {
+    await journal.send(client, 'equip:' + characterId + ':' + (data.equips?.length ?? 0),
+      '/Destiny2/Actions/Items/EquipItems/', { characterId, membershipType: member.membershipType,
+        itemIds: items.map(p => p.itemId) }, attempt);
+  } catch (error) {
+    if (error instanceof BungieThrottle || error instanceof BungieRejection || !data.equips?.includes(attempt)) throw error;
+    return { complete: false, pending: true, results: items,
+      reason: 'Delivery uncertain for ' + items.map(i => i.name ?? i.itemId).join(', ') + '. Checking equipment only.' };
+  }
+  const rejected = items.filter(i => i.code !== undefined && i.code !== 1);
+  const stop = rejected.find(i => !retryable(i) || i.attempt >= 2);
+  if (stop || rejected.length) return refusal(stop ?? rejected[0], items);
+  const uncertain = items.filter(i => i.code === undefined);
+  if (uncertain.length) return { complete: false, pending: true, results: items,
+    reason: 'No unambiguous equip result for ' + uncertain.map(i => i.name ?? i.itemId).join(', ') + '. Checking equipment only.' };
+  return { complete: true, results: items };
+}
+
+type Result = EquipAttempt['items'][number];
+function retryable(i: Result) { return i.code === 1641 || i.code === 1623 || i.code === 1672; }
+function refusal(item: Result, results: Result[]): EquipOutcome {
+  const pending = retryable(item) && item.attempt < 2;
+  return { complete: false, pending, results,
+    reason: (item.name ?? item.itemId) + ' refused (' + item.code + ', ' + (messages[item.code!] ?? 'Bungie error') + '). ' +
+      (pending ? 'Rechecking equipment before one targeted retry.' : 'Check this item or preview a replacement.') };
+}

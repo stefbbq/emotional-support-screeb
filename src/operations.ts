@@ -8,7 +8,25 @@ export interface Selection {
   expectedSubclass?: string;
   replacements?: Array<{ equippedId: string; replacementId: string }>;
 }
+export interface EquipAttempt {
+  characterId: string;
+  phase: 'release' | 'equip';
+  items: { itemId: string; name?: string; code?: number; attempt: number }[];
+}
+export interface Observation {
+  characterId: string;
+  slots: Record<string, string>;
+  mintedAt?: string;
+  readAt: number;
+}
 export interface Operation {
+  equips?: EquipAttempt[];
+  startGear?: Record<string, string>;
+  latestGear?: Observation;
+  freshReads?: number;
+  earliestMint?: string;
+  verifyOnly?: boolean;
+  gearConflict?: string;
   batchId?: string;
   retryAfterMs?: number;
   expiresAt: number;
@@ -46,21 +64,32 @@ export class Journal {
     if (Date.now() >= this.data.expiresAt) throw new Error('Build expired. Preview the current gear again.');
     await this.storage.storePlan(this.id, this.data);
   }
-  async send<T>(client: BungieClient, key: string, path: string, body: object) {
+  async send<T>(client: BungieClient, key: string, path: string, body: object, equip?: EquipAttempt) {
     if (this.data.writes[key]) throw new Error('Waiting for Bungie to confirm ' + key + '. Check live state before retrying.');
     await this.storage.beforeWrite?.();
     delete this.data.retryAfterMs;
     this.data.writes[key] = 'sent';
+    if (equip) (this.data.equips ??= []).push(equip);
     await this.persist();
     try {
       const response = await client.request<T>(path, body);
-      this.data.writes[key] = 'accepted';
+      if (equip) {
+        const rows = (response as { equipResults?: { itemInstanceId: string; equipStatus: number }[] })?.equipResults;
+        for (const item of equip.items) {
+          const matches = Array.isArray(rows) ? rows.filter(r => r?.itemInstanceId === item.itemId) : [];
+          const code = matches.length === 1 && matches[0].equipStatus;
+          if (typeof code === 'number' && Number.isSafeInteger(code) && code > 0) item.code = code;
+        }
+        // Only the per-item outcomes describe an equip. A missing result remains uncertain.
+        delete this.data.writes[key];
+      } else this.data.writes[key] = 'accepted';
       await this.persist();
       return response;
     } catch (error) {
       if (error instanceof BungieThrottle || error instanceof BungieRejection) {
         if (error instanceof BungieThrottle) this.data.retryAfterMs = error.retryAfterMs;
         delete this.data.writes[key];
+        if (equip) this.data.equips!.pop();
         await this.persist();
       }
       throw error;
@@ -73,7 +102,7 @@ export function dispatch<T>(client: BungieClient, journal: Journal | undefined, 
 }
 
 export async function operation(storage: OperationStorage, membership: Membership, selection?: Selection,
-  planId?: string, direct: boolean | 'customize' = false, newPreview = false) {
+  planId?: string, direct: boolean | 'customize' | 'equip' = false, newPreview = false) {
   const id = planId ?? (newPreview ? crypto.randomUUID() : await fingerprint([membership.membershipId, direct, selection]));
   const saved = await storage.getPlan(id);
   if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {

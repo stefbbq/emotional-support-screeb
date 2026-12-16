@@ -1,7 +1,7 @@
 import { BungieClient, type Definition } from './bungie.ts';
 
 export interface Component<T> { data?: T }
-export interface Item { itemHash: number; itemInstanceId?: string; bucketHash: number; state?: number; transferStatus?: number }
+export interface Item { quantity?: number; itemHash: number; itemInstanceId?: string; bucketHash: number; state?: number; transferStatus?: number }
 export interface Character { characterId: string; classType: number; light: number; dateLastPlayed: string }
 export interface Loadout { nameHash: number; colorHash: number; iconHash: number; items: { itemInstanceId: string; plugItemHashes?: number[] }[] }
 export interface Socket { plugHash?: number | null; isVisible?: boolean; isEnabled?: boolean }
@@ -27,6 +27,7 @@ export interface GearProfile {
   responseMintedTimestamp?: string;
   characters?: Component<Record<string, Character>>;
   profileInventory?: Component<Inventory>;
+  profileCurrencies?: Component<Inventory>;
   characterInventories?: Component<Record<string, Inventory>>;
   characterEquipment?: Component<Record<string, Inventory>>;
   characterLoadouts?: Component<Record<string, { loadouts: Loadout[] }>>;

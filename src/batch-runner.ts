@@ -1,6 +1,6 @@
 import type { BungieClient } from './bungie.ts';
 import type { Operation, OperationStorage } from './operations.ts';
-import { previewBatch, stepBatch, stopBatch, summary, receipt, type BatchTools, type Batch } from './batch.ts';
+import { PreviewBlocked, previewBatch, stepBatch, stopBatch, summary, receipt, type BatchTools, type Batch } from './batch.ts';
 
 const key = 'buildQueue';
 const accessKey = 'buildQueueAccess';
@@ -53,6 +53,8 @@ export class BatchRunner {
   tools(since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools {
     const get = async (id?: string) => {
       const b = await this.storage.get<Batch>(key);
+      if (id && b?.since === since && id !== b.id)
+        throw new Error('This preview has been superseded. Review the current collection before starting it.');
       if (!b || b.since !== since || (id && id !== b.id) || b.expires <= Date.now())
         throw new Error('No matching collection for this connection. It may have expired.');
       return b;
@@ -76,7 +78,7 @@ export class BatchRunner {
         }
         const entry = b.entries[b.index];
         const op = entry && await this.plans(since).getPlan(entry.id);
-        return { ...summary(b), currentWrites: op?.writes };
+        return { ...summary(b), currentWrites: op?.writes, equipmentAttempts: op?.equips };
       },
       task: async (id, cancel) => {
         await check();
@@ -94,7 +96,12 @@ export class BatchRunner {
         if (old && old.expires > Date.now() && (['running', 'paused'].includes(old.status) ||
             (old.since !== since && ['preview','blocked'].includes(old.status))))
           throw new Error('Finish or cancel the previous collection first.');
-        const { batch, previews } = await previewBatch(client, member, characterId, builds, since, this.plans(since));
+        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since)).catch(error => {
+          if (error instanceof PreviewBlocked) return error;
+          throw error;
+        });
+        if (result instanceof PreviewBlocked) return { status: 'blocked', ...result.details, snapshotSent: false };
+        const { batch, previews } = result;
         await this.schedule(batch.expires);
         await this.storage.transaction(async tx => {
           await this.clear(tx);
@@ -132,7 +139,7 @@ export class BatchRunner {
           b.next = Date.now() + 300;
           b.expires = b.started + 60 * minute;
           if (b.expires <= Date.now()) throw new Error('Collection expired. Preview a new batch.');
-          b.entries[b.index].waits = 0;
+          // Preserve the no-progress budget across manual resumes.
           const store = this.plans(since);
           for (const e of b.entries.slice(b.index)) {
             const op = await store.getPlan(e.id);

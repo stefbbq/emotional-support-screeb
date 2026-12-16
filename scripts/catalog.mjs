@@ -1,5 +1,6 @@
 // Rebuild the small, public English item index. Never read or store player profiles here.
 import { readFile, writeFile } from 'node:fs/promises';
+import { writeArmorEnergy } from './armor-energy.mjs';
 import { buildIndexes } from './indexes.mjs';
 const origin = 'https://www.bungie.net';
 const local = process.argv.includes('--offline');
@@ -18,6 +19,7 @@ const paths = manifest.jsonWorldComponentContentPaths.en;
 const db = await read('DestinyInventoryItemDefinition', paths.DestinyInventoryItemDefinition);
 const perks = await read('DestinySandboxPerkDefinition', paths.DestinySandboxPerkDefinition);
 await buildIndexes(read, manifest, db, perks);
+await writeArmorEnergy(db);
 const gear = {}, plugs = {}, other = [];
 const costs = {};
 for (const [hash, d] of Object.entries(db)) {

@@ -1,7 +1,8 @@
 import index from './indexes.json' with { type: 'json' };
+import { energyReport } from './energy.ts';
 import { armorMod } from './armor.ts';
 import type { BungieClient, Membership } from './bungie.ts';
-import { inventoryComponents, type GearProfile } from './inventory.ts';
+import { gearSlots, inventoryComponents, type GearProfile } from './inventory.ts';
 import { inventory, type Candidate } from './search.ts';
 import { armorStats, stats } from './stats.ts';
 export { stats };
@@ -21,6 +22,29 @@ export type Goals = { minimum?:Record<string,number>; prioritize?:string[]; setN
   retain?:string[]; exclude?:string[]; armorMods?:boolean; exotic?:string };
 const vector = (points: Record<string,number>) => stats.map(s=>points[s] ?? 0);
 const named = (points:number[])=>Object.fromEntries(stats.map((s,i)=>[s,points[i]]));
+
+// Compare the proposed piece against the actual equipped roll for the same
+// slot. Count a legacy piece as an opportunity only if the goal improves.
+export function armorTradeoffs(profile: GearProfile, characterId: string, picks: Candidate[], priorities: string[], sample = false) {
+  const worn = profile.characterEquipment?.data?.[characterId]?.items ?? [];
+  const describe = (id: string) => energyReport(profile.itemComponents?.instances?.data?.[id]?.energy,
+    profile.itemComponents?.sockets?.data?.[id]?.sockets, []);
+  return picks.flatMap(p => {
+    const original = worn.find(i => gearSlots[i.bucketHash] === p.slot);
+    const from = original?.itemInstanceId, to = p.itemId;
+    if (!from || !to || from === to || describe(from).generation !== 'Armor 2.0') return [];
+    const old = armorStats(profile, from, sample), proposed = armorStats(profile, to, sample);
+    const delta = Object.fromEntries(stats.filter(stat => old[stat] !== undefined && proposed[stat] !== undefined)
+      .map(stat => [stat, proposed[stat] - old[stat]]));
+    const before = describe(from).capacity, after = describe(to).capacity;
+    const capacityGain = before !== undefined && after !== undefined ? after - before : undefined;
+    if ((capacityGain ?? 0) <= 0 && !priorities.some(stat => delta[stat] > 0)) return [];
+    const oldSet = setByHash.get(original.itemHash);
+    return [{ slot: p.slot, equipped: from, generation: 'Armor 2.0', proposed: to, name: p.name,
+      proposedGeneration: describe(to).generation, capacityGain, displayedStatDeltaBeforeMods: delta,
+      leavingSet: oldSet && oldSet !== setByHash.get(p.itemHash) ? sets[oldSet][0] : undefined }];
+  });
+}
 
 type Pick = { row:Candidate; points:number[]; set?:string; change?:SocketChange; energyAfter?:number };
 type State = { picks:Pick[]; points:number[]; exotic:boolean; penalty:number; score:number; count:number };
@@ -124,9 +148,12 @@ export function solveArmor(rows:Candidate[],profile:GearProfile,args:Goals,fragm
   const setBonuses=[...counts].map(([key,pieces])=>({name:sets[key][0],pieces,
     active:sets[key][2].filter(([n])=>n<=pieces).map(([,label])=>label)}));
   return { totals:named(totals),gaps,metTargets:!gaps.length && best.count>=need, missingSetPieces:Math.max(0,need-best.count),
+    tradeoffs:characterId ? armorTradeoffs(profile,characterId,best.picks.map(p=>p.row),priority,sample) : [],
     priority,setBonuses,fragmentBonuses:bonuses,conditionalExcluded:conditional,excludedMissingStats,truncated,visited,
     wastedAbove200:totals.reduce((n,p)=>n+Math.max(0,p-200),0),
     armor:best.picks.map(({row,change,energyAfter})=>({itemId:row.itemId,name:row.name,slot:row.slot,action:row.action,
+      energy:energyReport(row.energy,profile.itemComponents?.sockets?.data?.[row.itemId!]?.sockets,
+        change ? [{cost:armorMod(change.plugHash)!.cost,delta:energyAfter!-row.energy!.energyUsed}] : []),
       mod:change && armorMod(change.plugHash)?.name,energyAfter,capacity:row.energy?.energyCapacity})),
     selection:{itemIds:best.picks.map(p=>p.row.itemId!),sockets:best.picks.flatMap(p=>p.change ?? [])},
     assumptions:'Current reported armor stats and energy only. No upgrades assumed. Conditional fragment effects excluded. A bounded search may miss better combinations. Preview before applying.' };

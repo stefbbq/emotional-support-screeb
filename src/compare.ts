@@ -5,7 +5,7 @@ import { socketChoices, type SocketChange } from './sockets.ts';
 
 import { elements, elementOf as subclassElement } from './loadouts.ts';
 import { armorPlanner, isCrucible, preferences } from './armor.ts';
-import { solveArmor, type Goals } from './optimizer.ts';
+import { armorTradeoffs, solveArmor, type Goals } from './optimizer.ts';
 import { ownedPlugs, wishlistMatch } from './rolls.ts';
 type Effect = NonNullable<ReturnType<typeof catalogPlug>>;
 export const requirements: Record<string, RegExp> = {
@@ -226,6 +226,8 @@ export async function compareBuilds(client: BungieClient, membership: Membership
         .map(p=>({name:p.name,effect:p.effect || undefined})) : undefined,
       activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
     options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization,
+      armorTradeoffs: optimization ? undefined : armorTradeoffs(profile, characterId, armor.map(x => x.r),
+        [priority[0].replace(/ Mod$/, '')], !coverage.catalogVersion),
       abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),
       warnings: [required && 'Equipped exotic requires another ability.', offElement && 'Check exotic element compatibility.',
         anchor && !intrinsic?.effect && 'Exotic effect unavailable.', coverage.catalogStale && 'Effects may be out of date.'].filter(Boolean),

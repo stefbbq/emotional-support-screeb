@@ -450,7 +450,8 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal(inactive.verification.inactiveSockets[0].itemId, '402');
     assert.equal(writes.length, 2);
     delete player.inactiveItem;
-    assert.equal((await call(builder, 'apply_build', approved)).status, 'saved');
+    const finalSave = await call(builder, 'apply_build', approved);
+    assert.equal(finalSave.status, 'saved', JSON.stringify(finalSave));
     assert.deepEqual(gearActions, ['transfer:401', 'equip', 'plug:401:901', 'plug:402:910', 'plug:403:920', 'plug:406:901']);
     assert.deepEqual(player.loadouts[2], wholeBuild.itemIds);
     assert.equal((await call(builder, 'apply_build', approved)).status, 'blocked');
