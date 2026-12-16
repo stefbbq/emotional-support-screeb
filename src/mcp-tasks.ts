@@ -1,0 +1,92 @@
+import type { BatchTools, receipt } from './batch.ts';
+
+// The installed SDK implements the 2025 handshake. Adapt only the stateless
+// 2026 envelope here, keeping a single SDK tool registry and validation path.
+export const revision = '2026-07-28';
+const prefix = 'io.modelcontextprotocol/';
+const extension = prefix+'tasks';
+const versions = [revision,'2025-11-25','2025-06-18','2025-03-26'];
+type Receipt = ReturnType<typeof receipt>;
+type Rpc = {
+  jsonrpc:string; id:number|string; method:string;
+  params?: { name?:string; taskId?:string; arguments?:{action?:string}; _meta?:Record<string,unknown> };
+};
+
+function taskResult(outcome:Receipt, review:boolean, initial=false) {
+  const run = outcome.run!;
+  const statusMessage = (review?'Sandbox simulation. ':'') + outcome.message;
+  const fields = {
+    resultType:initial?'task':'complete', taskId:run.id, statusMessage,
+    createdAt:new Date(run.created).toISOString(), lastUpdatedAt:new Date(run.updated).toISOString(),
+    ttlMs:outcome.expiresAt-run.created,
+  };
+  if (outcome.status==='running') return {...fields,status:'working',pollIntervalMs:Date.now()-run.created<60000?2000:10000};
+  if (outcome.status==='cancelled') return {...fields,status:'cancelled'};
+  if (outcome.status!=='completed') return {...fields,status:'failed',error:{code:-32000,message:statusMessage,data:outcome}};
+  const content = [{type:'text',text:JSON.stringify(outcome)}];
+  if (review) content.push({type:'text',text:'Sandbox simulation. No live gear was changed.'});
+  return {...fields,status:'completed',result:{content,isError:false}};
+}
+
+function decodeName(name:string|null) {
+  if (!name?.startsWith('=?base64?') || !name.endsWith('?=')) return name;
+  try { return new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(name.slice(9,-2)),s=>s.charCodeAt(0))); }
+  catch { return null; }
+}
+
+export async function handleMcp(request:Request, batch:BatchTools, canWrite:boolean, review:boolean,
+  dispatch:(request:Request,native:boolean)=>Promise<Response>) {
+  const headers = request.headers;
+  const version = headers.get('mcp-protocol-version');
+  const legacy = !version || versions.slice(1).includes(version);
+  const rpc = await (legacy ? request.clone() : request).json<Rpc>().catch(()=>null);
+  if (legacy && !rpc?.params?._meta?.[prefix+'protocolVersion'] && rpc?.method!=='server/discover' &&
+      !(typeof rpc?.method==='string' && rpc.method.startsWith('tasks/'))) return dispatch(request,false);
+  const json = (body:object,status=200)=>Response.json({jsonrpc:'2.0',id:rpc?.id ?? null,...body},
+    {status,headers:{'Cache-Control':'no-store'}});
+  const fail = (code:number,message:string,status=400,data?:unknown)=>json({error:{code,message,data}},status);
+  if (!rpc || rpc.jsonrpc!=='2.0' || !['string','number'].includes(typeof rpc.id) || typeof rpc.method!=='string')
+    return fail(-32600,'Invalid request');
+  const {method,params} = rpc;
+  const meta=params?._meta;
+  const taskMethod = ['tasks/get','tasks/cancel','tasks/update'].includes(method);
+  const name = taskMethod ? params?.taskId : method==='tools/call' ? params?.name : null;
+  if (!version || meta?.[prefix+'protocolVersion']!==version || headers.get('mcp-method')!==method ||
+      name===undefined || decodeName(headers.get('mcp-name'))!==name)
+    return fail(-32020,'Missing or inconsistent MCP request headers');
+  if (version!==revision) return fail(-32022,'Unsupported protocol version',400,{supported:versions,requested:version});
+  if (!headers.get('content-type')?.toLowerCase().startsWith('application/json')) return fail(-32600,'Expected JSON',415);
+  const capabilities = meta[prefix+'clientCapabilities'] as {extensions?:Record<string,unknown>}|undefined;
+  const support = capabilities?.extensions?.[extension];
+  const native = !!support && typeof support==='object' && !Array.isArray(support);
+  if (taskMethod) {
+    if (!native) return fail(-32021,'Missing required client capability',400,{required:extension});
+    if (!canWrite || typeof name!=='string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(-32602,'Unknown task');
+    if (method==='tasks/update') return fail(-32602,'This task does not accept input');
+    const outcome=await batch.task(name,method==='tasks/cancel').catch(()=>undefined);
+    if (!outcome) return fail(-32602,'Unknown or expired task');
+    return json({result:method==='tasks/cancel'?{resultType:'complete'}:taskResult(outcome,review)});
+  }
+  if (!['server/discover','ping','tools/call','tools/list'].includes(method)) return fail(-32601,'Method not found',404);
+  const discover = method==='server/discover';
+  const message=discover?{jsonrpc:'2.0',id:rpc.id,method:'initialize',params:{
+    protocolVersion:'2025-11-25',clientInfo:{name:'MCP discovery',version:'1'},capabilities:{}}}:rpc;
+  const res = await dispatch(new Request(request.url,{method:'POST',
+    headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
+    body:JSON.stringify(message)}),native);
+  if (!res.ok) return res;
+  const {result,error} = await res.json<{result:{content?:{text:string}[];isError?:boolean;serverInfo?:unknown;
+    instructions?:string; tools?:Record<string,unknown>[]};error?:unknown}>();
+  if (error) return json({error});
+  if (discover) return json({result:{resultType:'complete',supportedVersions:versions,
+    capabilities:{tools:{},...(canWrite && {extensions:{[extension]:{}}})},
+    _meta:{[prefix+'serverInfo']:result.serverInfo}, instructions:result.instructions}});
+  // The 2025 SDK's execution.taskSupport is specific to the older task protocol.
+  if (method==='tools/list') for (const tool of result.tools ?? []) delete tool.execution;
+  if (native && method==='tools/call' && name==='control_build_queue' && !result.isError &&
+      ['start','resume'].includes(params?.arguments?.action ?? '')) {
+    const outcome = JSON.parse(result.content![0].text).outcome as Receipt|undefined;
+    if (outcome?.run && outcome.status==='running') return json({result:taskResult(outcome,review,true)});
+  }
+  return json({result:{...result,resultType:'complete'}});
+}

@@ -226,20 +226,18 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.deepEqual(await equipped(demo), original);
   assert.ok(batch.preview[1].changes.some(c => c.itemId === '1005' && c.plugHash === 1285086138));
   const batchId = batch.batchId;
-  const control = action => call(demo, 'control_build_queue', { batchId, action });
+  const control = action => call(demo, 'control_build_queue', { batchId, action, waitSeconds:0 });
   const progress = () => call(demo, 'get_build_queue', { batchId });
   assert.ok((await rpc(full, 'tools/call', { name: 'control_build_queue', arguments: { batchId, action: 'start' } })).isError);
-  assert.equal((await control('start')).status, 'running');
+  assert.deepEqual((await control('start')).monitoring,{batchId,waitSeconds:18});
   assert.equal((await control('start')).status, 'running');
   assert.ok((await rpc(demo, 'tools/call', { name: 'equip_loadout', arguments: { ...target, slot: 1 } })).isError);
   assert.equal((await control('pause')).status, 'paused');
   assert.equal((await control('resume')).status, 'running');
-  let last = await progress();
-  for (let loop = 0; loop < 45 && last.status === 'running'; loop++) {
-    await new Promise(resolve => setTimeout(resolve, 400));
-    last = await progress();
-  }
+  const last = await progress();
   assert.equal(last.status, 'completed', JSON.stringify(last));
+  assert.deepEqual(last.outcome.confirmedSlots,[2,3]);
+  assert.ok(!last.monitoring);
   assert.equal(last.confirmed, 2);
   assert.ok(last.builds.every(e => e.timing.SnapshotLoadout.calls === 1));
   assert.ok((await slots(demo)).every(s => !s.empty));
@@ -247,12 +245,12 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.equal((await call(demo, 'inspect_build_item', { itemId: '1005' })).sockets[1].current.plugHash, 1285086138);
   const cancelled = await login({ allowGear: 'on' });
   const cancelPreview = await call(cancelled, 'preview_build_queue', { ...target, builds: setsToSave });
-  const run = action => call(cancelled, 'control_build_queue', { batchId: cancelPreview.batchId, action });
+  const run = action => call(cancelled, 'control_build_queue', { batchId: cancelPreview.batchId, action,waitSeconds:0 });
   await run('start');
   assert.equal((await run('cancel')).status, 'cancelled');
   const revoked = await login({ allowGear: 'on' });
   const revokedPreview = await call(revoked, 'preview_build_queue', { ...target, builds: setsToSave });
-  await call(revoked, 'control_build_queue', { batchId: revokedPreview.batchId, action: 'start' });
+  await call(revoked, 'control_build_queue', { batchId: revokedPreview.batchId, action: 'start',waitSeconds:0 });
   const revokeUrl = new URL((await (await request('/.well-known/oauth-authorization-server')).json()).revocation_endpoint);
   assert.equal((await request(revokeUrl.pathname, form({ client_id, token: revoked.access_token,
     token_type_hint: 'access_token' }))).status, 200);
@@ -262,6 +260,76 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
     refresh_token: revoked.refresh_token, resource }))).json();
   assert.equal((await call(restored, 'get_build_queue', { batchId: revokedPreview.batchId })).status, 'paused');
   assert.ok((await slots(restored))[1].empty);
+
+  // A chat without the task extension gets a final result for short jobs in
+  // the original call. The alarm must be able to run while that call waits.
+  const legacy = await login({allowGear:'on'});
+  const one = await call(legacy,'preview_build_queue',{...target,builds:[setsToSave[0]]});
+  const completed = await call(legacy,'control_build_queue',{batchId:one.batchId,action:'start'});
+  assert.equal(completed.status,'completed');
+  assert.deepEqual(completed.outcome.confirmedSlots,[2]);
+  assert.ok(completed.outcome.verification[0].verifiedPlugs>0);
+
+  const modern = async (token,method,params={},tasks=true,headers={})=>{
+    const version='2026-07-28';
+    const _meta={'io.modelcontextprotocol/protocolVersion':version,
+      'io.modelcontextprotocol/clientInfo':{name:'test',version:'1'},
+      'io.modelcontextprotocol/clientCapabilities':tasks?{extensions:{'io.modelcontextprotocol/tasks':{}}}:{}};
+    const name=params.name ?? params.taskId;
+    const res=await request('/mcp',json({jsonrpc:'2.0',id:42,method,params:{...params,_meta}},{
+      Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream',
+      'MCP-Protocol-Version':version,'Mcp-Method':method,...(name?{'Mcp-Name':name}:{}),...headers}));
+    const answer=await res.json();
+    assert.equal(answer.id,42);
+    return answer;
+  };
+  const chat=await login({allowGear:'on'});
+  const info=(await modern(chat,'server/discover')).result;
+  assert.ok(info.capabilities.extensions['io.modelcontextprotocol/tasks']);
+  assert.equal(info.resultType,'complete');
+  const list=(await modern(chat,'tools/list')).result.tools;
+  assert.equal(list.length,33);
+  assert.ok(list.every(t=>!t.execution));
+  assert.equal((await modern(read,'server/discover')).result.capabilities.extensions,undefined);
+  const start=(id,action='start')=>({name:'control_build_queue',arguments:{batchId:id,action}});
+  const previewArgs={name:'preview_build_queue',arguments:{...target,builds:[setsToSave[0]]}};
+  const prepared=(await modern(chat,'tools/call',previewArgs)).result;
+  assert.equal(prepared.resultType,'complete');
+  const id=JSON.parse(prepared.content[0].text).batchId;
+  assert.equal((await modern(chat,'tools/call',start(id),true,{'Mcp-Name':'get_account'})).error.code,-32020);
+  const job=(await modern(chat,'tools/call',start(id))).result;
+  assert.equal(job.resultType,'task');
+  assert.equal(job.status,'working');
+  const handle={taskId:job.taskId};
+  assert.equal((await modern(chat,'tasks/get',handle,false)).error.code,-32021);
+  assert.equal((await modern(full,'tasks/get',handle)).error.code,-32602);
+  assert.equal((await modern(full,'tasks/cancel',handle)).error.code,-32602);
+  let finished;
+  for(let n=0;n<20;n++) {
+    finished=(await modern(chat,'tasks/get',handle)).result;
+    if(finished.status!=='working') break;
+    await new Promise(resolve=>setTimeout(resolve,400));
+  }
+  assert.equal(finished.status,'completed',JSON.stringify(finished));
+  assert.equal(finished.resultType,'complete');
+  assert.deepEqual(JSON.parse(finished.result.content[0].text).confirmedSlots,[2]);
+  assert.match(finished.result.content[1].text,/Sandbox/);
+  const next=await call(chat,'preview_build_queue',{...target,builds:[setsToSave[1]]});
+  const plain=await modern(chat,'tools/call',{name:'get_build_queue',arguments:{batchId:next.batchId}},false);
+  assert.equal(plain.result.resultType,'complete');
+  assert.equal(JSON.parse(plain.result.content[0].text).status,'preview');
+  const paused=(await modern(chat,'tools/call',start(next.batchId))).result;
+  await call(chat,'control_build_queue',{batchId:next.batchId,action:'pause'});
+  const earlier={taskId:paused.taskId};
+  assert.equal((await modern(chat,'tasks/get',earlier)).result.status,'failed');
+  const resumed=(await modern(chat,'tools/call',start(next.batchId,'resume'))).result;
+  assert.notEqual(paused.taskId,resumed.taskId);
+  await modern(chat,'tasks/cancel',earlier);
+  const latest={taskId:resumed.taskId};
+  assert.equal((await modern(chat,'tasks/get',latest)).result.status,'working');
+  assert.equal((await modern(chat,'tasks/cancel',latest)).result.resultType,'complete');
+  assert.equal((await modern(chat,'tasks/get',latest)).result.status,'cancelled');
+  assert.deepEqual((await modern(chat,'tasks/get',handle)).result,finished);
   assert.deepEqual(tested, new Set((await rpc(renewed, 'tools/list')).tools.map(tool => tool.name)));
   assert.deepEqual(outbound, []);
 });

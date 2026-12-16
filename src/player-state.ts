@@ -4,6 +4,7 @@ import { LiveBungieClient, type BungieClient, type DefinitionCache } from './bun
 import { BatchRunner } from './batch-runner.ts';
 import type { LootState, PlayerServices } from './loot.ts';
 import { createDestinyMcp } from './tools.ts';
+import { handleMcp } from './mcp-tasks.ts';
 import { ReviewClient } from './review-client.ts';
 import type { Operation } from './operations.ts';
 
@@ -56,6 +57,8 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
           await tx.put('revokedThrough', now);
           const plans = await tx.list({ prefix: 'plan:' });
           if (plans.size) await tx.delete([...plans.keys()]);
+          const receipts = await tx.list({prefix:'receipt:'});
+          if (receipts.size) await tx.delete([...receipts.keys()]);
           await this.runner.clear(tx);
           await tx.setAlarm(now + cutoffLifetime);
         }
@@ -69,6 +72,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       const queueNext = await this.runner.tick();
       const stored = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
       const plans = await this.ctx.storage.list<Operation>({ prefix: 'plan:' });
+      const receipts = await this.ctx.storage.list<{expiresAt:number}>({prefix:'receipt:'});
       const now = Date.now();
       const expired: string[] = [];
       let next = queueNext;
@@ -82,7 +86,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
         else next = Math.min(next, cutoff + cutoffLifetime);
       }
-      for (const [key, loot] of [...stored, ...plans]) {
+      for (const [key, loot] of [...stored, ...plans, ...receipts]) {
         if (loot.expiresAt <= now) expired.push(key);
         else next = Math.min(next, loot.expiresAt);
       }
@@ -124,13 +128,15 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         return run();
       }),
     };
-    const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review));
-    const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-    try {
-      await server.connect(transport);
-      return await transport.handleRequest(request);
-    } finally {
-      await server.close();
-    }
+    return handleMcp(request,services.batch,canWrite,Boolean(review),async (message,native) => {
+      const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review),native);
+      const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+      try {
+        await server.connect(transport);
+        return await transport.handleRequest(message);
+      } finally {
+        await server.close();
+      }
+    });
   }
 }

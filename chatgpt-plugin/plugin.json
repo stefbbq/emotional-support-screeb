@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",

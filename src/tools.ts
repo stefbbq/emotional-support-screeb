@@ -63,14 +63,14 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
     slot: gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash], location };
 }
 
-export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
+export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false, nativeTasks = false) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.6.0',
+    name: 'emotional-support-screeb', version: '0.6.1',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
-      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Distinguish Collections from ownership. Treat wishlist matches as advice, unverified overlaps as possibilities, and unavailable categories as unknown. Check reported stat gaps and bounded search limits. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data. Skip reserved slots. For a save with mods, prefer the background queue even for one build. Get approval for all changes and destinations before starting. It handles delays automatically. Do not use shell sleeps or send concurrent gear changes. Resume direct continue results with the same ID and respect retryAfterMs. Stop on blocked. Use the reported gear type and trait conditions. Never infer ownership from shortlisted builds.',
+      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Distinguish Collections from ownership. Treat wishlist matches as advice, unverified overlaps as possibilities, and unavailable categories as unknown. Check reported stat gaps and bounded search limits. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data. Skip reserved slots. For a save with mods, prefer the background queue even for one build. Get approval for all changes and destinations before starting. Report the final queue outcome, confirmed slots and any unverified changes. If the queue returns running with monitoring arguments, continue read-only monitoring until a final status unless the player requested detached execution. Never promise a later chat message on an unsupported client. Do not use shell sleeps or send concurrent gear changes. Resume direct continue results with the same ID and respect retryAfterMs. Stop on blocked. Use the reported gear type and trait conditions. Never infer ownership from shortlisted builds.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(async () => {
     await state.batch.checkIdle();
@@ -316,15 +316,21 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     return state.batch.preview(await client.membership(args.membershipId), args.characterId, args.builds);
   }));
 
+  const waitSeconds = z.number().int().min(0).max(20).optional()
+    .describe('Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.');
   server.registerTool('control_build_queue', {
-    description: 'Start an approved collection by batch ID, or pause, resume or cancel it. The run continues in the background and blocks concurrent gear changes. Stopping takes effect between writes and preserves completed changes.',
-    inputSchema: { batchId: z.string().uuid(), action: z.enum(['start', 'pause', 'resume', 'cancel']) }, annotations: { ...write, title: 'Control a background loadout batch' },
-  }, args => respond(() => state.batch.control(args.batchId, args.action)));
+    description: 'Start, pause, resume or cancel an approved collection. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
+    inputSchema: { batchId: z.string().uuid(), action: z.enum(['start', 'pause', 'resume', 'cancel']), waitSeconds }, annotations: { ...write, title: 'Control a background loadout batch' },
+  }, args => respond(async () => {
+    const result = await state.batch.control(args.batchId, args.action);
+    if (result.status!=='running' || nativeTasks || args.waitSeconds===0) return result;
+    return state.batch.status(args.batchId,args.waitSeconds ?? 18);
+  }));
 
   server.registerTool('get_build_queue', {
-    description: 'Read background loadout progress, confirmed slots, outstanding writes, errors and timings in milliseconds. Defaults to this connection’s latest batch. Progress is automatic. Check on request or after nextCheck. Never sleep in a shell to advance a job.',
-    inputSchema: { batchId: z.string().uuid().optional() }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
-  }, args => respond(() => state.batch.status(args.batchId)));
+    description: 'Wait for a final loadout outcome or return progress after a bounded wait. Includes confirmed slots, outstanding changes and errors. Defaults to this connection’s latest batch. Read-only and safe to repeat while running.',
+    inputSchema: { batchId: z.string().uuid().optional(), waitSeconds }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
+  }, args => respond(() => state.batch.status(args.batchId,args.waitSeconds ?? 18)));
 
   server.registerTool('customize_loadout', {
     description: 'Preview changes to a saved loadout’s name, icon or color without changing gear. With preview=false, applies approved Bungie presets and preserves omitted fields.',

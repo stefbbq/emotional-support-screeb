@@ -1,6 +1,6 @@
 import type { BungieClient } from './bungie.ts';
 import type { Operation, OperationStorage } from './operations.ts';
-import { previewBatch, stepBatch, stopBatch, summary, type BatchTools, type Batch } from './batch.ts';
+import { previewBatch, stepBatch, stopBatch, summary, receipt, type BatchTools, type Batch } from './batch.ts';
 
 const key = 'buildQueue';
 const accessKey = 'buildQueueAccess';
@@ -60,16 +60,33 @@ export class BatchRunner {
     const check = async () => {
       if (!canWrite || !await this.authorized(since)) throw new Error('Gear permission is required.');
     };
-    return {
+    const tools: BatchTools = {
       checkIdle: async () => {
         const b = await this.storage.get<Batch>(key);
         if (b?.status === 'running' && b.expires > Date.now()) throw new Error('A loadout batch is running. Pause or cancel it before changing gear separately.');
       },
-      status: async id => {
-        const b = await get(id);
+      status: async (id, waitSeconds = 0) => {
+        // Never wait inside serialize(). Alarms and stop requests need that lock.
+        const deadline = Date.now() + waitSeconds * 1000;
+        let b = await get(id);
+        const run = b.run?.id;
+        while (b.status === 'running' && Date.now() < deadline && b.run?.id === run) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(1000, deadline - Date.now())));
+          b = await get(b.id);
+        }
         const entry = b.entries[b.index];
         const op = entry && await this.plans(since).getPlan(entry.id);
         return { ...summary(b), currentWrites: op?.writes };
+      },
+      task: async (id, cancel) => {
+        await check();
+        const b = await this.storage.get<Batch>(key);
+        if (b?.since===since && b.run?.id===id && b.expires>Date.now() && b.status==='running') {
+          if (!cancel) return receipt(b);
+          return (await tools.control(b.id,'cancel',id)).outcome;
+        }
+        const saved = await this.storage.get<ReturnType<typeof receipt>>('receipt:'+since+':'+id);
+        return saved && saved.expiresAt>Date.now() ? saved : undefined;
       },
       preview: async (member, characterId, builds) => this.serialize(async () => {
         await check();
@@ -85,15 +102,17 @@ export class BatchRunner {
         });
         return { ...summary(batch), preview: previews, nextStep: 'Show the player each slot and change. Start by batchId only after approval of the entire collection.' };
       }),
-      control: async (id, action) => {
+      control: async (id, action, expectedRun) => {
         await check();
         if (action === 'pause' || action === 'cancel') {
           const active = await get(id);
+          if (expectedRun && active.run?.id!==expectedRun) throw Error('This task has ended.');
           if (active.status === 'running') await this.storage.put(signalKey, { id, action });
         }
         return this.serialize(async () => {
           await check();
           const b = await get(id);
+          if (expectedRun && (b.run?.id!==expectedRun || b.status!=='running')) return summary(b);
           if (action === 'cancel' || action === 'pause') {
             if (action === 'cancel' && b.status !== 'completed') stopBatch(b, 'cancelled', 'Stopped. Already applied changes remain.');
             if (action === 'pause' && b.status === 'running') stopBatch(b, 'paused', 'Paused by player.');
@@ -106,6 +125,7 @@ export class BatchRunner {
           const access = await cipher(this.secret, b, token, true);
           await this.resolve(token, since);
           b.started ??= Date.now();
+          b.run = { id:crypto.randomUUID(), created:Date.now(), updated:Date.now() };
           b.status = 'running';
           b.finished = undefined;
           b.reason = undefined;
@@ -130,10 +150,17 @@ export class BatchRunner {
         });
       },
     };
+    return tools;
   }
 
   private async finish(b: Batch) {
     await this.storage.transaction(async tx => {
+      if (b.run) {
+        b.run.updated = b.finished ?? Date.now();
+        const outcome = receipt(b);
+        const archive = 'receipt:'+b.since+':'+b.run.id;
+        if (!await tx.get(archive)) await tx.put(archive, outcome);
+      }
       await tx.put(key, b);
       await tx.delete([accessKey, signalKey]);
       const alarm = await tx.getAlarm();
@@ -172,6 +199,7 @@ export class BatchRunner {
     const action = await signal();
     if (action && (b.status as string) !== 'completed')
       stopBatch(b, action === 'pause' ? 'paused' : 'cancelled', 'Stopped by player. Already applied changes remain.');
+    if (b.run) b.run.updated = Date.now();
     if (b.status !== 'running') {
       await this.finish(b);
       return b.expires;

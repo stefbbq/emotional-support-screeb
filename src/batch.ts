@@ -9,8 +9,9 @@ export type BatchInput = Omit<Selection, 'characterId'> & { label?: string };
 export type Action = 'start' | 'pause' | 'resume' | 'cancel';
 export interface BatchTools {
   preview(member: Membership, characterId: string, builds: BatchInput[]): Promise<unknown>;
-  status(id?: string): Promise<unknown>;
-  control(id: string, action: Action): Promise<unknown>;
+  status(id?: string, waitSeconds?: number): Promise<ReturnType<typeof summary>>;
+  control(id: string, action: Action, expectedRun?: string): Promise<ReturnType<typeof summary>>;
+  task(id: string, cancel: boolean): Promise<ReturnType<typeof receipt> | undefined>;
   checkIdle(): Promise<void>;
 }
 export type Timings = Record<string, { calls: number; ms: number; errors: number }>;
@@ -18,6 +19,7 @@ export interface BatchEntry {
   id: string; label: string; slot: number; stage: string; status: string;
   socketCount: number; changed: number; attempts: number; waits: number;
   pendingSockets?: number;
+  verifiedPlugs?: number; unreportedPlugs?: number;
   timing: Timings; started?: number; ended?: number; reason?: string;
 }
 export interface Batch {
@@ -25,6 +27,7 @@ export interface Batch {
   status: 'preview' | 'running' | 'paused' | 'blocked' | 'completed' | 'cancelled';
   entries: BatchEntry[]; index: number; created: number; expires: number;
   next: number; reason?: string; started?: number; finished?: number; previewTiming: Timings;
+  run?: { id: string; created: number; updated: number };
 }
 
 export async function measure<T>(timing: Timings, stage: string, run: () => Promise<T>) {
@@ -169,8 +172,26 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
   return { batch, previews };
 }
 
+// Retain only the outcome for a task after another preview replaces the queue.
+// A paused attempt and a later resume have distinct immutable task IDs.
+export function receipt(b: Batch) {
+  const saved = b.entries.filter(e => e.status === 'confirmed');
+  const confirmedSlots = saved.map(e => e.slot);
+  const outstandingSlots = b.entries.filter(e => e.status !== 'confirmed').map(e => e.slot);
+  const confirmation = saved.length ? 'Confirmed saved slots: ' + confirmedSlots.join(', ') + '.' : 'No saves confirmed.';
+  const message = b.status === 'completed' ? confirmation : b.status === 'running'
+    ? 'Working on slot ' + b.entries[b.index]?.slot + '. ' + confirmation
+    : 'Queue ' + b.status + '. ' + confirmation + (b.reason ? ' ' + b.reason : '');
+  return { batchId:b.id, characterId:b.characterId, status:b.status, confirmedSlots, outstandingSlots, message,
+    run:b.run, expiresAt:(b.started ?? b.created) + 3600000,
+    verification:saved.map(e=>({slot:e.slot, verifiedPlugs:e.verifiedPlugs, unreportedPlugs:e.unreportedPlugs})) };
+}
+
 export function summary(b: Batch) {
   return { batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+    outcome: b.started ? receipt(b) : undefined,
+    ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
+      nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
     reason: b.reason, expiresAt: b.expires, nextCheck: b.status === 'running' ? b.next : undefined,
     elapsedMs: b.started ? (b.finished ?? Date.now()) - b.started : undefined, previewTiming: b.previewTiming,
     builds: b.entries.map(({ id, ...entry }) => ({ ...entry, operationId: id })) };
@@ -217,6 +238,10 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
       ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
     if (result.status === 'saved') {
+      if ('readback' in result && result.readback) {
+        entry.verifiedPlugs = result.readback.confirmedPlugs;
+        entry.unreportedPlugs = result.readback.unreportedPlugs;
+      }
       entry.status = 'confirmed';
       entry.reason = undefined;
       entry.ended = Date.now();
