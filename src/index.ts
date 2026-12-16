@@ -4,14 +4,14 @@ import {
   AuthorizationError, OAuthError, OAuthProvider, authorizationErrorRedirect, insufficientScope,
   getOAuthApi, type OAuthHelpers, type OAuthProviderOptions, type OAuthResourceContext, type TokenExchangeCallbackOptions,
 } from '@cloudflare/workers-oauth-provider';
-import { BungieGrantExpired, exchangeBungieToken, LiveBungieClient, type BungieGrant } from './bungie.ts';
-import { ReviewClient } from './review-client.ts';
+import { BungieGrantExpired, exchangeBungieToken, LiveBungieClient, type BungieGrant } from './infrastructure/bungie/bungie.ts';
+import { ReviewClient } from './infrastructure/bungie/review-client.ts';
 import {
   beginSiteSignIn, bungieAuthorizeUrl, bungieCallback, clearSiteAccount, finishSiteSignIn,
   isSiteSignIn, readSiteAccount, type OnboardingEnv,
-} from './onboarding.ts';
-import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewPage, setupPage, supportPage, termsPage } from './site.ts';
-import { grantLifetimeSeconds, PlayerBase } from './player-state.ts';
+} from './interfaces/http/onboarding.ts';
+import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewPage, setupPage, supportPage, termsPage } from './interfaces/http/site.ts';
+import { grantLifetimeSeconds, PlayerBase } from './infrastructure/cloudflare/player-state.ts';
 
 export class PlayerState extends PlayerBase<Env> {
   protected async resolveBatch(token: string, since: number) {

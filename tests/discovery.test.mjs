@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { solveArmor } from '../src/optimizer.ts';
-import { journal, questPath } from '../src/journey.ts';
-import { wishlistMatch, ownedPlugs } from '../src/rolls.ts';
-import { searchInventory } from '../src/search.ts';
-import { auditLoadouts, evaluateLoot } from '../src/assessment.ts';
-import data from '../src/indexes.json' with {type:'json'};
+import { solveArmor } from '../src/application/planning/optimizer.ts';
+import { journal, questPath } from '../src/application/progression/journey.ts';
+import { wishlistMatch, ownedPlugs } from '../src/domain/loot/rolls.ts';
+import { searchInventory } from '../src/application/planning/search.ts';
+import { auditLoadouts, evaluateLoot } from '../src/application/planning/assessment.ts';
+import data from '../src/domain/progression/indexes.json' with {type:'json'};
 
 const character = {characterId:'1',classType:2,dateLastPlayed:'2026-01-01'};
 test('the index includes all requirements of every supported title, including medals',()=>{
@@ -126,10 +126,10 @@ test('quest path resolves an uninstanced active quest before the other matching 
   assert.equal(r.steps[1].counts[0].remaining,3);
 });
 
-import { elementPosition } from '../src/loadouts.ts';
-import { compareBuilds } from '../src/compare.ts';
-import { preferences } from '../src/armor.ts';
-import catalog from '../src/catalog.json' with {type:'json'};
+import { elementPosition } from '../src/application/execution/loadouts.ts';
+import { compareBuilds } from '../src/application/planning/compare.ts';
+import { preferences } from '../src/application/planning/armor.ts';
+import catalog from '../src/domain/inventory/catalog.json' with {type:'json'};
 
 test('four-column positions are labels only and respect the end of the fifth row',()=>{
   assert.deepEqual([1,5,9,13,17].map(n=>elementPosition(n).element),['Solar','Arc','Void','Stasis','Strand']);

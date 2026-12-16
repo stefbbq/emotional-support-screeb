@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { previewBatch, stepBatch, summary } from '../src/batch.ts';
-import { BungieClient, BungieThrottle } from '../src/bungie.ts';
+import { previewBatch, stepBatch, summary } from '../src/application/queue/batch.ts';
+import { BungieClient, BungieThrottle } from '../src/infrastructure/bungie/bungie.ts';
 
 const member = { membershipId: '123', membershipType: 3 };
 function fixture() {
@@ -97,4 +97,58 @@ test('rejects conflicting destinations, includes explicit slots and stops on des
   await stepBatch(batch, client, store);
   assert.equal(batch.status, 'blocked');
   assert.deepEqual(actions, []);
+});
+
+test('ten delayed saves with throttling reconcile after restart without duplicate writes',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {client,store,actions,preview}=fixture();
+  const {batch}=await preview();
+  batch.status='running';
+  client.delayed=true;
+  const started=Date.now();
+  for (let i=0;i<10;i++) {
+    client.throttled=true;
+    await stepBatch(batch,client,store);
+    assert.equal(batch.next-Date.now(),3200);
+    t.mock.timers.tick(3200);
+    await stepBatch(batch,client,store);
+    assert.equal(batch.index,i);
+    assert.equal(batch.entries[i].check.snapshotSent,true);
+    const restart=structuredClone(batch);
+    t.mock.timers.tick(2000);
+    await stepBatch(restart,client,store);
+    assert.equal(restart.index,i);
+    client.publish();
+    t.mock.timers.tick(2000);
+    await stepBatch(batch,client,store);
+    assert.equal(batch.index,i+1);
+  }
+  assert.equal(batch.status,'completed');
+  assert.deepEqual(actions.filter(a=>a[0]==='save').map(a=>a[1]),Array.from({length:10},(_,i)=>i));
+  assert.equal(actions.length,20);
+  assert.equal(Date.now()-started,72000);
+  t.diagnostic('10 throttles, 10 delayed saves and 10 redeliveries in 72 simulated seconds, 10 snapshot writes');
+});
+
+test('native tasks preserve blocked, paused and cancelled queue outcomes',async()=>{
+  const {handleMcp,revision}=await import('../src/interfaces/mcp/mcp-tasks.ts');
+  const taskId=crypto.randomUUID();
+  for(const status of ['blocked','paused','cancelled']) {
+    const request=new Request('https://example.org/mcp',{method:'POST',headers:{
+      'Content-Type':'application/json','Mcp-Method':'tasks/get','Mcp-Name':taskId,'Mcp-Protocol-Version':revision,
+    },body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tasks/get',params:{taskId,_meta:{
+      'io.modelcontextprotocol/protocolVersion':revision,
+      'io.modelcontextprotocol/clientCapabilities':{extensions:{'io.modelcontextprotocol/tasks':{}}}
+    }}})});
+    const outcome={status,confirmedSlots:[3],outstandingSlots:[4],message:'Queue '+status,
+      run:{id:taskId,created:1,updated:2},expiresAt:3000};
+    const response=await handleMcp(request,{task:async()=>outcome},true,false,()=>assert.fail());
+    const {result}=await response.json();
+    assert.equal(result.status,status==='cancelled'?'cancelled':'completed');
+    assert.equal(result.error,undefined);
+    if(status!=='cancelled'){
+      assert.equal(result.result.isError,false);
+      assert.deepEqual(JSON.parse(result.result.content[0].text),outcome);
+    }
+  }
 });

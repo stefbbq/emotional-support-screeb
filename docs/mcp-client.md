@@ -1,6 +1,6 @@
 # Integrate Screeb into an MCP client
 
-[Back to the README](../README.md) · [Tool schemas](../src/tools.ts) · [Test cases](../tests/review.test.mjs)
+[Back to the README](../README.md) · [Tool schemas](../src/interfaces/mcp/tools.ts) · [Test cases](../tests/review.test.mjs)
 
 ## Connect to the hosted server
 
@@ -110,18 +110,31 @@ Try “Prepare ten different Warlock builds with full armor mods. Preview them a
 
 1. Collect one to ten selections for one character. Use `preview_build_queue` with the character and `builds` array. Include each selection's item IDs, ordered sockets and optional label, appearance or destination. Unspecified slots use distinct empty destinations. Occupied destinations require explicit per-slot overwrite permission. Items equipped on other characters need a separate approved swap before queueing. Omitted gear slots keep the original equipment. The preview accounts for mods that need restoring when sharing gear.
 2. Show the full preview, including each `vaultMoves` entry. When `requiresVaultApproval` is true, include the exact outgoing items in the player's approval and pass `approveVaultMoves: true` on start. To exclude specific items from these moves, preview again with their instance IDs in `keepOnCharacter`. On approval call `control_build_queue` with the returned `batchId` and action `start`. Leave the character in a state where Bungie permits changes and avoid other gear edits. A per-player Durable Object runs the builds serially on alarms. Each save must be confirmed before the next build. The last kit stays equipped.
-3. The server checks delayed gear and socket changes about every two seconds, respecting throttles. After 90 seconds without progress on the same step it pauses. An accepted or uncertain write is checked by reading the game. A recoverable item refusal gets one targeted retry after checking the prerequisites. Changes to independent armor pieces can progress while earlier updates are pending. Use `get_build_queue` for status. A shell timer is unnecessary. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. The duration summary gives median and p95 milliseconds for finished slots. Use these measurements before estimating completion time.
+3. The first check for delayed changes is after two seconds. Repeated unchanged checks back off to eight seconds. Bungie throttles can extend the delay. After 90 seconds without progress on the same step it pauses. An accepted or uncertain write is checked by reading the game. A recoverable item refusal gets one targeted retry after checking the prerequisites. Changes to independent armor pieces can progress while earlier updates are pending. Use `get_build_queue` for status. A shell timer is unnecessary. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. The duration summary gives median and p95 milliseconds for finished slots. Use these measurements before estimating completion time.
 4. Use the same batch ID with `pause`, `resume` or `cancel`. Stopping the chat does not cancel a queue. In-flight changes may finish. Cancellation does not revert changes. Check any blocked or uncertain step before resuming. A modified collection requires a new preview.
+
+### Handling a decision
+
+When the result includes `decision`, show its cause, changes, save status and remaining slots. Ask the player what to do. Pass the current `batchId` and `decision.revision` as `revision` on the control call.
+
+- `resume` checks the approved work again and starts a new attempt.
+- `skip` leaves the current slot alone and previews the remaining builds.
+- `revise` recalculates moves. Supply a complete `replacement` selection to change the current build. The slot stays fixed.
+- `cancel` stops the collection. Confirmed changes remain.
+
+A new preview gets a different batch ID. Show every change and get approval again before starting it. A preview that reports `waiting` has no new approved batch. Respect `retryAfterMs` and repeat the preview. A pending snapshot needs verification before changing that build.
+
+Inventory browsing and recommendations can share complete profile reads for five seconds. Approval previews, equipment checks, save verification and loot checkpoints always bypass this cache. The server compares game timestamps across connections and waits on conflicting evidence. A duplicate subclass preset name is intentional when multiple builds share an element.
 
 ### Inventory space
 
-Screeb uses free spaces first. When a weapon or armor slot fills, the queue proposes moving a specific carried item to the vault. It prefers items that are no longer needed and shows locks, references in the character’s saved loadouts and any later reuse. If every candidate will be used again, the preview includes the transfer back. A full vault can still block a swap because an item coming from another character passes through the vault.
+Screeb uses free spaces first. When a weapon or armor slot fills, the queue proposes moving a specific carried item to the vault. It excludes equipped gear, protected items and items needed later. It shows locks and saved loadout references. When every candidate is protected, revise the selection or free space in game. A full vault can still block a swap because an item coming from another character passes through the vault.
 
 The approval covers the exact plan. The queue checks each outgoing item before moving it and waits for confirmation before filling its space. A changed or unavailable candidate can require a new preview. The receipt’s `vaulted` array records confirmed deposits, including items later pulled back. Stopping the queue leaves those changes in place. Foreground equipment tools can suggest a move but never clear space automatically.
 
 ### Receiving the final result
 
-Screeb implements the [MCP Tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks) on the 2026-07-28 transport. Advertise `io.modelcontextprotocol/tasks` in the request's client capabilities. A successful start or resume of a running queue returns `resultType: "task"`. Keep the same grant and call `tasks/get` with that task ID at the returned interval. Mirror the ID in the `Mcp-Name` header. The final response reports saved slots, outstanding slots and counts of verified or unreported plugs. Surface it in chat. A paused or blocked attempt reports a failure with its reason. Resuming creates a new task ID. Cancelling an earlier attempt cannot cancel the new one. Use `tasks/cancel` to stop an active attempt.
+Screeb implements the [MCP Tasks extension](https://tasks.extensions.modelcontextprotocol.io/specification/2026-07-28/tasks) on the 2026-07-28 transport. Advertise `io.modelcontextprotocol/tasks` in the request's client capabilities. A successful start or resume of a running queue returns `resultType: "task"`. Keep the same grant and call `tasks/get` with that task ID at the returned interval. Mirror the ID in the `Mcp-Name` header. The final response reports saved slots, outstanding slots and counts of verified or unreported plugs. Surface it in chat. A stopped attempt can have transport status `completed` and a result whose queue status is `paused` or `blocked`. Read the result before claiming a save. A cancelled task has transport status `cancelled`. Resuming creates a new task ID. Cancelling an earlier attempt cannot cancel the new one. Use `tasks/cancel` to stop an active attempt.
 
 For clients without tasks, start, resume and status calls wait up to 18 seconds for completion. Set `waitSeconds` from 0 to 20 to customize this. Zero returns immediately. While status is `running`, pass the returned `monitoring` arguments to `get_build_queue` until the job completes or stops. Report the final outcome. Asking for status cannot repeat a write. Clients that end the conversation before completion may need a manual status check.
 

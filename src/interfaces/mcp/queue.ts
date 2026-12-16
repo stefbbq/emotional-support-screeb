@@ -1,0 +1,42 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import type { BungieClient } from '../../domain/game.ts';
+import type { BatchTools } from '../../application/queue/batch.ts';
+import { id, membershipId, characterId, textFilter, socketChange, appearance, slotNumber, readOnly, write } from './schemas.ts';
+import { toolResult } from './result.ts';
+
+const selection = z.object({
+  label:textFilter, itemIds:z.array(id).min(1).max(9), sockets:z.array(socketChange).max(60).default([]),
+  appearance:appearance.optional(), slot:slotNumber.optional(), overwrite:z.boolean().default(false)
+}).strict();
+
+export function registerQueue(server:McpServer, client:Pick<BungieClient,'membership'>, batch:BatchTools,
+  review:boolean, nativeTasks:boolean) {
+  const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
+  server.registerTool('preview_build_queue', {
+    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character without changing game state. Background execution handles stale reads automatically once approved and started. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Show each vault move and obtain approval. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
+    inputSchema: { membershipId, characterId, keepOnCharacter: z.array(id).max(100).optional()
+      .describe('Instance IDs to exclude from proposed vault moves.'), builds: z.array(selection.extend({characterId:characterId.optional()})).min(1).max(10) }, annotations: { ...write, title: 'Preview a loadout collection' },
+  }, (args) => respond(async () => {
+    if (args.builds.some(b => b.characterId && b.characterId !== args.characterId)) throw new Error('Choose one character per collection.');
+    return batch.preview(await client.membership(args.membershipId), args.characterId, args.builds, args.keepOnCharacter);
+  }));
+
+  const waitSeconds = z.number().int().min(0).max(20).optional()
+    .describe('Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.');
+  server.registerTool('control_build_queue', {
+    description: 'Start, pause, resume or cancel an approved collection. Ask the player on blocked or paused. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
+    inputSchema: { batchId: z.string().uuid(), approveVaultMoves: z.boolean().optional()
+      .describe('Only set true after the player approves the exact proposed vault moves in the collection preview.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
+      revision:z.string().uuid().optional(), replacement:selection.optional(), waitSeconds }, annotations: { ...write, title: 'Control a background loadout batch' },
+  }, args => respond(async () => {
+    const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement);
+    if (result.status!=='running' || nativeTasks || args.waitSeconds===0) return result;
+    return batch.status(args.batchId,args.waitSeconds ?? 18);
+  }));
+
+  server.registerTool('get_build_queue', {
+    description: 'Wait for a final loadout outcome or return progress after a bounded wait. Includes confirmed slots, outstanding changes and errors. Defaults to this connection’s latest batch. Read-only and safe to repeat while running.',
+    inputSchema: { batchId: z.string().uuid().optional(), waitSeconds }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
+  }, args => respond(() => batch.status(args.batchId,args.waitSeconds ?? 18)));
+}

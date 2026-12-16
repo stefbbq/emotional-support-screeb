@@ -4,7 +4,7 @@ The goal is for a player to ask for a build, understand why it works, approve a 
 
 ## 1. Make inventory answers trustworthy
 
-Start in `src/crafting.ts`, `src/inventory.ts`, `src/bungie.ts` and `src/tools.ts`. Today, `findBuildGear` slices groups before resolving some filters. Vault searches in `get_gear` also filter slots after paging. Every additional page fetches another profile. A client can see zero matches or a plausible shortlist long before the search is complete.
+Start in `src/application/execution/crafting.ts`, `src/domain/inventory/inventory.ts`, `src/infrastructure/bungie/bungie.ts` and `src/interfaces/mcp/tools.ts`. Today, `findBuildGear` slices groups before resolving some filters. Vault searches in `get_gear` also filter slots after paging. Every additional page fetches another profile. A client can see zero matches or a plausible shortlist long before the search is complete.
 
 - Add a read-only account search backed by one inventory snapshot per query. Reuse the same search code for existing tools while preserving their current pagination contracts. Cover the vault and every character's carried and equipped items. Report Postmaster items separately. Check for missing character components before declaring coverage complete.
 - Build a compact, versioned index from public Bungie definitions outside the request path. Look up many item hashes together. Keep player data separate. Use bounded live lookups for missing definitions and flag stale or unresolved data that could change the answer.
@@ -15,7 +15,7 @@ Start in `src/crafting.ts`, `src/inventory.ts`, `src/bungie.ts` and `src/tools.t
 
 ## 2. Repair empty-slot saves independently
 
-Ship this alongside inventory search. Both `save_loadout` and `apply_build` use `saveBuild` in `src/crafting.ts`. The local replay forwarded the unrecognized name hash `2166136261` through both paths. This is the leading explanation for the rejection. A corrected live save remains unverified.
+Ship this alongside inventory search. Both `save_loadout` and `apply_build` use `saveBuild` in `src/application/execution/crafting.ts`. The local replay forwarded the unrecognized name hash `2166136261` through both paths. This is the leading explanation for the rejection. A corrected live save remains unverified.
 
 - Validate the name, icon and color against the current preset lists during preview and save. Preserve valid choices, replace invalid placeholders with valid defaults, and surface unavailable presets before changing gear. Use the character's returned slots. Resolve “first empty” to a specific slot and recheck occupancy immediately before saving.
 - After a snapshot request, read back the selected slot and compare the expected saved items and any verifiable socket data. Report equipped and saved independently. On delayed visibility or timeout, reconcile the slot before considering another write. Never silently switch slots or overwrite.
@@ -35,7 +35,7 @@ Ship this alongside inventory search. Both `save_loadout` and `apply_build` use 
 ## 4. Make approved changes resumable
 
 - Preview exact item instances, source and destination characters, replacements, socket changes and save target. Bind a short-lived plan ID to the player, membership, character and exact changes. If “move it” could refer to two proposals, identify the intended change before writing. Replacing gear on another character must be included in the approved preview.
-- Use the existing serialized player state in `src/player-state.ts` to record requested, acknowledged and verified steps. Recheck permissions and current state on resume. Invalidate changed plans, expire operation data and clear it on disconnect or deletion.
+- Use the existing serialized player state in `src/infrastructure/cloudflare/player-state.ts` to record requested, acknowledged and verified steps. Recheck permissions and current state on resume. Invalidate changed plans, expire operation data and clear it on disconnect or deletion.
 - Process ordered batches within the request budget. When Bungie reads lag, poll with bounded backoff and report progress. Resume using the operation ID. After repeated unchanged reads, stop with the exact pending step. Never blindly replay an acknowledged or uncertain write. A failed save can resume at verification without reapplying gear.
 
 **Acceptance test** — Simulate four socket changes with stale reads after the first three. The first three must be sent once each. Verify recovery after an interruption, a duplicate request, a blocked socket, an expired plan and a change to the source character. No write may run under a different player or a revoked grant.

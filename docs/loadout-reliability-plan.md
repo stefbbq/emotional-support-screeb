@@ -12,13 +12,13 @@ The hosted service needs a separately approved player trial to measure actual ti
 
 | Report | Finding | Work |
 | --- | --- | --- |
-| 1. Exotic swap | [equipBuild](../src/crafting.ts) checks the final set for duplicate equip limits, then sends every changed item together. It reads individual results, but [Journal.send](../src/operations.ts) records acceptance before those results are evaluated. The incident's exact rejection code is unknown. | A |
+| 1. Exotic swap | [equipBuild](../src/application/execution/crafting.ts) checks the final set for duplicate equip limits, then sends every changed item together. It reads individual results, but [Journal.send](../src/application/execution/operations.ts) records acceptance before those results are evaluated. The incident's exact rejection code is unknown. | A |
 | 2. Resume loop | A single recorded equip for the character sends every remaining mismatch into the wait path. Resume resets the batch wait counter. | A |
 | 3. Premature save failure | Direct and queued saves already call `saveBuild`. Its short pre-save checks can fail on old data. The queue converts certain old socket values into waits, but excludes missing gear. | B |
-| 4. Unexpected preview item | [previewBatch](../src/batch.ts) fills omitted slots from starting gear. [Definition lookup](../src/bungie.ts) can turn a failed request into a missing definition. [The runner](../src/batch-runner.ts) serializes previews and a new preview can replace an old one. Cross-preview contamination is unproven. | C |
-| 5. Old appearance | [chooseStyle](../src/loadouts.ts) keeps occupied-slot values before considering the new theme. | C |
-| 6. Conflicting checks | [verify_build and get_gear](../src/tools.ts) both request components 200 and 205 for equipped gear. The queue and save guards request different component sets. Separate reads can disagree. Neither tool is known to be consistently faster. | B |
-| 7. Vague progress | The queue drops individual equip results and [stepBatch](../src/batch.ts) partly determines retry behavior from human-readable text. | A, B |
+| 4. Unexpected preview item | [previewBatch](../src/application/queue/batch.ts) fills omitted slots from starting gear. [Definition lookup](../src/infrastructure/bungie/bungie.ts) can turn a failed request into a missing definition. [The runner](../src/infrastructure/storage/batch-runner.ts) serializes previews and a new preview can replace an old one. Cross-preview contamination is unproven. | C |
+| 5. Old appearance | [chooseStyle](../src/application/execution/loadouts.ts) keeps occupied-slot values before considering the new theme. | C |
+| 6. Conflicting checks | [verify_build and get_gear](../src/interfaces/mcp/tools.ts) both request components 200 and 205 for equipped gear. The queue and save guards request different component sets. Separate reads can disagree. Neither tool is known to be consistently faster. | B |
+| 7. Vague progress | The queue drops individual equip results and [stepBatch](../src/application/queue/batch.ts) partly determines retry behavior from human-readable text. | A, B |
 | 8. Slow runs | Multiple reads, fixed sleeps and backoff are visible in code. The time spent in each versus Bungie propagation needs measurement. | E |
 
 ## A · Make equip operations recoverable first
@@ -51,7 +51,7 @@ The hosted service needs a separately approved player trial to measure actual ti
 
 ## D · Explain armor tradeoffs before approval
 
-Extend [armor planning](../src/armor.ts), [optimization](../src/optimizer.ts) and [socket validation](../src/crafting.ts) with the same per-piece assessment. Return it in recommendations and previews, including blocked builds. Group repeated issues by armor instance across the collection.
+Extend [armor planning](../src/application/planning/armor.ts), [optimization](../src/application/planning/optimizer.ts) and [socket validation](../src/application/execution/crafting.ts) with the same per-piece assessment. Return it in recommendations and previews, including blocked builds. Group repeated issues by armor instance across the collection.
 
 1. Report current energy used, capacity, cost removed, cost added, final usage and shortfall. Keep untouched mods in the budget. Separate insufficient energy, missing compatible sockets, locked or disabled choices, conflicting mods and unknown data. Preserve the reasons discarded when filtering planner candidates. Apply energy-releasing changes first and recheck eligibility before dependent inserts.
 2. Show the best feasible free option first. Compare cheaper mods, rearranging compatible mods and another owned piece. Show which stat target, set bonus or requested effect changes. Distinguish mandatory constraints from preferences. Never silently omit a requested mod.

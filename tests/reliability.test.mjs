@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BungieClient } from '../src/bungie.ts';
-import { previewBatch, stepBatch, receipt, stopBatch, summary, PreviewBlocked } from '../src/batch.ts';
-import { assessPiece } from '../src/armor-advice.ts';
-import { energyReport } from '../src/energy.ts';
+import { BungieClient } from '../src/infrastructure/bungie/bungie.ts';
+import { previewBatch, stepBatch, receipt, stopBatch, summary, PreviewBlocked } from '../src/application/queue/batch.ts';
+import { assessPiece } from '../src/application/planning/armor-advice.ts';
+import { energyReport } from '../src/application/planning/energy.ts';
 
 const member = { membershipId: '88', membershipType: 3 };
 const helmet = 3448274439, arms = 3551918588, heavy = 953998645, subclass = 3284755031;

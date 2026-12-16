@@ -1,0 +1,309 @@
+import { validateDestinations } from '../../domain/builds/validation.ts';
+import { waiting } from './transitions.ts';
+import { measure, requiredDefinitions, simulation, timedClient } from './simulation.ts';
+import { type BungieClient, BungieThrottle, PendingProfile, BungieRejection, type Membership } from '../../domain/game.ts';
+import { applyBuild } from '../execution/crafting.ts';
+import { gearSlots, inventoryComponents, listOwned, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
+import { Journal, type Operation, type OperationStorage, type Selection } from '../execution/operations.ts';
+import { armorMod } from '../planning/armor.ts';
+import { type VaultMove } from '../planning/vault.ts';
+import { describeStyle } from '../execution/loadouts.ts';
+
+export class PreviewBlocked extends Error {
+  constructor(readonly details: object) { super('Resolve the listed preview issues before starting a collection.'); }
+}
+export type BatchInput = Omit<Selection, 'characterId'> & { label?: string };
+export type Action = 'start' | 'pause' | 'resume' | 'cancel' | 'skip' | 'revise';
+export interface BatchTools {
+  preview(member: Membership, characterId: string, builds: BatchInput[], keep?: string[]): Promise<unknown>;
+  status(id?: string, waitSeconds?: number): Promise<ReturnType<typeof summary>>;
+  control(id: string, action: Action, expectedRun?: string, approveVaultMoves?: boolean, replacement?: BatchInput): Promise<ReturnType<typeof summary>>;
+  task(id: string, cancel: boolean): Promise<ReturnType<typeof receipt> | undefined>;
+  checkIdle(): Promise<void>;
+}
+export type Timings = Record<string, { calls: number; ms: number; errors: number }>;
+export interface BatchEntry {
+  id: string; label: string; slot: number; stage: string; status: string;
+  vaultMoves?: VaultMove[]; vaulted?: string[];
+  socketCount: number; changed: number; attempts: number; waits: number;
+  freshness?: PendingProfile['details'];
+  writes?: Operation['writes'];
+  proposedMoves?: VaultMove[];
+  recovery?: string;
+  pendingSockets?: number; leastPending?: number;
+  progressAt?: number; progressKey?: string;
+  check?: { observed?: Operation['latestGear']; freshReads?: number; equips?: Operation['equips']; snapshotSent: boolean;
+    expectedIds: string[]; kind: 'rejected' | 'readback' | 'throttle' | 'continuing' | 'blocked' | 'confirmed' };
+  confirmedMint?: string; verifiedPlugs?: number; unreportedPlugs?: number;
+  timing: Timings; started?: number; ended?: number; reason?: string;
+}
+export interface Batch {
+  id: string; since: number; member: Membership; characterId: string;
+  status: 'preview' | 'running' | 'paused' | 'blocked' | 'completed' | 'cancelled';
+  entries: BatchEntry[]; index: number; created: number; expires: number;
+  version?: 2;
+  keep?: string[];
+  previousConfirmed?: number[];
+  skipped?: number[];
+  vaultApproved?: boolean;
+  next: number; reason?: string; started?: number; finished?: number; previewTiming: Timings;
+  run?: { id: string; created: number; updated: number };
+}
+
+export async function previewBatch(base: BungieClient, member: Membership, characterId: string, builds: BatchInput[],
+  since: number, store: OperationStorage, keep: string[] = [],
+  runtime = {now:Date.now, id:()=>crypto.randomUUID()}) {
+  const explicit = validateDestinations(builds);
+  const now = runtime.now();
+  const batch: Batch = { version:2, keep:[...keep], id: runtime.id(), member, characterId, since, status: 'preview', entries: [], index: 0,
+    created: now, expires: now + 15 * 60_000, next: 0, previewTiming: {} };
+  const profile = await measure(batch.previewTiming, 'profile', () => base.profile<GearProfile>(member, [...inventoryComponents, 206, 305,
+    ...(builds.some(b => b.sockets.some(s => armorMod(s.plugHash))) ? [103,300,304] : [])],'approval'));
+  const slots = profile.characterLoadouts?.data?.[characterId]?.loadouts;
+  if (!slots) throw new Error('Loadout slots unavailable.');
+  const recent = await store.recentPlans?.() ?? [];
+  const taken = new Set(recent.filter(op => op.membershipId === member.membershipId && op.selection.characterId === characterId &&
+    op.expiresAt > now && op.writes.save).map(op => op.selection.slot));
+  const prepared: Operation[] = [];
+  const previews = [];
+  const owned = listOwned(profile);
+  const initial = (profile.characterEquipment?.data?.[characterId]?.items ?? [])
+    .flatMap(i => i.itemInstanceId && gearSlots[i.bucketHash] ? [{ id: i.itemInstanceId, bucket: i.bucketHash }] : []);
+  const measured = timedClient(base,batch.previewTiming);
+  const required = [...initial.map(i=>i.id), ...builds.flatMap(b=>b.itemIds)];
+  const defs = await requiredDefinitions(measured,required.flatMap(id => owned.has(id) ? [owned.get(id)!.itemHash] : []));
+  const client = simulation(measured, structuredClone(profile), defs);
+  // Vault inventory rows use the storage bucket, so resolve real slots
+  // before deciding whether a later build will need a displaced item.
+  const requestedBuckets = await Promise.all(builds.map(async (input, i) =>
+    Promise.all(input.itemIds.map(async id => {
+      const item = owned.get(id);
+      if (!item) throw new Error('Missing item in build ' + (i + 1));
+      const def = defs.get(item.itemHash);
+      const bucket = def?.inventory?.bucketTypeHash ?? (item.location !== 'vault' ? item.bucketHash : undefined);
+      if (!def || !bucket || !gearSlots[bucket])
+        throw new Error('Build ' + (i + 1) + ' requested ' + id + ' from ' + item.location + '. This item has no equippable build slot.');
+      return bucket;
+    }))));
+  const displaced = new Set<string>();
+  const protectedIds = new Set(keep);
+  // Restore starting plugs when a later build omits the socket.
+  const originals = new Map<string, Map<number, number>>();
+  for (const [i, input] of builds.entries()) {
+    const slot = input.slot ?? slots.findIndex((r, n) => !occupied(r) && !taken.has(n + 1) && !explicit.includes(n + 1)) + 1;
+    if (!slot) throw new Error('Not enough empty slots for this collection. No changes made.');
+    const row = requireLoadout(profile, characterId, slot);
+    if ((!occupied(row) && taken.has(slot)) || (occupied(row) && !input.overwrite))
+      throw new Error('Slot ' + slot + ' is reserved or occupied. Explicit approval is required to overwrite.');
+    taken.add(slot);
+    const ids = new Set(input.itemIds);
+    // Preserve original gear in omitted slots even if an earlier build changed them.
+    const buckets = requestedBuckets[i];
+    for (const original of initial) if (!buckets.includes(original.bucket)) ids.add(original.id);
+    const origin = (id: string) => input.itemIds.includes(id) ? 'requested' :
+      client.snapshot.characterEquipment?.data?.[characterId]?.items.some(i => i.itemInstanceId === id) ? 'retained' : 'restored';
+    const sockets = [...input.sockets];
+    for (const id of ids) {
+      for (const [socketIndex, plugHash] of originals.get(id) ?? []) {
+        if (!sockets.some(s => s.itemId === id && s.socketIndex === socketIndex)) sockets.push({ itemId: id, socketIndex, plugHash });
+      }
+    }
+    if (sockets.length > 60) throw new Error('Build exceeds 60 socket changes including restorations.');
+    const op: Operation = { membershipId: member.membershipId, selection: { characterId, itemIds: [...ids], sockets,
+      appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id };
+    const id = runtime.id();
+    const journal = new Journal(id, op, { ...store, recentPlans: async () => recent, storePlan: async () => {} });
+    const future = new Set(builds.slice(i + 1).flatMap(b => b.itemIds));
+    // Omitted slots can restore the character's starting equipment.
+    for (const original of initial) if (requestedBuckets.slice(i + 1).some(b => !b.includes(original.bucket)))
+      future.add(original.id);
+    op.protectedIds = [...protectedIds];
+    op.futureIds = [...future];
+    const result = await applyBuild(client, member, { ...op.selection, preview: true }, journal, true,
+      { keep: protectedIds, future, displaced });
+    if (result.status === 'blocked' && 'problems' in result && result.problems?.some(p => 'suggestion' in p))
+      throw new PreviewBlocked({ build:i+1, slot, problems:result.problems, next:'Resolve inventory space and preview again. No changes made.' });
+    if ('armor' in result && result.armor?.length && result.status === 'blocked') {
+      const issues = result.armor.map(piece => ({ ...piece,
+        affectedSlots: builds.flatMap((b,n) => b.sockets.some(s => s.itemId === piece.itemId) ? [b.slot ?? 'build ' + (n+1)] : []) }));
+      throw new PreviewBlocked({ build: i + 1, slot, armor: issues, problems: result.problems,
+        next: 'Resolve this piece once across the affected builds. Preview again after any revision or in-game upgrade.' });
+    }
+    if (result.status === 'blocked') throw new PreviewBlocked({build:i+1,slot, ...result,
+      next:'Review prerequisites, unlocks and compatible alternatives before previewing again.'});
+    if (!('gear' in result) || !result.gear || !('sockets' in result) || !result.sockets)
+      throw new Error('Build ' + (i + 1) + ' could not be previewed. ' + JSON.stringify(result).slice(0, 900));
+    const changes = result.sockets.filter(s => !s.alreadyInstalled);
+    for (const s of changes) {
+      const map = originals.get(s.itemId) ?? new Map<number, number>();
+      if (!map.has(s.socketIndex) && s.previousPlug) map.set(s.socketIndex, s.previousPlug);
+      originals.set(s.itemId, map);
+    }
+    const label = input.label ?? describeStyle(op.presets!).name;
+    for (const row of result.gear) if (row.replaces) displaced.add(row.replaces);
+    batch.entries.push({ id, label, slot, vaultMoves:op.vaultMoves, stage: 'preview', status: 'waiting', changed: 0, socketCount: changes.length,
+      attempts: 0, waits: 0, timing: {} });
+    previews.push({ label, slot, vaultMoves:op.vaultMoves, overwrite: occupied(row), armor: result.armor, before: result.before, appearance: describeStyle(op.presets!),
+      releaseFirst: result.releaseFirst, gear: result.gear.map(p => ({ ...p, origin: origin(p.itemId) })),
+      changes: changes.map(({ itemId, socketIndex, plugHash, mod }) => ({ itemId, socketIndex, plugHash, mod,
+        origin: input.sockets.some(s => s.itemId === itemId && s.socketIndex === socketIndex) ? 'requested' : 'restored' })) });
+    prepared.push(op);
+    await client.advance(member, op);
+  }
+  for (const [i, op] of prepared.entries()) await store.storePlan(batch.entries[i].id, op);
+  return { batch, previews };
+}
+
+// Retain only the outcome for a task after another preview replaces the queue.
+// A paused attempt and a later resume have distinct immutable task IDs.
+export function receipt(b: Batch) {
+  const saved = b.entries.filter(e => e.status === 'confirmed');
+  const confirmedSlots = [...(b.previousConfirmed ?? []), ...saved.map(e => e.slot)];
+  const outstandingSlots = b.entries.filter(e => e.status !== 'confirmed').map(e => e.slot);
+  const confirmation = confirmedSlots.length ? 'Confirmed saved slots: ' + confirmedSlots.join(', ') + '.' : 'No saves confirmed.';
+  const current = b.entries[b.index];
+  const message = b.status === 'completed' ? confirmation : b.status === 'running'
+    ? 'Working on slot ' + b.entries[b.index]?.slot + '. ' + (current?.reason ? current.reason + ' ' : '') + confirmation
+    : 'Queue ' + b.status + '. ' + confirmation + (b.reason ? ' ' + b.reason : '');
+  const decision = current && (b.status === 'paused' || b.status === 'blocked') ? {
+    revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
+    snapshotSent:!!(current.writes?.save || current.check?.snapshotSent),
+    saveState:current.writes?.save ?? (current.check?.snapshotSent ? 'rejected' : 'not_sent'),
+    writes:current.writes, equips:current.check?.equips, vaulted:current.vaulted, pendingSockets:current.pendingSockets,
+    remainingSlots:outstandingSlots, proposedMoves:current.proposedMoves, freshness:current.freshness,
+    choices:current.writes?.save ? ['resume','cancel'] : ['resume','skip','revise','cancel'],
+    question:current.writes?.save ? 'Resume read-only verification of this save, or stop?' : 'Retry slot '+current.slot+', skip it and preview the rest, revise the build, or stop? Approve changed moves before starting.',
+  } : undefined;
+  return { batchId:b.id, characterId:b.characterId, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
+    vaulted:b.entries.flatMap(e => (e.vaultMoves ?? []).filter(m => e.vaulted?.includes(m.itemId))
+      .map(m => ({ slot:e.slot, itemId:m.itemId, name:m.name }))),
+    pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
+    untouchedSlots:b.entries.filter(e=>!e.attempts).map(e=>e.slot),
+    current:current && {slot:current.slot,stage:current.stage,reason:current.reason,check:current.check,
+      freshness:current.freshness, recovery:current.recovery},
+    nextCheck:b.status==='running'?b.next:undefined,
+    run:b.run, expiresAt:(b.started ?? b.created) + 3600000,
+    verification:saved.map(e=>({slot:e.slot, verifiedPlugs:e.verifiedPlugs, unreportedPlugs:e.unreportedPlugs})) };
+}
+
+export function summary(b: Batch) {
+  const elapsed = b.entries.flatMap(e => e.started !== undefined && e.ended !== undefined ? [e.ended-e.started] : [])
+    .sort((a,b) => a-b);
+  const durationMs = elapsed.length ? { samples: elapsed.length, median: elapsed[Math.ceil(elapsed.length/2)-1],
+    p95: elapsed[Math.ceil(elapsed.length*0.95)-1] } : undefined;
+  const outcome = receipt(b);
+  const vaultMoveCount = b.entries.reduce((n,e) => n + (e.vaultMoves?.length ?? 0), 0);
+  return { durationMs, vaultMoveCount, requiresVaultApproval: !!vaultMoveCount && !b.vaultApproved, batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+    outcome: b.started ? outcome : undefined, decision:outcome.decision, previousConfirmed:b.previousConfirmed, skippedSlots:b.skipped,
+    ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
+      nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
+    reason: b.reason, expiresAt: b.expires, nextCheck: b.status === 'running' ? b.next : undefined,
+    elapsedMs: b.started ? (b.finished ?? Date.now()) - b.started : undefined, previewTiming: b.previewTiming,
+    builds: b.entries.map(({ id, ...entry }) => ({ ...entry, operationId: id })) };
+}
+
+export function stopBatch(batch: Batch, status: 'blocked' | 'paused' | 'cancelled' | 'completed', reason?: string) {
+  batch.status = status;
+  batch.reason = reason;
+  batch.finished = Date.now();
+  batch.expires = Math.min(batch.expires, Date.now() + 15 * 60_000);
+}
+
+export async function stepBatch(b: Batch, base: BungieClient, store: OperationStorage) {
+  const entry = b.entries[b.index];
+  const op = await store.getPlan(entry.id);
+  if (!op || op.batchId !== b.id || op.membershipId !== b.member.membershipId || op.selection.characterId !== b.characterId ||
+      op.selection.slot !== entry.slot || op.expiresAt <= Date.now()) return stopBatch(b, 'blocked', 'Plan expired or changed. Preview a new collection.');
+  if ((op.vaultMoves?.length || entry.vaultMoves?.length) &&
+      (!b.vaultApproved || JSON.stringify(op.vaultMoves) !== JSON.stringify(entry.vaultMoves)))
+    return stopBatch(b, 'blocked', 'The vault moves are unapproved or changed. Review a new preview.');
+  if (b.index && !op.earliestMint) {
+    const prior = b.entries[b.index - 1];
+    op.earliestMint = prior.confirmedMint ?? prior.check?.observed?.mintedAt;
+  }
+  const client = timedClient(base, entry.timing);
+  entry.started ??= Date.now();
+  entry.attempts++;
+  entry.status = 'running';
+  const journal = new Journal(entry.id, op, store);
+  const wait = (reason: string, ms: number) => {
+    const transition = waiting(entry,op,reason,ms,Date.now());
+    Object.assign(entry,transition.entry);
+    if (transition.paused) stopBatch(b,'paused',entry.reason);
+    else b.next = transition.next;
+  };
+  try {
+    entry.stage = op.writes.save ? 'readback' : op.verifyOnly ? 'verify' : 'preparing';
+    const result = await measure(entry.timing, 'execution', () =>
+      applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
+    entry.writes = {...op.writes};
+    entry.vaulted = op.vaulted;
+    entry.freshness = undefined;
+    if (result.status==='saved') {delete entry.recovery;delete entry.proposedMoves;}
+    if ('problems' in result && result.problems) {
+      entry.proposedMoves = result.problems.flatMap(p => 'suggestion' in p && p.suggestion ? [p.suggestion as VaultMove] : []);
+    }
+    entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
+    entry.changed = Object.keys(op.writes).filter(k => k.startsWith('socket:') && op.writes[k] === 'accepted').length;
+    entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;
+    const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
+      ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
+    entry.check = { observed: op.latestGear, freshReads: op.freshReads, equips: op.equips, snapshotSent:!!(op.submittedAt || op.writes.save),
+      expectedIds: op.selection.itemIds, kind: op.retryAfterMs ? 'throttle' : result.status === 'saved' ? 'confirmed' :
+        result.status === 'blocked' ? 'blocked' : op.equips?.at(-1)?.items.some(r => r.code && r.code !== 1) ? 'rejected' :
+        op.writes.save || 'waitingForReadback' in result ? 'readback' : 'continuing' };
+    if (result.status === 'saved') op.completed = true;
+    await journal.persist();
+    if (result.status === 'saved') {
+      if ('readback' in result && result.readback) {
+        entry.verifiedPlugs = result.readback.confirmedPlugs;
+        entry.unreportedPlugs = result.readback.unreportedPlugs;
+      }
+      if ('profileMintedAt' in result) entry.confirmedMint = result.profileMintedAt;
+      entry.stage = 'confirmed';
+      entry.status = 'confirmed';
+      entry.reason = undefined;
+      entry.ended = Date.now();
+      b.index++;
+      if (b.index === b.entries.length) stopBatch(b, 'completed');
+      else b.next = Date.now();
+    } else if ('waitingForReadback' in result && result.waitingForReadback) {
+      wait(reason, result.retryAfterMs);
+    } else if (result.status === 'continue') {
+      entry.reason = undefined;
+      entry.waits = 0;
+      b.next = Date.now();
+    } else if (op.writes.save || op.retryAfterMs) {
+      const ms = Math.max(op.retryAfterMs ?? 0, 2000);
+      delete op.retryAfterMs;
+      await journal.persist();
+      wait(reason, ms);
+    } else {
+      entry.status = 'blocked';
+      entry.reason = reason;
+      stopBatch(b, 'blocked', reason);
+    }
+  } catch (error) {
+    entry.writes = {...op.writes};
+    entry.vaulted = op.vaulted;
+    if (op.writes.save) entry.stage = 'readback';
+    entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,
+      snapshotSent:!!(op.submittedAt || op.writes.save), kind:error instanceof BungieRejection?'rejected':'readback' };
+    if (error instanceof PendingProfile) {
+      entry.freshness = error.details;
+      return wait(error.message,2000);
+    }
+    if (error instanceof BungieRejection && error.code===1642) {
+      entry.stage = 'transfer';
+      entry.recovery = 'Inventory full (1642). Rechecking locations and capacity before retrying approved transfers.';
+      if (!Object.values(op.spaceRejections ?? {}).some(count=>count>=2)) return wait(entry.recovery,2000);
+    }
+    if (error instanceof BungieThrottle) {
+      entry.check.kind='throttle';
+      return wait(error.message,error.retryAfterMs);
+    }
+    entry.status = 'blocked';
+    entry.reason = error instanceof Error ? error.message : 'Build interrupted. Check current gear.';
+    stopBatch(b, 'blocked', entry.reason);
+  }
+}

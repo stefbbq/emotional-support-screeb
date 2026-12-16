@@ -1,0 +1,188 @@
+import { BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
+import { inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
+import { socketChoices, type SocketChange } from '../planning/sockets.ts';
+import { dispatch, type Journal } from './operations.ts';
+import { assessPiece } from '../planning/armor-advice.ts';
+import { armorMod } from '../planning/armor.ts';
+import { delay, message } from '../../shared/runtime.ts';
+
+export function socketKey(change: SocketChange) {
+  return 'socket:' + change.itemId + ':' + change.socketIndex;
+}
+
+export async function planBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  changes: SocketChange[], profile: GearProfile, plannedItems: string[] = [], journal?: Journal) {
+  const target = requireCharacter(profile, characterId);
+  // GetItem can retain the previous owner after a transfer. Use the character inventory for location.
+  const carriedItems = new Set([
+    ...(profile.characterEquipment?.data?.[characterId]?.items ?? []),
+    ...(profile.characterInventories?.data?.[characterId]?.items ?? []),
+  ].filter((item) => item.bucketHash !== postmasterBucket).map((item) => item.itemInstanceId));
+  for (const id of plannedItems) carriedItems.add(id);
+  const itemIds = [...new Set(changes.map(({ itemId }) => itemId))].filter((id) => carriedItems.has(id));
+  const loaded = new Map(await Promise.all(itemIds.map(async (id) => {
+    const item = await client.item<ItemDetails>(membership, id, [300, 305, 307, 310]);
+    const hash = item.item?.data?.itemHash;
+    const definition = hash ? await client.definition(itemDefinition, hash) : undefined;
+    return [id, { item, definition }] as const;
+  })));
+  const seen = new Set<string>();
+  const plan = [];
+  const problems = [];
+  // GetItem may lag a successful insert. Keep same-item dependencies (including
+  // energy costs) together, but let other equipped pieces make progress.
+  const pending = [];
+  const deferred = new Set<string>();
+  if (journal) for (const change of changes) {
+    const key = socketKey(change);
+    const sent = journal.data.writes[key];
+    if (!sent) continue;
+    const socket = loaded.get(change.itemId)?.item.sockets?.data?.sockets[change.socketIndex];
+    if (!socket || socket.plugHash === change.plugHash) continue;
+    if (journal.data.previousPlugs?.[key] !== (socket.plugHash ?? null)) {
+      problems.push({ ...change, reason: 'The socket now holds a different plug than the preview or requested change. Preview again.' });
+      continue;
+    }
+    pending.push({ ...change, sent });
+    deferred.add(change.itemId);
+  }
+  for (const change of changes) {
+    if (deferred.has(change.itemId)) continue;
+    const row = loaded.get(change.itemId);
+    const name = row?.definition?.displayProperties?.name;
+    const socket = row?.item.sockets?.data?.sockets[change.socketIndex];
+    const key = `${change.itemId}:${change.socketIndex}`;
+    if (seen.has(key)) { problems.push({ ...change, reason: 'A socket can only have one requested plug per batch.' }); continue; }
+    seen.add(key);
+    if (!row?.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
+      problems.push({ ...change, name, reason: 'Choose weapon, armor, or subclass gear on the selected character.' });
+      continue;
+    }
+    if (row.definition.classType !== undefined && row.definition.classType < 3 && row.definition.classType !== target.classType) {
+      problems.push({ ...change, name, reason: 'This item is for a different class.' });
+      continue;
+    }
+    if (!socket || socket.isVisible === false) {
+      problems.push({ ...change, name, reason: 'This socket is unavailable. Equip any prerequisite aspects first and inspect it again.' });
+      continue;
+    }
+    const options = await socketChoices(client, row.definition, row.item, profile, characterId, change.socketIndex);
+    const choice = options.find(({ plugHash }) => plugHash === change.plugHash);
+    if (!choice) {
+      const alternatives = options.filter(o=>o.canInsert===true && o.source!=='installed')
+        .slice(0,4).map(o=>({plugHash:o.plugHash,source:o.source}));
+      problems.push({ ...change, name, alternatives, reason: 'Bungie did not list this option on the owned item or its socket. Check the roll, unlock, and socket index.' });
+      continue;
+    }
+    const before = armorMod(socket.plugHash), after = armorMod(change.plugHash);
+    const mod = row.definition.itemType === 2 && after && before ?
+      { from: before.name, to: after.name, cost: after.cost, delta: after.cost - before.cost } : undefined;
+    if (mod && socket.plugHash !== change.plugHash && (choice.source === 'definition' || choice.canInsert !== true ||
+        choice.failureIndexes?.length || socket.isEnabled === false)) {
+      problems.push({ ...change, name, reason: 'The armor mod is not currently insertable on this item.' });
+      continue;
+    }
+    plan.push({ ...change, name, mod, previousPlug: socket.plugHash ?? null, canInsert: choice.canInsert,
+      failureIndexes: choice.failureIndexes, alreadyInstalled: socket.plugHash === change.plugHash });
+  }
+  const armor = [];
+  for (const [itemId, row] of loaded) {
+    const requested = changes.filter(c => c.itemId === itemId && armorMod(c.plugHash) &&
+      row.item.sockets?.data?.sockets[c.socketIndex]?.plugHash !== c.plugHash);
+    if (requested.length && row.definition?.itemType === 2 && !deferred.has(itemId)) {
+      const report = await assessPiece(client, membership, characterId, profile, itemId, row.item, row.definition,
+        requested, plannedItems, !journal);
+      armor.push(report);
+      if (report.issues.includes('unverified_cost'))
+        problems.push({ itemId, reason: 'Cannot verify the armor mod energy budget. Inspect the item before applying.' });
+    }
+    const mods = plan.filter(p => p.itemId === itemId && p.mod && !p.alreadyInstalled);
+    if (!mods.length) continue;
+    const energy = row.item.instance?.data?.energy ?? profile.itemComponents?.instances?.data?.[itemId]?.energy;
+    const delta = mods.reduce((sum, p) => sum + p.mod!.delta, 0);
+    if (!energy || !Number.isFinite(energy.energyUsed) || !energy.energyCapacity ||
+        energy.energyUsed + delta > energy.energyCapacity || energy.energyUsed + delta < 0) {
+      problems.push({ itemId, reason: 'Cannot fit these armor mods within the reported energy budget.', energy, delta });
+    }
+  }
+  // Free energy before spending it. Preserve the order of prerequisite subclass plugs.
+  plan.sort((a, b) => (a.mod?.delta ?? 0) - (b.mod?.delta ?? 0));
+  return { ready: problems.length === 0, plan, problems, pending, armor };
+}
+
+export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  changes: SocketChange[], preview: boolean, journal?: Journal) {
+  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 103, 300, 304, 305]);
+  const prepared = await planBuildSockets(client, membership, characterId, changes, profile, [], journal);
+  if (prepared.pending.length) return {complete:false,pending:prepared.pending,installed:[],retryAfterMs:2000};
+  if (preview || !prepared.ready) return { preview, ...prepared };
+  if (journal) journal.data.previousPlugs ??= Object.fromEntries(prepared.plan.map(p=>[socketKey(p),p.previousPlug]));
+  const result = await writeBuildSockets(client, membership, characterId, prepared.plan, Infinity, Infinity, journal);
+  if (journal && result.complete) {
+    const check = await planBuildSockets(client,membership,characterId,changes,profile,[],journal);
+    journal.data.completed = check.ready && !check.pending.length && check.plan.every(p=>p.alreadyInstalled);
+    await journal.persist();
+    if (!journal.data.completed) return {...result,complete:false,pending:check.pending,retryAfterMs:2000};
+  }
+  return result;
+}
+
+export async function writeBuildSockets(client: BungieClient, membership: Membership, characterId: string,
+  plan: Awaited<ReturnType<typeof planBuildSockets>>['plan'], maxWrites = Infinity, deadline = Infinity, journal?: Journal) {
+  // Avoid stranding the last mod of every item at a work-slice boundary.
+  // The input already releases energy before spending it on each item.
+  const pending = plan.filter((change) => !change.alreadyInstalled);
+  if (journal) {
+    const order = new Map([...new Set(pending.map(c => c.itemId))].map((id, i) => [id, i]));
+    pending.sort((a, b) => order.get(a.itemId)! - order.get(b.itemId)!);
+  }
+  const installed: typeof pending = [];
+  const deferred = new Set<string>();
+  let nextWriteAt = 0;
+  const insert = (change: SocketChange) => dispatch(client, journal, socketKey(change), '/Destiny2/Actions/Items/InsertSocketPlugFree/', {
+    characterId, membershipType: membership.membershipType, itemId: change.itemId,
+    plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
+  });
+  for (const change of pending.slice(0, maxWrites)) {
+    if (Date.now() >= deadline || nextWriteAt >= deadline) break;
+    if (deferred.has(change.itemId)) continue;
+    try {
+      const wait = nextWriteAt - Date.now();
+      if (wait > 0) await delay(wait);
+      // Wait for an energy-releasing swap to become visible before a
+      // dependent increase. Unrelated pieces may continue in this slice.
+      if (change.mod && change.mod.delta > 0) {
+        const freed = installed.filter(p => p.itemId === change.itemId && p.mod && p.mod.delta < 0);
+        if (freed.length) {
+          const live = await client.item<ItemDetails>(membership, change.itemId, [305, 310]);
+          const sockets = live.sockets?.data?.sockets;
+          if (freed.some(p => sockets?.[p.socketIndex]?.plugHash !== p.plugHash)) {
+            deferred.add(change.itemId);
+            continue;
+          }
+          const current = sockets?.[change.socketIndex];
+          const choice = live.reusablePlugs?.data?.plugs[change.socketIndex]?.find(c => c.plugItemHash === change.plugHash);
+          if (current?.plugHash !== change.previousPlug || current?.isEnabled === false ||
+              choice?.canInsert === false || choice?.insertFailIndexes?.length)
+            throw new Error('Mod eligibility changed after freeing energy. Inspect the piece before continuing.');
+        }
+      }
+      nextWriteAt = Date.now() + 550;
+      try {
+        await insert(change);
+      } catch (error) {
+        // This rejection means Bungie did not run the write. A timeout can have an unknown outcome.
+        if (!(error instanceof BungieThrottle) || error.retryAfterMs > 2000 || Date.now() + error.retryAfterMs >= deadline) throw error;
+        await delay(error.retryAfterMs);
+        nextWriteAt = Date.now() + 550;
+        await insert(change);
+      }
+      installed.push(change);
+    } catch (error) {
+      return { complete: false, installed, failed: { ...change, error: message(error) }, recheckSockets: true };
+    }
+  }
+  const remaining = pending.length - installed.length;
+  return { complete: remaining === 0, installed, remaining, waitingForEnergy: deferred.size,
+    alreadyInstalled: plan.filter((change) => change.alreadyInstalled) };
+}

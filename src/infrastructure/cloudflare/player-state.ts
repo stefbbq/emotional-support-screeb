@@ -1,0 +1,161 @@
+import { DurableObject } from 'cloudflare:workers';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { LiveBungieClient, type BungieClient, type DefinitionCache } from '../bungie/bungie.ts';
+import { BatchRunner } from '../storage/batch-runner.ts';
+import type { LootState } from '../../application/loot/loot.ts';
+import { createDestinyMcp, type ToolContext } from '../../interfaces/mcp/tools.ts';
+import { handleMcp } from '../../interfaces/mcp/mcp-tasks.ts';
+import { ReviewClient } from '../bungie/review-client.ts';
+import { collectExpired, indexExpiry } from '../storage/expiry.ts';
+import { profileReaders, playerReads, type EvidenceStore } from '../cache/player-reads.ts';
+
+// Keep only a revocation cutoff while old grants could still be presented from KV.
+export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
+const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
+
+export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOURCE: string; ONBOARDING_SESSION_KEY: string }> extends DurableObject<Env> {
+  private queue: Promise<void> = Promise.resolve();
+  protected readonly definitions: DefinitionCache = new Map();
+  protected abstract resolveBatch(token: string, since: number): Promise<BungieClient>;
+  private readonly cache = playerReads();
+  private evidence(since:number): EvidenceStore {
+    return {
+      update: (key, reduce) => this.ctx.storage.transaction(async tx => {
+        const cutoff = await tx.get<number>('revokedThrough');
+        if (cutoff !== undefined && since <= cutoff) throw new Error('Connection revoked.');
+        const previous = await tx.get<Parameters<typeof reduce>[0]>(key);
+        const value = reduce(previous);
+        if (previous !== value && (value.mint || value.lastWrite)) {
+          if (previous && previous.expiresAt > Date.now()+1800000) value.expiresAt = previous.expiresAt;
+          await indexExpiry(tx,key,value,previous);
+          await tx.put(key,value);
+        }
+        return value;
+      }),
+    };
+  }
+  private readonly runner = new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
+    run => this.serialize(run), since => this.authorized(since), async (token, since) => profileReaders(await this.resolveBatch(token, since),this.cache,this.evidence(since),String(since)).fresh);
+
+  serialize<T>(run: () => Promise<T>): Promise<T> {
+    const task = this.queue.then(run);
+    this.queue = task.then(() => undefined, () => undefined);
+    return task;
+  }
+
+  getLoot(key: string) {
+    return this.ctx.storage.get<LootState>(key);
+  }
+
+  async storeLoot(key: string, value: LootState) {
+    await this.ctx.storage.transaction(async tx => {
+      await indexExpiry(tx,key,value,await tx.get<LootState>(key));
+      await tx.put(key,value);
+    });
+  }
+
+  async authorized(since: number) {
+    const cutoff = await this.ctx.storage.get<number>('revokedThrough');
+    return cutoff === undefined || since > cutoff;
+  }
+
+  async hasLootHistory() {
+    const records = await this.ctx.storage.list<LootState>({ prefix: 'loot:' });
+    return [...records.values()].some(record => record.expiresAt > Date.now());
+  }
+
+  async clearPlayerData(disconnect: boolean, signedInAt: number) {
+    return this.serialize(async () => {
+      if (!await this.authorized(signedInAt)) return false;
+      this.cache.invalidate();
+      const storage = this.ctx.storage;
+      await storage.transaction(async tx => {
+        const keys = await tx.list({ prefix: 'loot:' });
+        if (keys.size) await tx.delete([...keys.keys()]);
+        for (const [index,key] of await tx.list<string>({prefix:'expiry:'})) if (disconnect || key.startsWith('loot:')) await tx.delete(index);
+        if (disconnect) {
+          const now = Date.now();
+          await tx.put('revokedThrough', now);
+          const plans = await tx.list({ prefix: 'plan:' });
+          if (plans.size) await tx.delete([...plans.keys()]);
+          const receipts = await tx.list({prefix:'receipt:'});
+          if (receipts.size) await tx.delete([...receipts.keys()]);
+          for (const prefix of ['reserved:', 'evidence:']) {
+            const ids = [...(await tx.list({prefix})).keys()];
+            if (ids.length) await tx.delete(ids);
+          }
+          await this.runner.clear(tx);
+          await tx.setAlarm(now + cutoffLifetime);
+        }
+      });
+      return true;
+    });
+  }
+
+  async alarm() {
+    await this.serialize(async () => {
+      const queueNext = await this.runner.tick();
+      const now = Date.now();
+      const expired: string[] = [];
+      let next = Math.min(queueNext, await collectExpired(this.ctx.storage, now));
+      const reviewExpires = await this.ctx.storage.get<number>('reviewExpires');
+      if (reviewExpires !== undefined) {
+        if (reviewExpires <= now) expired.push('review', 'reviewExpires');
+        else next = Math.min(next, reviewExpires);
+      }
+      const cutoff = await this.ctx.storage.get<number>('revokedThrough');
+      if (cutoff !== undefined) {
+        if (cutoff + cutoffLifetime <= now) expired.push('revokedThrough');
+        else next = Math.min(next, cutoff + cutoffLifetime);
+      }
+      if (expired.length) await this.ctx.storage.delete(expired);
+      if (Number.isFinite(next)) await this.ctx.storage.setAlarm(next);
+    });
+  }
+
+  async fetch(request: Request) {
+    // Only the main Worker holds the binding. It supplies the verified grant for this request.
+    const accessToken = request.headers.get('x-screeb-bungie-token');
+    const review = request.headers.get('x-screeb-review');
+    if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: 401 });
+    const canWrite = request.headers.get('x-screeb-write') === '1';
+    const since = Number(request.headers.get('x-screeb-authorized-at'));
+    if (!await this.authorized(since)) return new Response('Connection revoked', { status: 401 });
+    const expires = since + grantLifetimeSeconds * 1000;
+    if (review && !await this.ctx.storage.get('reviewExpires')) {
+      await this.ctx.storage.transaction(async tx => {
+        await tx.put('reviewExpires', expires);
+        await tx.setAlarm(expires);
+      });
+    }
+    const base = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
+      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions);
+    const { fresh:client, browse } = profileReaders(base,this.cache,this.evidence(since),JSON.stringify([review,since,canWrite]));
+    const plans = this.runner.plans(since);
+    const services: ToolContext = {
+      ...plans,
+      batch: this.runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
+      storePlan: async (id, value) => {
+        if (!canWrite) throw new Error('Gear permission required.');
+        await plans.storePlan(id, value);
+      },
+      getLoot: key => this.getLoot(key),
+      storeLoot: (key, value) => this.storeLoot(key, review ? { ...value, expiresAt: Math.min(value.expiresAt, expires) } : value),
+      // Recheck queued operations after any intervening account deletion.
+      serialize: run => this.serialize(async () => {
+        if (!await this.authorized(since)) throw new Error('Connection revoked.');
+        return run();
+      }),
+    };
+    return handleMcp(request,services.batch,canWrite,Boolean(review),async (message,native) => {
+      const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review),native,browse);
+      const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+      try {
+        await server.connect(transport);
+        return await transport.handleRequest(message);
+      } finally {
+        await server.close();
+      }
+    });
+  }
+}

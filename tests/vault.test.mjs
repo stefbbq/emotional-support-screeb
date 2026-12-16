@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BungieClient } from '../src/bungie.ts';
-import { previewBatch, PreviewBlocked, stepBatch, summary, receipt } from '../src/batch.ts';
-import { BatchRunner } from '../src/batch-runner.ts';
-import { vaultBucket } from '../src/vault.ts';
-import { equipBuild } from '../src/crafting.ts';
+import { BungieClient, BungieRejection } from '../src/infrastructure/bungie/bungie.ts';
+import { previewBatch, PreviewBlocked, stepBatch, summary, receipt } from '../src/application/queue/batch.ts';
+import { BatchRunner } from '../src/infrastructure/storage/batch-runner.ts';
+import { vaultBucket } from '../src/application/planning/vault.ts';
+import { equipBuild } from '../src/application/execution/equip.ts';
 
 const kinetic=1498876634, energy=2465295065;
 const member={membershipType:3,membershipId:'99'};
@@ -61,7 +61,7 @@ function fixture(capacity=2,maxVault=20) {
       actions.push('save '+(body.loadoutIndex+1));
     }
   }();
-  return {client,actions,carried,vault,equipped,other,loadouts,item,db,
+  return {client,store,actions,carried,vault,equipped,other,loadouts,item,db,
     preview:(builds,keep)=>previewBatch(client,member,'1',builds,1,store,keep),
     step:async b=>{b.status='running';await stepBatch(b,client,store);}};
 }
@@ -104,20 +104,14 @@ test('start needs approval of the pinned moves, and a changed plan cannot run',a
   assert.deepEqual(actions,[]);
 });
 
-test('protect named items, favor gear not needed later and re-fetch when reuse is unavoidable',async()=>{
-  const {preview,carried,item,step,actions}=fixture();
+test('protect named items and gear required in later builds',async()=>{
+  const {preview,carried,item,actions}=fixture();
   carried.push(item(3));
   const builds=[build(3,10),build(4,2)];
   const {previews}=await preview(builds);
   assert.equal(previews[0].vaultMoves[0].itemId,'3');
-  const protectedPlan=await preview(builds,['3']);
-  assert.equal(protectedPlan.previews[0].vaultMoves[0].usedAgain,true);
-  assert.equal(protectedPlan.previews[1].gear.find(i=>i.itemId==='2').from,'vault');
-  protectedPlan.batch.vaultApproved=true;
-  await step(protectedPlan.batch);
-  await step(protectedPlan.batch);
-  assert.equal(protectedPlan.batch.status,'completed');
-  assert.deepEqual(actions,['vault 2','pull 10','save 3','vault 1','pull 2','save 4']);
+  await assert.rejects(preview(builds,['3']),PreviewBlocked);
+  assert.deepEqual(actions,[]);
 });
 
 test('a missing transfer response only polls, then resumes without another deposit',async()=>{
@@ -214,4 +208,135 @@ test('a destination filled between execution and deposit cancels the move',async
   assert.equal(batch.status,'blocked');
   assert.match(batch.reason,/Destination changed/);
   assert.deepEqual(actions,[]);
+});
+
+function simulateRunner(f,batch) {
+  const rows = new Map([['buildQueue',structuredClone(batch)]]);
+  for (const [id,value] of f.db) rows.set('plan:1:'+id,value);
+  let alarm=null;
+  const storage={
+    get:async key=>structuredClone(rows.get(key)),
+    put:async (key,value)=>rows.set(key,structuredClone(value)),
+    delete:async key=>{for(const k of Array.isArray(key)?key:[key]) rows.delete(k);},
+    list:async ({prefix})=>new Map([...rows].filter(([key])=>key.startsWith(prefix))),
+    transaction:async fn=>fn(storage),
+    getAlarm:async()=>alarm,setAlarm:async v=>{alarm=v;},
+  };
+  const create=()=>new BatchRunner(storage,Buffer.alloc(32).toString('base64url'),run=>run(),async()=>true,async()=>f.client);
+  const runner=create();
+  const tools=runner.tools(1,f.client,'demo',true);
+  const tick=async(restart=false)=>{
+    rows.get('buildQueue').next=0;
+    await (restart?create():runner).tick();
+    return tools.status();
+  };
+  return {rows,tools,tick,runner};
+}
+
+test('slot 3 confirmed, 1642 on slot 4 replans without silently moving anything',async()=>{
+  const f=fixture(3);
+  const {batch}=await f.preview([build(3,10),build(4,11)],['2']);
+  const {tools,tick,runner}=simulateRunner(f,batch);
+  await tools.control(batch.id,'start');
+  await tick();
+  const send=f.client.request.bind(f.client);
+  let refused=false;
+  f.client.request=async(path,body)=>{
+    if(!refused && body?.itemId==='11'){
+      refused=true;
+      f.carried.push(f.item(30));
+      throw new BungieRejection('DestinyNoRoomInDestination',1642);
+    }
+    return send(path,body);
+  };
+  const waiting=await tick();
+  assert.equal(waiting.status,'running');
+  assert.match(waiting.builds[1].reason,/1642/);
+  const blocked=await tick(true);
+  assert.equal(blocked.status,'blocked');
+  assert.deepEqual(blocked.outcome.confirmedSlots,[3]);
+  assert.deepEqual(blocked.outcome.outstandingSlots,[4]);
+  assert.equal(blocked.decision.slot,4);
+  assert.equal(blocked.decision.snapshotSent,false);
+  assert.ok(blocked.decision.proposedMoves.length);
+  assert.notEqual(blocked.decision.proposedMoves[0].itemId,'2');
+  assert.deepEqual(f.actions,['pull 10','save 3']);
+  await assert.rejects(tools.control(batch.id,'revise','wrong'),/superseded/);
+  const next=await tools.control(batch.id,'revise',blocked.decision.revision);
+  assert.equal(next.status,'preview');
+  assert.deepEqual(next.previousConfirmed,[3]);
+  assert.equal(next.preview[0].slot,4);
+  assert.equal(next.requiresVaultApproval,true);
+  await assert.rejects(tools.control(next.batchId,'start'),/approveVaultMoves/);
+  await tools.control(next.batchId,'start',undefined,true);
+  const finished=await tick();
+  assert.deepEqual(finished.outcome.confirmedSlots,[3,4]);
+  await runner.tick();
+  assert.equal(f.actions.filter(a=>a==='save 3').length,1);
+  assert.equal(f.actions.filter(a=>a==='save 4').length,1);
+  assert.equal((await tools.task(blocked.decision.revision,false)).status,'blocked');
+});
+
+test('1642 after an intermediate vault hop retries only the rejected withdrawal once',async()=>{
+  for(const repeated of [false,true]) {
+    const f=fixture(2);
+    f.other.push(f.item(70));
+    const {batch}=await f.preview([build(4,70)]);
+    const send=f.client.request.bind(f.client);
+    let attempts=0;
+    f.client.request=async(path,body)=>{
+      if(body?.transferToVault===false && (++attempts===1 || repeated))throw new BungieRejection('No space (1642)',1642);
+      return send(path,body);
+    };
+    await f.step(batch);
+    assert.deepEqual(f.actions,['vault 70']);
+    await f.step(batch);
+    assert.equal(batch.status,repeated?'blocked':'completed');
+    assert.equal(attempts,2);
+    assert.equal(f.actions.filter(a=>a==='vault 70').length,1);
+    assert.equal(f.actions.includes('save 4'),!repeated);
+  }
+});
+
+test('a stopped decision can be revised, skipped, cancelled or retried with a new run ID',async()=>{
+  for (const action of ['skip','revise','cancel','resume']) {
+    const f=fixture(4);
+    const {batch}=await f.preview([build(4,10),build(5,11)]);
+    const {tools}=simulateRunner(f,batch);
+    await tools.control(batch.id,'start');
+    const stopped=await tools.control(batch.id,'pause');
+    const {revision,choices}=stopped.decision;
+    assert.ok(choices.includes(action));
+    const result=await tools.control(batch.id,action,revision,false,action==='revise'?build(4,12):undefined);
+    if(action==='cancel') assert.equal(result.status,'cancelled');
+    else if(action==='resume') {
+      assert.equal(result.status,'running');
+      assert.notEqual(result.outcome.run.id,revision);
+      await assert.rejects(tools.control(batch.id,'cancel',revision),/ended/);
+    } else {
+      assert.equal(result.status,'preview');
+      assert.notEqual(result.batchId,batch.id);
+      assert.deepEqual(result.preview.map(p=>p.slot),action==='skip'?[5]:[4,5]);
+      if(action==='revise')assert.ok(result.preview[0].gear.some(g=>g.itemId==='12'));
+      await assert.rejects(tools.control(batch.id,'resume'),/superseded/);
+    }
+    assert.deepEqual(f.actions,[]);
+  }
+});
+
+test('a matching direct snapshot while paused is verified without a second save',async()=>{
+  const f=fixture();
+  const {batch}=await f.preview([build(3,1)]);
+  const {rows,tools,tick}=simulateRunner(f,batch);
+  await tools.control(batch.id,'start');
+  const paused=await tools.control(batch.id,'pause');
+  const op=rows.get('plan:1:'+batch.entries[0].id);
+  f.loadouts[2]={...op.presets,items:structuredClone(f.equipped)};
+  rows.set('plan:1:direct',{...op,batchId:undefined,submittedAt:Date.now(),writes:{save:'accepted'},
+    savedItems:op.selection.itemIds,completed:true});
+  await tools.control(batch.id,'resume',paused.decision.revision);
+  const done=await tick(true);
+  assert.equal(done.status,'completed',done.reason);
+  assert.deepEqual(done.outcome.confirmedSlots,[3]);
+  assert.deepEqual(f.actions,[]);
 });

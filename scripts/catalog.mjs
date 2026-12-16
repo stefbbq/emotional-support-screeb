@@ -47,6 +47,6 @@ if (Object.keys(gear).length < 5000 || !plugs[2321824287]?.[2]) throw Error('Inc
 const rows = data => Object.entries(data).map(([key, value]) => JSON.stringify(key) + ':' + JSON.stringify(value)).join(',\n');
 const out = '{"version":' + JSON.stringify(manifest.version) + ',\n"gear":{\n' + rows(gear) +
   '\n},\n"plugs":{\n' + rows(plugs) + '\n},\n"other":' + JSON.stringify(other) + '}\n';
-await writeFile('src/catalog.json', out);
-await writeFile('src/mod-costs.json', '{\n' + rows(costs) + '\n}\n');
+await writeFile('src/domain/inventory/catalog.json', out);
+await writeFile('src/domain/builds/mod-costs.json', '{\n' + rows(costs) + '\n}\n');
 console.log(manifest.version, Object.keys(gear).length, 'items', Object.keys(plugs).length, 'plugs', out.length, 'characters');

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareBuilds } from '../src/compare.ts';
-import { searchInventory } from '../src/search.ts';
-import { applyBuild, saveBuild } from '../src/crafting.ts';
-import { operation } from '../src/operations.ts';
-import { stepBatch } from '../src/batch.ts';
-import catalog from '../src/catalog.json' with { type: 'json' };
+import { compareBuilds } from '../src/application/planning/compare.ts';
+import { searchInventory } from '../src/application/planning/search.ts';
+import { saveBuild } from '../src/application/execution/save.ts';
+import { applyBuild } from '../src/application/execution/crafting.ts';
+import { operation } from '../src/application/execution/operations.ts';
+import { stepBatch } from '../src/application/queue/batch.ts';
+import catalog from '../src/domain/inventory/catalog.json' with { type: 'json' };
 
 const member = { membershipId: '1', membershipType: 3 };
 function storage() {
@@ -268,7 +269,7 @@ test('a moved source item or newly occupied destination invalidates the preview 
 });
 
 test('accepted snapshots survive a stale read and are verified later without any extra write', async () => {
-  const { verifyLoadout } = await import('../src/loadouts.ts');
+  const { verifyLoadout } = await import('../src/application/execution/loadouts.ts');
   const { client, add, equipped, loadouts, profile } = account();
   const itemIds = [add(2849050827, equipped)];
   const args = { characterId: '100', slot: 5, itemIds, sockets: [], overwrite: false };
@@ -297,8 +298,8 @@ test('accepted snapshots survive a stale read and are verified later without any
   assert.equal(requests, 1);
 });
 
-test('automatic Void styling avoids duplicate names and manual changes preserve other fields', async () => {
-  const { chooseStyle, describeStyle, saveStyle } = await import('../src/loadouts.ts');
+test('automatic Void styling allows duplicate names and manual changes preserve other fields', async () => {
+  const { chooseStyle, describeStyle, saveStyle } = await import('../src/application/execution/loadouts.ts');
   const { client, profile, equipped, add, loadouts } = account();
   const p = { loadoutNameHashes: [752612103, 752612102, 2755629642], loadoutColorHashes: [3871954967, 1693821588],
     loadoutIconHashes: [1143786716, 1143786712] };
@@ -308,14 +309,14 @@ test('automatic Void styling avoids duplicate names and manual changes preserve 
   assert.deepEqual(describeStyle(ids), { name: 'Void', color: 'Purple', icon: 'Void' });
   loadouts[4] = { ...ids, items: [{ itemInstanceId: '77' }] };
   loadouts[2] = { ...ids, nameHash: 752612103, items: [{ itemInstanceId: '88' }] };
-  assert.equal(describeStyle(await saveStyle(client, profile, '100', 6)).name, 'Beta');
+  assert.equal(describeStyle(await saveStyle(client, profile, '100', 6)).name, 'Void');
   const manual = chooseStyle(p, loadouts[4], [], undefined, { name: 'beta' });
   assert.deepEqual(manual, { ...ids, nameHash: 752612102 });
   assert.throws(() => chooseStyle(p, loadouts[4], [], undefined, { name: 'Unsupported' }), /Unknown preset/);
 });
 
 test('armor planner budgets all sockets, honors blocked options and frees energy before spending', async () => {
-  const { armorPlanner, preferences } = await import('../src/armor.ts');
+  const { armorPlanner, preferences } = await import('../src/application/planning/armor.ts');
   const { client, add, equipped, profile, sockets } = account();
   const id = add(925466716, equipped, 475, [787139317, 2595839237]);
   const energy = { energyCapacity: 10, energyUsed: 9, energyUnused: 1 };

@@ -321,7 +321,10 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const paused=(await modern(chat,'tools/call',start(next.batchId))).result;
   await call(chat,'control_build_queue',{batchId:next.batchId,action:'pause'});
   const earlier={taskId:paused.taskId};
-  assert.equal((await modern(chat,'tasks/get',earlier)).result.status,'failed');
+  const pauseResult=(await modern(chat,'tasks/get',earlier)).result;
+  assert.equal(pauseResult.status,'completed');
+  assert.equal(pauseResult.result.isError,false);
+  assert.equal(JSON.parse(pauseResult.result.content[0].text).status,'paused');
   const resumed=(await modern(chat,'tools/call',start(next.batchId,'resume'))).result;
   assert.notEqual(paused.taskId,resumed.taskId);
   await modern(chat,'tasks/cancel',earlier);

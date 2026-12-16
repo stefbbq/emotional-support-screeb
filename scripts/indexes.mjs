@@ -71,7 +71,7 @@ export async function buildIndexes(read, manifest, items, perks) {
     if (cat === 'enhancements.v2_general' && bonuses.length === 1 && !bonuses[0][2]) data.mods[d.hash] = bonuses[0].slice(0,2);
   }
   if (!Object.keys(data.titles).length || !Object.keys(data.collections).length) throw Error('Missing progression index');
-  await writeFile('src/indexes.json', JSON.stringify(data).replaceAll('],"','],\n"') + '\n');
+  await writeFile('src/domain/progression/indexes.json', JSON.stringify(data).replaceAll('],"','],\n"') + '\n');
 }
 
 const revision = '517a2050d7c385ad41e99bcd285ea09059bbba13';
@@ -107,6 +107,6 @@ async function wishlist() {
   const rows = {};
   for (const [id,{codes,rolls}] of items) rows[id] = [[...codes.keys()].join(','),[...rolls].map(([key,m])=>m+key).join('.')];
   if (items.size < 500) throw Error('Incomplete wishlist');
-  await writeFile('src/wishlist.json', JSON.stringify({revision,rows}).replaceAll('],"','],\n"')+'\n');
+  await writeFile('src/domain/loot/wishlist.json', JSON.stringify({revision,rows}).replaceAll('],"','],\n"')+'\n');
 }
 if (process.argv.includes('--wishlist')) await wishlist();

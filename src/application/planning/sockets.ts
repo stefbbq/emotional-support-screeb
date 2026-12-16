@@ -1,0 +1,114 @@
+import { type BungieClient, type Definition } from '../../domain/game.ts';
+import {
+  gearSummary, itemDefinition, type ItemStats, type GearProfile, type ItemDetails, type Plug,
+} from '../../domain/inventory/inventory.ts';
+
+async function namedStats(client: BungieClient, stats?: ItemStats) {
+  if (!stats) return [];
+  return Promise.all(Object.values(stats.stats).slice(0, 18).map(async ({ statHash, value }) => ({
+    hash: statHash,
+    name: (await client.definition('DestinyStatDefinition', statHash))?.displayProperties?.name,
+    value,
+  })));
+}
+
+export interface SocketChoice { plugHash: number; canInsert?: boolean; failureIndexes?: number[]; source: 'installed' | 'item' | 'unlocks' | 'definition' }
+export interface SocketChange { itemId: string; socketIndex: number; plugHash: number }
+
+function liveChoices(options: Plug[], source: 'item' | 'unlocks'): SocketChoice[] {
+  return options.map((plug) => ({ plugHash: plug.plugItemHash, canInsert: plug.canInsert,
+    failureIndexes: plug.insertFailIndexes?.length ? plug.insertFailIndexes : undefined, source }));
+}
+
+export async function socketChoices(
+  client: BungieClient,
+  definition: Definition,
+  item: ItemDetails,
+  profile: GearProfile,
+  characterId: string,
+  index: number,
+  resolveManifest = true,
+) {
+  const current = item.sockets?.data?.sockets[index]?.plugHash;
+  const entry = definition.sockets?.socketEntries?.[index];
+  const local = item.reusablePlugs?.data?.plugs[String(index)] ?? [];
+  const candidates = liveChoices(local, 'item');
+  const shared = entry?.reusablePlugSetHash;
+  const liveSets = shared ? [profile.profilePlugSets?.data?.plugs[shared],
+    profile.characterPlugSets?.data?.[characterId]?.plugs[shared]].flatMap((set) => set ?? []) : [];
+
+  // A random roll's manifest describes the entire perk pool. Only instance data confirms that roll.
+  if (definition.itemType !== 3) candidates.push(...liveChoices(liveSets, 'unlocks'));
+  const fixed = [entry?.singleInitialItemHash, ...(entry?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash)];
+  if (resolveManifest && shared && !local.length && !liveSets.length && definition.itemType !== 3) {
+    const set = await client.definition('DestinyPlugSetDefinition', shared);
+    fixed.push(...(set?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash));
+  }
+  for (const hash of fixed) {
+    if (hash) candidates.push({ plugHash: hash, source: 'definition' });
+  }
+
+  const unique = new Map<number, SocketChoice>();
+  for (const choice of candidates) {
+    const previous = unique.get(choice.plugHash);
+    if (!previous || (choice.canInsert === true && previous.source === 'unlocks')) unique.set(choice.plugHash, choice);
+  }
+  if (current) unique.set(current, { plugHash: current, canInsert: true, source: 'installed' });
+  return [...unique.values()];
+}
+
+async function describePlug(client: BungieClient, hash?: number | null) {
+  if (!hash) return null;
+  const plug = await client.definition(itemDefinition, hash);
+  let description = plug?.displayProperties?.description;
+  if (!description && /aspect|fragment|ability|trait|intrinsic/i.test(plug?.itemTypeDisplayName ?? '')) {
+    for (const perk of plug?.perks?.slice(0, 3) ?? []) {
+      description = (await client.definition('DestinySandboxPerkDefinition', perk.perkHash))?.displayProperties?.description;
+      if (description) break;
+    }
+  }
+  return { plugHash: hash, name: plug?.displayProperties?.name, type: plug?.itemTypeDisplayName,
+    description, category: plug?.plug?.plugCategoryIdentifier,
+    energyCost: plug?.plug?.energyCost?.energyCost };
+}
+
+export async function inspectItem(client: BungieClient, definition: Definition, item: ItemDetails,
+  profile: GearProfile, target: string, args: { socketIndex?: number; offset: number; limit: number }) {
+  const sockets = item.sockets?.data?.sockets ?? [];
+  const base = item.item?.data;
+  if (!base) throw new Error('Bungie did not return that item.');
+  const summary = gearSummary(base, definition, item.instance?.data);
+  const stats = namedStats(client, item.stats?.data);
+  const socketIndex = args.socketIndex;
+  if (socketIndex !== undefined) {
+    const socket = sockets[socketIndex];
+    if (!socket) throw new Error(`Bungie did not report socket ${socketIndex} on this item.`);
+    const options = await socketChoices(client, definition, item, profile, target, socketIndex);
+    const page = options.slice(args.offset, args.offset + args.limit);
+    const [current, optionsPage] = await Promise.all([describePlug(client, socket.plugHash),
+      Promise.all(page.map(async (choice) => ({ ...await describePlug(client, choice.plugHash), ...choice })))]);
+    return { item: summary, stats: await stats, socketIndex, visible: socket.isVisible, enabled: socket.isEnabled,
+      current, options: optionsPage,
+      nextOffset: args.offset + args.limit < options.length ? args.offset + args.limit : null };
+  }
+
+  const visible = sockets.map((socket, index) => ({ socket, index })).filter(({ socket }) => socket.isVisible !== false);
+  const selected = visible.slice(args.offset, args.offset + args.limit);
+  // Resolve every current plug and a bounded number of weapon alternatives within a Worker request.
+  const selectedHashes = new Set(selected.flatMap(({ socket }) => socket.plugHash ? [socket.plugHash] : []));
+  const choicesBySocket = await Promise.all(selected.map(({ index }) => socketChoices(client, definition, item, profile, target, index, false)));
+  const rolledChoices = choicesBySocket.map((choices) => definition.itemType === 3
+    ? choices.filter(({ source }) => source === 'item') : []);
+  for (const { plugHash } of rolledChoices.flat()) {
+    if (selectedHashes.size >= 24) break;
+    selectedHashes.add(plugHash);
+  }
+  const plugs = new Map(await Promise.all([...selectedHashes].map(async (hash) => [hash, await describePlug(client, hash)] as const)));
+  const rows = selected.map(({ socket, index }, position) => ({
+    socketIndex: index, enabled: socket.isEnabled, current: plugs.get(socket.plugHash ?? 0) ?? null,
+    alternatives: choicesBySocket[position].filter((choice) => choice.source !== 'installed').length,
+    rolledOptions: rolledChoices[position].map(({ plugHash, canInsert }) => ({ plugHash, name: plugs.get(plugHash)?.name, canInsert })),
+  }));
+  return { item: summary, stats: await stats, sockets: rows,
+    nextOffset: args.offset + args.limit < visible.length ? args.offset + args.limit : null };
+}

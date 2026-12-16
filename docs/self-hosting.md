@@ -17,9 +17,9 @@ The tests build the Worker locally and exercise authentication, inventory search
 | Start here | What it does |
 | --- | --- |
 | [src/index.ts](../src/index.ts) | Routes HTTP requests and manages OAuth grants. |
-| [src/tools.ts](../src/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
-| [src/bungie.ts](../src/bungie.ts) | Calls Bungie’s API. |
-| [src/player-state.ts](../src/player-state.ts) | Keeps each player’s operations and loot history separate. |
+| [src/interfaces/mcp/tools.ts](../src/interfaces/mcp/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
+| [src/infrastructure/bungie/bungie.ts](../src/infrastructure/bungie/bungie.ts) | Calls Bungie’s API. |
+| [src/infrastructure/cloudflare/player-state.ts](../src/infrastructure/cloudflare/player-state.ts) | Keeps each player’s operations and loot history separate. |
 | [tests/review.test.mjs](../tests/review.test.mjs) | Exercises the whole tool catalog against a simulated account. |
 
 ## Configure a separate deployment
@@ -58,6 +58,12 @@ npm run deploy
 For local development, copy [.dev.vars.example](../.dev.vars.example) to `.dev.vars`, populate the local values and run `npm run dev`. Keep credentials out of Git. Live sign-in needs a Bungie redirect URL matching the environment exactly.
 
 Check the deployed endpoint with the [first call example](../README.md#make-a-first-call), replacing the URL with your own. Confirm the character list with gear permission off before testing changes.
+
+## Code organization
+
+Game rules and data live in [domain](../src/domain). [Application workflows](../src/application) combine those rules with typed clients, a write journal and the queue. [Infrastructure](../src/infrastructure) provides the live and simulated clients, per-player state and cache. [HTTP and MCP adapters](../src/interfaces) validate requests and format results. The architecture test enforces the dependency direction.
+
+The queue stores its current collection under the existing Durable Object key. Version 2 adds protected items and decision metadata. Existing records are indexed for expiry on first use. Deployment leaves paused and blocked collections stopped. When diagnosing delays, compare the observed game timestamp, last write, pending item results and retry timing before attributing a delay to Bungie.
 
 ## Maintenance
 
