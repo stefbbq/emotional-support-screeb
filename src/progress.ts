@@ -2,13 +2,17 @@ import type { BungieClient } from './bungie.ts';
 import { classes, itemDefinition, requireCharacter, type Component, type GearComponents, type GearProfile } from './inventory.ts';
 import { prismaticProgress } from './prismatic.ts';
 
-interface RecordProgress { state: number; objectives?: Objective[] }
+interface RecordProgress { state: number; objectives?: Objective[]; intervalObjectives?: Objective[] }
 interface Records { records: Record<string, RecordProgress> }
 interface NodeProgress { progressValue: number; completionValue: number }
 interface Objective { objectiveHash: number; progress?: number; completionValue: number; complete: boolean; visible?: boolean }
 interface Quest { questHash: number; stepHash: number; stepObjectives: Objective[] }
-export interface Milestone { milestoneHash: number; startDate?: string; endDate?: string; activities?: { activityHash: number }[] }
+export interface Milestone { milestoneHash: number; startDate?: string; endDate?: string;
+  activities?: { activityHash: number; modifierHashes?: number[]; challenges?: { objective?: Objective }[] }[];
+  rewards?: { entries?: { earned?: boolean; redeemed?: boolean }[] }[] }
 export interface Profile extends GearProfile {
+  profileCollectibles?: Component<{ collectibles: Record<string, { state: number }> }>;
+  characterCollectibles?: Component<Record<string, { collectibles: Record<string, { state: number }> }>>;
   profile?: Component<{ currentGuardianRank?: number; renewedGuardianRank?: number }>;
   profileRecords?: Component<Records>;
   characterRecords?: Component<Record<string, Records>>;
@@ -28,15 +32,14 @@ function fraction(objectives: Objective[]) {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
 
-function counts(objectives: Objective[]) {
+export function counts(objectives: Objective[]) {
   return objectives.filter(o => o.visible !== false).map(o => ({
     progress: o.progress, target: o.completionValue, complete: o.complete,
     remaining: o.progress !== undefined && o.completionValue > 0 ? Math.max(0, o.completionValue - o.progress) : undefined,
   }));
 }
 
-export async function questPage(client: BungieClient, profile: Profile,
-  args: { characterId: string; offset: number; limit: number }, prioritize = false) {
+export function activeSteps(profile: Profile, args: { characterId: string }, prioritize = false) {
   const progress = profile.characterProgressions?.data?.[args.characterId];
   const steps = new Map<number, { objectives: Objective[]; questHash?: number }>();
   for (const quest of progress?.quests ?? []) {
@@ -52,6 +55,12 @@ export async function questPage(client: BungieClient, profile: Profile,
       if (!steps.has(Number(hash))) steps.set(Number(hash), { objectives });
     }
   }
+  return { steps, progress };
+}
+
+export async function questPage(client: BungieClient, profile: Profile,
+  args: { characterId: string; offset: number; limit: number }, prioritize = false) {
+  const { steps, progress } = activeSteps(profile,args,prioritize);
   const entries = [...steps].filter(([, step]) =>
     !prioritize || step.objectives?.some(o => o.visible !== false && !o.complete));
   if (prioritize) entries.sort(([, a], [, b]) => fraction(b.objectives) - fraction(a.objectives));
@@ -85,7 +94,7 @@ interface RankTask {
   fraction: number;
 }
 
-async function rankProgress(client: BungieClient, profile: Profile, characterId: string) {
+export async function rankProgress(client: BungieClient, profile: Profile, characterId: string) {
   const info = profile.profile?.data;
   const current = info?.renewedGuardianRank || info?.currentGuardianRank;
   const remaining: RankTask[] = [];

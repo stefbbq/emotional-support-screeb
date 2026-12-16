@@ -17,6 +17,7 @@ export type Timings = Record<string, { calls: number; ms: number; errors: number
 export interface BatchEntry {
   id: string; label: string; slot: number; stage: string; status: string;
   socketCount: number; changed: number; attempts: number; waits: number;
+  pendingSockets?: number;
   timing: Timings; started?: number; ended?: number; reason?: string;
 }
 export interface Batch {
@@ -192,9 +193,9 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   entry.attempts++;
   entry.status = 'running';
   const journal = new Journal(entry.id, op, store);
-  const wait = (reason: string, ms: number) => {
+  const wait = (reason: string, ms: number, maxWaits = 8) => {
     entry.reason = reason;
-    if (++entry.waits > 8) {
+    if (++entry.waits > maxWaits) {
       entry.status = 'blocked';
       stopBatch(b, 'blocked', reason);
     } else {
@@ -209,7 +210,10 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     const result = await measure(entry.timing, 'execution', () =>
       applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
     entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
+    const previousChanges = entry.changed;
     entry.changed = Object.keys(op.writes).filter(k => k.startsWith('socket:') && op.writes[k] === 'accepted').length;
+    const previousPending = entry.pendingSockets;
+    entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;
     const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
       ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
     if (result.status === 'saved') {
@@ -219,11 +223,16 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       b.index++;
       if (b.index === b.entries.length) stopBatch(b, 'completed');
       else b.next = Date.now() + 650;
+    } else if ('waitingForReadback' in result && result.waitingForReadback) {
+      // Only stale reads get the short polling interval. Bound the number
+      // of unchanged reads even if the API never reflects a successful insert.
+      if (entry.changed > previousChanges || (previousPending && result.pendingSockets < previousPending)) entry.waits = 0;
+      wait(reason, result.retryAfterMs, 60);
     } else if (result.status === 'continue') {
       entry.reason = undefined;
       entry.waits = 0;
       b.next = Date.now() + 650;
-    } else if (op.writes.save || op.retryAfterMs || /^Waiting for|^Equip sent|^Requested gear or sockets/.test(reason)) {
+    } else if (op.writes.save || op.retryAfterMs || /^Waiting for/.test(reason)) {
       const ms = Math.max(op.retryAfterMs ?? 0, Math.min(15000, 1500 * 2 ** entry.waits));
       delete op.retryAfterMs;
       await journal.persist();

@@ -11,8 +11,12 @@ import { inspectItem } from './sockets.ts';
 import { inventory, searchInventory } from './search.ts';
 import { operation } from './operations.ts';
 import { compareBuilds } from './compare.ts';
-import { customize, describeStyle, presetMenu, verifyLoadout } from './loadouts.ts';
+import { customize, describeStyle, elementPosition, presetMenu, verifyLoadout } from './loadouts.ts';
 import { nextSteps, questPage, type Milestone, type Profile } from './progress.ts';
+import { readJournal, questPath, weekly } from './journey.ts';
+import { evaluateLoot, auditLoadouts } from './assessment.ts';
+import { optimizeArmor, stats } from './optimizer.ts';
+import { demoJournal } from './review-data.ts';
 
 const id = z.string().regex(/^\d{1,20}$/).describe('A Destiny ID as a decimal string');
 const membershipId = id.optional().describe('Destiny membership ID. Defaults to the Cross Save primary.');
@@ -24,6 +28,12 @@ const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true 
 const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass']);
 const hash = z.number().int().min(1).max(0xffffffff);
 const textFilter = z.string().trim().min(1).max(100).optional();
+const statTargets = z.object({ Health:z.number().int().min(0).max(200), Grenade:z.number().int().min(0).max(200),
+  Melee:z.number().int().min(0).max(200), Class:z.number().int().min(0).max(200),
+  Super:z.number().int().min(0).max(200), Weapons:z.number().int().min(0).max(200) }).partial().strict();
+const armorGoals = { minimum:statTargets.optional(), prioritize:z.array(z.enum(stats)).max(6).optional(),
+  exclude:z.array(id).max(50).optional(), setName:textFilter, minPieces:z.number().int().min(1).max(5).optional() };
+const journalPage = { membershipId, characterId:characterId.optional(), className:z.enum(['Warlock','Hunter','Titan']).optional(), ...page };
 const appearance = z.object({ name: textFilter, color: textFilter, icon: textFilter })
   .describe('Bungie preset labels or decimal hashes as strings. For example name Void, color Purple, icon Void.');
 const filters = {
@@ -56,11 +66,11 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: PlayerServices, resource: string, review = false) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.5.1',
+    name: 'emotional-support-screeb', version: '0.6.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
-      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data. Skip reserved slots. Present each complete collection for approval before starting it. Avoid concurrent gear changes. Resume only continuing plans with the same ID and stop on blocked or stalled progress.',
+      'Screeb provides personalized Destiny 2 progression, gear and loadout information. Explain where to go, why and prerequisites. Use account-wide counts for ownership. Partial results are lower bounds. Cite effects and flag unknowns. Resolve ambiguous choices. Distinguish Collections from ownership. Treat wishlist matches as advice, unverified overlaps as possibilities, and unavailable categories as unknown. Check reported stat gaps and bounded search limits. Loot timestamps indicate first observation. Gear changes require player approval, including explicit approval to replace an occupied slot or change another character. Accepted means Bungie acknowledged a write. Pending means uncertain. Neither is failure. Verify by operation ID without repeating the write. Never infer online status from stale data. Skip reserved slots. For a save with mods, prefer the background queue even for one build. Get approval for all changes and destinations before starting. It handles delays automatically. Do not use shell sleeps or send concurrent gear changes. Resume direct continue results with the same ID and respect retryAfterMs. Stop on blocked. Use the reported gear type and trait conditions. Never infer ownership from shortlisted builds.',
   });
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(async () => {
     await state.batch.checkIdle();
@@ -151,12 +161,15 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('search_inventory', {
-    description: 'Search all characters, vault and Postmaster with filters applied before paging. Counts include low-Power copies unless minPower is set. With complete=false, results are lower bounds. A nextCursor continues the same filtered search.',
+    description: 'Search characters, vault and Postmaster before paging. Filters include active or selectable perks, wishlist matches, locks, saved slots, duplicate definitions and displayed armor stats. Counts include low Power unless filtered. Partial results are lower bounds.',
     inputSchema: { membershipId, characterId: characterId.optional(), ...filters,
+      perk:textFilter, locked:z.boolean().optional(), inLoadout:z.boolean().optional(), duplicatesOnly:z.boolean().optional(),
+      wishlistOnly:z.boolean().optional(), minStats:statTargets.optional(),
       limit: z.number().int().min(1).max(60).default(30), cursor: z.string().max(100).optional() }, annotations: { ...readOnly, title: 'Search owned gear' },
   }, (args) => respond(async () => {
     const member = await client.membership(args.membershipId);
-    const profile = await client.profile<GearProfile>(member, [...inventoryComponents, 300]);
+    const profile = await client.profile<GearProfile>(member, [...inventoryComponents, ...(args.inLoadout!=null?[206]:[]),
+      300,...(args.minStats?[304]:[]),...(args.perk || args.wishlistOnly?[305,310]:[])]);
     return searchInventory(client, profile, args, member.membershipId);
   }));
 
@@ -171,9 +184,10 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('compare_builds', {
-    description: 'Compare owned exotic builds with affordable armor mods by default. excludeSaved and avoidExotics filter prior choices. equippedOnly analyzes live gear. Results include estimated rankings, effects, unknowns and socket selections.',
+    description: 'Compare owned exotic builds on one subclass with affordable armor mods. Include PvP or Crucible in the goal for competitive scoring and mods. Shortlists omit other owned items. excludeSaved and avoidExotics filter prior choices. equippedOnly analyzes live gear. Results include estimated rankings, effects, unknowns and socket selections.',
     inputSchema: { membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
       goal: z.string().trim().min(1).max(200).default('balanced'), activity: textFilter, retain: z.array(id).max(9).optional(),
+      statGoals:z.object(armorGoals).strict().optional().describe('Optional whole-set stat targets. Preserves non-stat mods and plans verified stat mod changes.'),
       equippedOnly: z.boolean().default(false), armorMods: z.boolean().default(true), excludeSaved: z.boolean().default(false),
       avoidExotics: z.array(z.string().max(100)).max(30).optional(), limit: z.number().int().min(1).max(5).default(3) },
     annotations: { ...readOnly, title: 'Compare builds' },
@@ -220,8 +234,8 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('get_loadouts', {
-    description: 'List in-game slots with profile timestamp and appearance. Reserved slots are unavailable even when delayed updates show them as empty.',
-    inputSchema: { membershipId, characterId }, annotations: { ...readOnly, title: 'List loadout slots' },
+    description: 'List in-game slots, timestamps and appearance. Reserved slots are unavailable. Optional elementRows labels positions in four columns, with Solar, Arc, Void, Stasis and Strand rows. These labels describe intended roles only.',
+    inputSchema: { membershipId, characterId, layout:z.enum(['elementRows']).optional() }, annotations: { ...readOnly, title: 'List loadout slots' },
   }, (args) => respond(async () => {
     const member = await client.membership(args.membershipId);
     const profile = await client.profile<Profile>(member, [200, 206]);
@@ -231,6 +245,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     const reserved = (await state.recentPlans?.() ?? []).filter(op => op.membershipId === member.membershipId &&
       op.selection.characterId === args.characterId && op.writes.save && op.expiresAt > Date.now());
     return Promise.all(slots.map(async (slot, index) => ({ slot: index + 1, empty: !occupied(slot),
+      position:args.layout==='elementRows' ? elementPosition(index+1) : undefined,
       reserved: !occupied(slot) && reserved.some(op => op.selection.slot === index + 1),
       profileMintedAt: profile.responseMintedTimestamp,
       appearance: occupied(slot) ? describeStyle(slot) : undefined,
@@ -251,10 +266,46 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     return verifyLoadout(client, member, await operation(state, member, undefined, args.operationId));
   }));
 
+  server.registerTool('optimize_armor', {
+    description:'Compare complete owned armor sets for the current subclass. Scores stat minimums, priorities, a named exotic or set, retained items and verified stat mod swaps. Reports deficits and search limits. No upgrades or writes.',
+    inputSchema:{ membershipId,characterId,...armorGoals,exotic:textFilter,retain:z.array(id).max(5).optional(),armorMods:z.boolean().default(true) },
+    annotations:{...readOnly,title:'Optimize an armor set'},
+  }, (args)=>respond(async()=>optimizeArmor(client,await client.membership(args.membershipId),args)));
+  server.registerTool('evaluate_loot', {
+    description:'Compare owned copies by itemId or name. Shows active and selectable perks, community wishlist matches, Power, protected gear and saved slots. Verdicts are advisory and never dismantle items.',
+    inputSchema:{membershipId,itemId:id.optional(),name:textFilter,mode:z.enum(['pve','pvp']).optional(),...page},
+    annotations:{...readOnly,title:'Evaluate loot and duplicates'},
+  }, (args)=>respond(async()=>evaluateLoot(client,await client.membership(args.membershipId),args)));
+  server.registerTool('audit_loadouts', {
+    description:'Check saved loadouts on one character for missing items, shared gear, blocked transfers, known mod costs, exotic requirements and armor alternatives. Does not equip or change a slot.',
+    inputSchema:{membershipId,characterId},annotations:{...readOnly,title:'Audit saved loadouts'},
+  }, (args)=>respond(async()=>auditLoadouts(client,await client.membership(args.membershipId),args.characterId)));
+  const sample = review ? demoJournal : undefined;
+  server.registerTool('get_collection_progress', {
+    description:'Find missing collection items, incomplete exotic catalysts or crafting patterns. Includes acquisition source text where reported. Collection unlocks are distinct from current ownership.',
+    inputSchema:{...journalPage,kind:z.enum(['collection','catalyst','pattern']).default('collection'),query:textFilter,
+      type:textFilter,rarity:textFilter,includeCompleted:z.boolean().default(false)},
+    annotations:{...readOnly,title:'Check Collections and catalysts'},
+  }, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
+  server.registerTool('get_triumph_progress', {
+    description:'Find closest active titles by remaining requirements, individual triumphs or seasonal challenges. Query by title or seal for details. Reports claims, hidden or missing coverage and expiration text.',
+    inputSchema:{...journalPage,kind:z.enum(['title','triumph','seasonal']).default('title'),query:textFilter,
+      expiringOnly:z.boolean().default(false).describe('Filter on expiration text. Defaults to triumphs when enabled.'),includeCompleted:z.boolean().default(false)},
+    annotations:{...readOnly,title:'Find titles and triumphs'},
+  }, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
+  server.registerTool('get_quest_path', {
+    description:'Look up a Destiny quest by name or step hash. Returns the ordered steps, prerequisites in that sequence, current counts and remaining steps when known. Without a filter lists active steps.',
+    inputSchema:{...journalPage,hash:hash.optional(),query:textFilter},annotations:{...readOnly,title:'Trace a quest chain'},
+  }, (args)=>respond(async()=>questPath(client,await client.membership(args.membershipId),args)));
+  server.registerTool('get_weekly_opportunities', {
+    description:'Check current character milestones, unclaimed rewards, deadlines, seasonal challenges and possible overlaps with active quests or rank objectives. Separates personal progress from the public rotation.',
+    inputSchema:{...journalPage,limit:z.number().int().min(1).max(5).default(5)},annotations:{...readOnly,title:'Plan around the weekly reset'},
+  }, (args)=>respond(async()=>weekly(client,await client.membership(args.membershipId),args,sample)));
+
   if (!canWrite) return server;
 
   server.registerTool('preview_build_queue', {
-    description: 'Store a preview of one to ten loadouts for one character without changing game state. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Shows transfers, shared sockets, styles and any overwrites for player approval.',
+    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character without changing game state. Background execution handles stale reads automatically once approved and started. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Shows transfers, shared sockets, styles and any overwrites for player approval.',
     inputSchema: { membershipId, characterId, builds: z.array(z.object({
       characterId: characterId.optional(), label: textFilter, itemIds: z.array(id).min(1).max(9),
       sockets: z.array(socketChange).max(60).default([]), appearance: appearance.optional(),
@@ -271,7 +322,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }, args => respond(() => state.batch.control(args.batchId, args.action)));
 
   server.registerTool('get_build_queue', {
-    description: 'Read background loadout progress, confirmed slots, outstanding writes, errors and timings in milliseconds. Defaults to this connection’s latest batch. Recommended polling interval is at least 15 seconds.',
+    description: 'Read background loadout progress, confirmed slots, outstanding writes, errors and timings in milliseconds. Defaults to this connection’s latest batch. Progress is automatic. Check on request or after nextCheck. Never sleep in a shell to advance a job.',
     inputSchema: { batchId: z.string().uuid().optional() }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
   }, args => respond(() => state.batch.status(args.batchId)));
 
@@ -286,7 +337,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('apply_build', {
-    description: 'Preview gear, ordered socket changes, source replacements and a save slot. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Replacements require carried substitutes and explicit approval. Overwrites require separate approval.',
+    description: 'Direct foreground preview and application. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Replacements require carried substitutes and explicit approval. Overwrites require separate approval.',
     inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(9).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),

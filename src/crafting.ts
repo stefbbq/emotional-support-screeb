@@ -126,7 +126,7 @@ export function transfer(client: BungieClient, membership: Membership, item: Pic
 }
 
 async function planBuildSockets(client: BungieClient, membership: Membership, characterId: string,
-  changes: SocketChange[], profile: GearProfile, plannedItems: string[] = []) {
+  changes: SocketChange[], profile: GearProfile, plannedItems: string[] = [], journal?: Journal) {
   const target = requireCharacter(profile, characterId);
   // GetItem can retain the previous owner after a transfer. Use the character inventory for location.
   const carriedItems = new Set([
@@ -144,7 +144,25 @@ async function planBuildSockets(client: BungieClient, membership: Membership, ch
   const seen = new Set<string>();
   const plan = [];
   const problems = [];
+  // GetItem may lag a successful insert. Keep same-item dependencies (including
+  // energy costs) together, but let other equipped pieces make progress.
+  const pending = [];
+  const deferred = new Set<string>();
+  if (journal) for (const change of changes) {
+    const key = socketKey(change);
+    const sent = journal.data.writes[key];
+    if (!sent) continue;
+    const socket = loaded.get(change.itemId)?.item.sockets?.data?.sockets[change.socketIndex];
+    if (!socket || socket.plugHash === change.plugHash) continue;
+    if (journal.data.previousPlugs?.[key] !== (socket.plugHash ?? null)) {
+      problems.push({ ...change, reason: 'The socket now holds a different plug than the preview or requested change. Preview again.' });
+      continue;
+    }
+    pending.push({ ...change, sent });
+    deferred.add(change.itemId);
+  }
   for (const change of changes) {
+    if (deferred.has(change.itemId)) continue;
     const row = loaded.get(change.itemId);
     const name = row?.definition?.displayProperties?.name;
     const socket = row?.item.sockets?.data?.sockets[change.socketIndex];
@@ -192,7 +210,7 @@ async function planBuildSockets(client: BungieClient, membership: Membership, ch
   }
   // Free energy before spending it. Preserve the order of prerequisite subclass plugs.
   plan.sort((a, b) => (a.mod?.delta ?? 0) - (b.mod?.delta ?? 0));
-  return { ready: problems.length === 0, plan, problems };
+  return { ready: problems.length === 0, plan, problems, pending };
 }
 
 export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
@@ -205,7 +223,13 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
 
 async function writeBuildSockets(client: BungieClient, membership: Membership, characterId: string,
   plan: Awaited<ReturnType<typeof planBuildSockets>>['plan'], maxWrites = Infinity, deadline = Infinity, journal?: Journal) {
+  // Avoid stranding the last mod of every item at a work-slice boundary.
+  // The input already releases energy before spending it on each item.
   const pending = plan.filter((change) => !change.alreadyInstalled);
+  if (journal) {
+    const order = new Map([...new Set(pending.map(c => c.itemId))].map((id, i) => [id, i]));
+    pending.sort((a, b) => order.get(a.itemId)! - order.get(b.itemId)!);
+  }
   const installed = [];
   let nextWriteAt = 0;
   const insert = (change: SocketChange) => dispatch(client, journal, socketKey(change), '/Destiny2/Actions/Items/InsertSocketPlugFree/', {
@@ -213,7 +237,7 @@ async function writeBuildSockets(client: BungieClient, membership: Membership, c
     plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
   });
   for (const change of pending.slice(0, maxWrites)) {
-    if (installed.length && Date.now() >= deadline) break;
+    if (Date.now() >= deadline || nextWriteAt >= deadline) break;
     try {
       const wait = nextWriteAt - Date.now();
       if (wait > 0) await delay(wait);
@@ -320,8 +344,21 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const writes = journal.data.writes;
   const expected = { itemIds, sockets };
   const blocked = (stage: string, reason: string) => ({ status: 'blocked', stage, reason, writes });
+  const waiting = (stage: string, pendingSockets = 0) => ({
+    status: 'continue', stage, slot, waitingForReadback: true, retryAfterMs: 2000, pendingSockets,
+    remainingSockets: sockets.filter(s => !writes[socketKey(s)] &&
+      journal.data.previousPlugs?.[socketKey(s)] !== s.plugHash).length,
+    reason: 'Waiting for Bungie to reflect prior changes. No snapshot has been sent.',
+    next: 'Continue this same plan after the indicated delay. Do not repeat writes or start a new plan.',
+  });
+  const waitingOnSockets = (verification?: Awaited<ReturnType<typeof checkEquipped>>) =>
+    verification && !verification.missingItems.length && !verification.inactiveSockets.length &&
+    verification.wrongSockets.length && verification.wrongSockets.every(s =>
+      writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] === s.observed);
   const save = async () => {
     const result = await saveBuild(client, membership, characterId, slot!, overwrite, expected, journal);
+    if (!writes.save && result.outcome === 'failed' && waitingOnSockets(result.verification))
+      return waiting('verify', result.verification!.wrongSockets.length);
     return { status: result.outcome === 'confirmed' ? 'saved' : result.outcome === 'failed' ? 'blocked' : result.outcome,
       stage: 'save', ...result };
   };
@@ -382,7 +419,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile);
   if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems };
-  const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds);
+  const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
   if (!prepared.ready) return { status: 'blocked', stage: 'sockets', problems: prepared.problems };
   const previous = journal.data.previousPlugs;
@@ -415,7 +452,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (sourceChanges.length) return { status: 'continue', stage: 'equipment', sourceChanges };
   const needsEquip = equipment.plan.some(({ from, needsTransfer }) => from !== 'equipped' || needsTransfer);
   if (needsEquip) {
-    if (writes['equip:' + characterId]) return blocked('equipment', 'Waiting for the previous equip. Verify the character before resuming.');
+    if (writes['equip:' + characterId]) return waiting('equipment');
     const applied = await equipBuild(client, membership, characterId, itemIds, false, profile, journal);
     if (!applied.complete) return { status: 'blocked', stage: 'equipment', ...applied };
     if (!byId || Date.now() >= deadline) return { status: 'continue', stage: 'sockets', equipped: true, slot };
@@ -424,22 +461,21 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
       profile = await read();
       const equipped = new Set(profile.characterEquipment?.data?.[characterId]?.items.map(i => i.itemInstanceId));
       if (itemIds.every(id => equipped.has(id))) break;
-      if (wait === 1100) return blocked('equipment', 'Equip sent but not confirmed yet. Check state before resuming.');
+      if (wait === 1100) return waiting('equipment');
     }
     prepared = await prepare();
   }
-  const pending = () => prepared.plan.filter(p => !p.alreadyInstalled && writes[socketKey(p)]);
-  for (const wait of [350, 850, 1600]) {
-    if (!pending().length || Date.now() + wait > deadline) break;
-    await delay(wait);
-    prepared = await prepare();
-  }
-  if (!prepared.ready || pending().length || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false)) {
-    return { ...blocked('sockets', 'Waiting for socket changes or prerequisites. Verify before resuming.'),
-      pending: pending(), problems: prepared.problems };
-  }
-  const changed = await writeBuildSockets(client, membership, characterId, prepared.plan, byId ? 10 : 3, deadline, journal);
+  if (!prepared.ready || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false))
+    return { ...blocked('sockets', 'Check socket prerequisites before resuming.'), problems: prepared.problems };
+  if (prepared.plan.some(p => !p.alreadyInstalled && journal.data.previousPlugs?.[socketKey(p)] !== p.previousPlug))
+    return blocked('sockets', 'A selected socket changed after preview. Preview again.');
+  if (prepared.pending.some(p => p.sent === 'sent')) return waiting('sockets', prepared.pending.length);
+  const changed = await writeBuildSockets(client, membership, characterId, prepared.plan, byId ? 20 : 3, deadline, journal);
+  if (changed.failed && writes[socketKey(changed.failed)] === 'sent')
+    return waiting('sockets', prepared.pending.length + 1);
   if (changed.failed) return { status: 'blocked', stage: 'sockets', ...changed };
+  if (prepared.pending.length && !changed.remaining)
+    return { ...waiting('sockets', prepared.pending.length), changedSockets: changed.installed.length };
   if (changed.remaining || (changed.installed.length && Date.now() >= deadline)) {
     return { status: 'continue', stage: changed.remaining ? 'sockets' : 'verify',
       changedSockets: changed.installed.length, remainingSockets: changed.remaining, slot };
@@ -451,6 +487,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     await delay(wait);
     verification = await checkEquipped(client, membership, await read(), characterId, expected);
   }
+  if (waitingOnSockets(verification)) return waiting('verify', verification.wrongSockets.length);
   return { status: verification.matches && !verification.inactiveSockets.length ? 'applied' : 'blocked',
     stage: 'verify', verification };
 }

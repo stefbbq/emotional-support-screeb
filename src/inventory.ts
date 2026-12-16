@@ -18,6 +18,7 @@ type PlugSets = { plugs: Record<string, Plug[]> };
 type Sockets = { sockets: Socket[] };
 
 export interface GearComponents {
+  reusablePlugs?: Component<Record<string, PlugSets>>;
   instances?: Component<Record<string, ItemInstance>>;
   stats?: Component<Record<string, ItemStats>>;
   sockets?: Component<Record<string, Sockets>>;

@@ -8,6 +8,8 @@ Connect Screeb in Claude and sign in with Bungie. Leave gear changes unchecked f
 
 - “Which adventures unlock my Warlock’s remaining Prismatic aspects?”
 - “What’s left for my next Guardian Rank?”
+- “Which title am I closest to, and what’s left to claim?”
+- “Compare my duplicates with community picks and flag anything used in a saved build.”
 - “Compare two Void builds from my vault. Show me the mods, transfers and empty slots before changing anything.”
 
 With optional gear access, Claude can move gear, equip items, change mods and abilities, and save loadouts. Review the character and destination before approving. An approved batch can continue after you close the chat. Ask Claude to pause or cancel it through the same connection. Completed changes remain in place.

@@ -4,9 +4,12 @@ import { inventory, catalogPlug, type Candidate } from './search.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
 
 import { elements, elementOf as subclassElement } from './loadouts.ts';
-import { armorPlanner, preferences } from './armor.ts';
+import { armorPlanner, isCrucible, preferences } from './armor.ts';
+import { solveArmor, type Goals } from './optimizer.ts';
+import { ownedPlugs, wishlistMatch } from './rolls.ts';
 type Effect = NonNullable<ReturnType<typeof catalogPlug>>;
-const req: Record<string, RegExp> = {
+export const requirements: Record<string, RegExp> = {
+  'Renewal Grasps': /^Duskfield Grenade$/,
   'Phoenix Protocol': /^Well of Radiance$/, 'Skull of Dire Ahamkara': /^Nova Bomb/,
   'Contraverse Hold': /^Chaos Accelerant$/, Briarbinds: /^Child of the Old Gods$/,
   'Geomag Stabilizers': /^Chaos Reach$/, 'Cuirass of the Falling Star': /^Thundercrash$/,
@@ -16,17 +19,18 @@ const normal = (value?: string) => value?.toLowerCase().replaceAll('’', "'");
 const exotic = (r: Candidate) => r.rarity === 'Exotic';
 const kitSlots = ['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item'];
 const reachable = (r: Candidate) => !['replace_on_source', 'blocked', 'retrieve'].includes(r.action);
-const brief = (r: Candidate) => ({ itemId: r.itemId!, name: r.name, slot: r.slot, power: r.power, damage: r.damage,
+const brief = (r: Candidate) => ({ itemId: r.itemId!, name: r.name, type:r.type, slot: r.slot, power: r.power, damage: r.damage,
   ammo: r.ammo, action: r.action, source: r.characterId });
 
 interface Request {
+  statGoals?: Goals;
   characterId: string; subclass?: string; goal: string; activity?: string; retain?: string[]; limit: number;
   equippedOnly?: boolean; armorMods?: boolean; excludeSaved?: boolean; avoidExotics?: string[];
 }
 
 export async function compareBuilds(client: BungieClient, membership: Membership, args: Request) {
   const { characterId, goal, activity, equippedOnly } = args;
-  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 300, 304, 305]);
+  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 300, 304, 305, ...(args.statGoals ? [310] : [])]);
   const { rows, coverage } = await inventory(client, profile, { characterId });
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped';
   const subclasses = rows.filter(r => r.kind === 'subclass' && r.characterId === characterId);
@@ -78,7 +82,11 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const aim = (goal + ' ' + (activity ?? '')).toLowerCase();
   const survival = /surviv|safe|solo|grandmaster|endgame|heal/.test(aim);
   const boss = /boss|damage|dps|raid/.test(aim);
-  const emphasis = [survival && /heal|devour|resist|restoration|overshield|cure/i,
+  const mode = isCrucible(aim) ? 'pvp' :
+    /pve|grandmaster|raid|dungeon|nightfall|strike|boss/.test(aim) ? 'pve' : undefined;
+  const emphasis = mode==='pvp' ? [/guardian|accuracy|handling|stability|target acquisition|flinch/i,
+    /dodge|sprint|slide|movement|class ability/i, /overshield|restoration|frost armor|health/i] :
+    [survival && /heal|devour|resist|restoration|overshield|cure/i,
     boss && /damage|precision|reload|weaken|super energy/i,
     (!boss || /grenade|fun|ability/.test(aim)) && /grenade|ability|recharge|energy|devour/i].filter((v): v is RegExp => !!v);
   const highest = new Map<string, number>();
@@ -87,10 +95,18 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     const traits = active.get(r)!;
     const reasons: string[] = [];
     let score = on(r) ? 2 : 0;
-    if (r.damage && r.damage === element) { score += 14; reasons.push(element + ' damage'); }
+    if (r.damage && r.damage === element) { score += mode==='pvp' ? 2 : 14; reasons.push(element + ' damage'); }
     const matches = traits.filter(t => emphasis.some(pattern => pattern.test(t.effect)));
     if (matches.length) { score += Math.min(3, matches.length) * 5; reasons.push(...matches.slice(0, 3).map(t => t.name)); }
     if (exotic(r) && traits.some(t => t.effect)) score += 3;
+    if (r.kind==='weapon' && !coverage.catalogStale) {
+      const activePlugs = ownedPlugs(profile,r.itemId!).plugs.filter(p=>p.active);
+      const match = wishlistMatch(r.itemHash,activePlugs,mode);
+      if (match) {
+        score += Math.min(4,match.matches.length);
+        reasons.push('Active perks match a community wishlist ('+match.mode+').');
+      }
+    }
     if (r.kind === 'armor') {
       if (args.armorMods !== false && r.energy) score += Math.min(5, r.energy.energyCapacity / 2);
       const stats = Object.values(profile.itemComponents?.stats?.data?.[r.itemId!]?.stats ?? {});
@@ -98,7 +114,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     }
     const gap = (highest.get(r.slot) ?? 0) - (r.power ?? 0);
     if (r.power && gap > 0) {
-      score -= Math.min(35, gap / 8);
+      score -= mode==='pvp' ? Math.min(3,gap/80) : Math.min(35, gap / 8);
       if (gap > 40) reasons.push('Power is ' + gap + ' below your highest in this slot. Check activity scaling.');
     }
     return { r, score, reasons };
@@ -142,7 +158,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   for (const anchor of [...anchors, undefined]) {
     if (anchor && used.has(anchor.r.name!)) continue;
     const name = anchor?.r.name ?? '';
-    const rules = req[name];
+    const rules = requirements[name];
     const desired = !equippedOnly && sub.name === 'Voidwalker' ?
       ['Feed the Void', name === 'Briarbinds' ? 'Child of the Old Gods' : 'Chaos Accelerant',
         'Vortex Grenade', 'Healing Rift', 'Nova Bomb: Vortex', 'Echo of Remnants', 'Echo of Starvation',
@@ -177,7 +193,15 @@ export async function compareBuilds(client: BungieClient, membership: Membership
         offElement ? 'Effect references ' + otherElement + '. Check compatibility.' : 'Intrinsic effect unavailable.' });
       continue;
     }
-    const armor = kitSlots.slice(3).flatMap(slot => {
+    const optimization = args.statGoals && !equippedOnly ? solveArmor(
+      ranked.filter(x=>x.r.kind==='armor' && (!exotic(x.r) || x===anchor)).map(x=>x.r),profile,{
+        ...args.statGoals,retain:[...new Set([...keep.filter(x=>x?.kind==='armor').map(x=>x!.itemId!),...(anchor ? [anchor.r.itemId!] : [])])],
+        armorMods:args.armorMods!==false && !coverage.catalogStale,
+      },selected.map(p=>p.hash),!coverage.catalogVersion,characterId) : undefined;
+    if (optimization && !optimization.selection) {
+      rejected.push({ name,reason:optimization.reason }); continue;
+    }
+    const armor = optimization?.selection ? ranked.filter(x=>optimization.selection!.itemIds.includes(x.r.itemId!)) : kitSlots.slice(3).flatMap(slot => {
       const pick = anchor?.r.slot === slot ? anchor : ranked.find(x => x.r.slot === slot && !exotic(x.r));
       return pick ? [pick] : [];
     });
@@ -190,14 +214,18 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     const itemIds = [...set.map(x => x.r.itemId!), sub.itemId!];
     const primary = best.find(x => x.r.ammo === 'Primary' && x.r.damage === element)
       ?? best.find(x => x.r.ammo === 'Primary') ?? best.find(x => x.r.slot === 'energy');
-    const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage, best.find(x => x.r.slot === 'power')?.r.damage);
-    const armorMods = equippedOnly || args.armorMods === false || coverage.catalogStale ? [] :
+    const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage,
+      best.find(x => x.r.slot === 'power')?.r.damage,best.find(x=>x.r.ammo==='Special')?.r.damage,mode==='pvp');
+    if (optimization?.selection) sockets.push(...optimization.selection.sockets);
+    const armorMods = optimization || equippedOnly || args.armorMods === false || coverage.catalogStale ? [] :
       await Promise.all(armor.map(x => planMods(x.r, priority)));
     for (const { changes } of armorMods) for (const { itemId, socketIndex, plugHash } of changes)
       sockets.push({ itemId, socketIndex, plugHash });
     const reasons = set.map(x => ({ ...brief(x.r), reasons: x.reasons,
+      traitEffects: x.r.kind==='weapon' ? active.get(x.r)!.filter(p=>/trait|weapon perk/i.test(p.type))
+        .map(p=>({name:p.name,effect:p.effect || undefined})) : undefined,
       activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
-    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods,
+    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization,
       abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),
       warnings: [required && 'Equipped exotic requires another ability.', offElement && 'Check exotic element compatibility.',
         anchor && !intrinsic?.effect && 'Exotic effect unavailable.', coverage.catalogStale && 'Effects may be out of date.'].filter(Boolean),
@@ -209,9 +237,14 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     used.add(name);
     if (options.length >= args.limit || equippedOnly) break;
   }
-  return { ...context, element, options, rejected: rejected.slice(0, 12), alternatives,
+  return { ...context, element, mode, availableSubclasses:subclasses.map(s=>s.name),
+    guidance:mode==='pvp' ? 'Heuristic for this subclass. Use exact item types and trait activation conditions. General effect text does not establish Crucible-specific values or uptime. Check unchanged mods independently.' : undefined,
+    options, rejected: rejected.slice(0, 12), alternatives,
     inspectedCopies: rows.filter(r => profileSockets[r.itemId!]).length, eligibleCopies: rows.length,
-    comparison: kitSlots.slice(0, 3).map(slot => ({ slot, candidates: ranked.filter(x => x.r.slot === slot).slice(0, 4)
+    comparison: kitSlots.slice(0, 3).map(slot => ({ slot,
+      ownedTypes:[...new Set(rows.filter(r=>r.slot===slot).map(r=>r.type || 'Unknown'))],
+      reachableCopies:ranked.filter(x=>x.r.slot===slot).length,
+      candidates: ranked.filter(x => x.r.slot === slot).slice(0, 4)
       .map(x => ({ ...brief(x.r), reasons: x.reasons, traits: active.get(x.r)!.filter(p => /trait|weapon perk/i.test(p.type))
         .map(p => ({ name: p.name, effect: p.effect })) })) })),
     reason: options.length ? undefined : 'No verified complete combination found. Check the retained items, blocked sources, unresolved effects and empty slots.' };

@@ -35,7 +35,7 @@ For a client that only launches local commands, use the [mcp-remote bridge](http
 1. Connect using an MCP SDK with Streamable HTTP and OAuth support. A first unauthenticated request should return HTTP 401 with a `WWW-Authenticate` challenge. Follow discovery to [authorization server metadata](https://emotional-support-screeb.stefbbq.workers.dev/.well-known/oauth-authorization-server).
 2. Register the client or use a client ID metadata document. Use the full MCP endpoint as the OAuth resource. Start the authorization code flow with PKCE and a callback your client can receive. The player signs in with Bungie through Screeb.
 3. Keep each player’s authorization separate. Store tokens securely for that player and connection. A site login cookie is only for the website. The MCP client receives Screeb tokens and never needs the Worker’s Bungie credentials.
-4. Initialize the session and call `tools/list`. The test suite covers protocol versions `2025-03-26`, `2025-06-18` and `2025-11-25`. The current catalog exposes 15 tools without gear access and 26 with it. One of those 15 can update private loot history. Recheck tools after a permission change.
+4. Initialize the session and call `tools/list`. The test suite covers protocol versions `2025-03-26`, `2025-06-18` and `2025-11-25`. The current catalog exposes 22 tools without gear access and 33 with it. One of those 22 can update private loot history. Recheck tools after a permission change.
 
 Screeb accepts MCP POST requests. A browser connecting directly from another origin will receive a 403. For a web app, run the MCP client on your backend. Treat transport errors, JSON-RPC errors and tool results with `isError: true` separately. On success, the first text content block contains JSON. A simulated account also returns a second block identifying the simulation.
 
@@ -44,6 +44,10 @@ Screeb accepts MCP POST requests. A browser connecting directly from another ori
 Ask “What should I do next?”, “What’s left for my next Guardian Rank?” or “Which adventures unlock my Warlock’s missing Prismatic aspects?” The read-only `get_next_steps` tool accepts a class name or character ID and defaults to the most recently played character. Use `overview`, `rank`, `unlocks` or `aspects` as the focus.
 
 The planner checks the seasonal rank and Bungie’s live rank objectives, including claims. It highlights active quests and matches [the six Pale Heart adventures](https://www.reddit.com/r/DestinyTheGame/comments/1ekf4b9/) to class-specific Prismatic rewards. It checks Bungie’s explicit unlock rules. The in-game flag shows current mission availability. Quest recommendations sample up to 12 steps and show up to six. Use `get_progress` for additional pages.
+
+Use `get_weekly_opportunities` to check personal milestones alongside the public rotation. A possible overlap comes from a text match with sampled quests or rank tasks. Confirm requirements before promising shared credit. Dates are individual deadlines. Pass a quest name as `query` to `get_quest_path` or supply its numeric step `hash` to disambiguate.
+
+`get_triumph_progress` starts with the closest titles. Pass the title as `query` for more detail. Choose `kind` of `triumph` or `seasonal` for those records. `get_collection_progress` accepts `collection`, `catalyst` and `pattern`. Completed entries are omitted by default. Read `unknown`, `hidden`, `catalogStale` and `unavailable` before interpreting an empty result. Follow `nextOffset` with unchanged filters. Collections reflects unlocks. Use inventory for current ownership.
 
 ## Inventory queries
 
@@ -60,11 +64,33 @@ For example, send the following `tools/call` parameters to count Void exotic hea
 
 Use `get_build_inventory` for class-compatible equipment, which excludes Postmaster items. Use `inspect_build_item` on a specific instance for alternate perks, mods and subclass sockets. A loot checkpoint records when Screeb first observed an item. Bungie does not supply an exact drop time.
 
+Combine `perk`, `locked`, `inLoadout`, `duplicatesOnly`, `wishlistOnly` and `minStats` with inventory filters. For a specific drop, use `evaluate_loot` with `itemId` and optional `mode` of `pve` or `pvp`. The requested copy comes first. Community matches require perks in distinct sockets. The list is incomplete and a missing match says little about an item's value.
+
+## Armor and saved slots
+
+```json
+{
+  "name": "optimize_armor",
+  "arguments": {
+    "characterId": "123456789",
+    "minimum": { "Health": 100, "Grenade": 100 },
+    "prioritize": ["Grenade", "Health"],
+    "exotic": "Nezarec's Sin"
+  }
+}
+```
+
+Replace the example ID with a character ID from the same account. The solver uses displayed armor stats, current energy and unconditional fragment adjustments. `retain` pins instances and `exclude` removes them. Use `setName` with `minPieces` for set bonuses. Check `metTargets`, gaps and `truncated`. A bounded search can miss a better combination. No material spending or upgrades are assumed. Pass the stat, set and exclusion goals in `compare_builds.statGoals` for a complete kit. That mode preserves non-stat mods. Use `audit_loadouts` to find missing gear and possible issues in saved slots without equipping anything.
+
 ## Preview, approve and save one build
 
 Use `compare_builds` with a character, goal, optional activity, subclass name or element and any instance IDs to retain. Screeb compares owned kits using installed traits, ability effects, ammo coverage, Power and availability. Ranking is heuristic. It includes a Voidwalker ability preference and checks several exotic prerequisites. Other subclasses generally keep their existing abilities. Review alternate rolls, mods, activity restrictions and unverified effects before committing. Use `equippedOnly: true` to explain the current kit after changes.
 
-Preview a selection with `apply_build`, passing a specific slot or `firstEmpty: true` if saving. Identify any required replacements on another character explicitly. A replacement must already be carried on that character. Review the exact preview with the player. Once approved send just `characterId`, the same membership, `planId` and `preview: false`. Resume a `continue` with the same ID. Stop on `blocked` and check the reason. Plans and write progress expire after 15 minutes. A changed plan needs a fresh preview. An uncertain save must be reconciled against the same slot before attempting another. A later equip does not update a saved slot automatically.
+For Crucible, include PvP in the goal or activity. The planner uses competitive scoring and mod preferences. Use `type` and `traitEffects` for the selected copies. General effect text may omit mode-specific differences. Candidates are a shortlist. Use inventory search for absolute ownership claims.
+
+For an optional four-column grid, pass `layout: "elementRows"` to `get_loadouts`. Slots 1–4 are Solar, 5–8 Arc, 9–12 Void, 13–16 Stasis and 17–20 Strand. Columns represent primary, secondary, tertiary and PvP builds, with alternate builds allowed in the last three columns. This labels existing positions only. Verify availability and use the numeric slot in the preview.
+
+Prefer the background queue below when saving even one build with multiple mods. For foreground changes or explicit source replacements, preview a selection with `apply_build`, passing a specific slot or `firstEmpty: true` if saving. Identify any required replacements on another character explicitly. A replacement must already be carried on that character. Review the exact preview with the player. Once approved send just `characterId`, the same membership, `planId` and `preview: false`. Resume a `continue` with the same ID and respect `retryAfterMs`. When `waitingForReadback` is set, `pendingSockets` counts earlier requests awaiting confirmation. Leave those writes alone. Stop on `blocked` and check the reason. Plans and write progress expire after 15 minutes. A changed plan needs a fresh preview. An uncertain save must be reconciled against the same slot before attempting another. A later equip does not update a saved slot automatically.
 
 For variety, try “Give me three unusual Void builds with different exotics. Skip ones in my saved loadouts, plan my armor mods and show me how each plays.” Use `excludeSaved: true` to skip identified saved exotic armor and `avoidExotics` to omit previous suggestions. Request up to five options per comparison. The planner budgets standard armor mods using reported energy, unlocked sockets and the build goal. It leaves unverified and special sockets alone. Set `armorMods: false` to keep current mods. The preview shows removals, replacements and energy changes. Each build needs a current preview before approval.
 
@@ -80,7 +106,7 @@ Try “Prepare ten different Warlock builds with full armor mods. Preview them a
 
 1. Collect one to ten selections for one character. Use `preview_build_queue` with the character and `builds` array. Include each selection's item IDs, ordered sockets and optional label, appearance or destination. Unspecified slots use distinct empty destinations. Occupied destinations require explicit per-slot overwrite permission. Items equipped on other characters need a separate approved swap before queueing. Omitted gear slots keep the original equipment. The preview accounts for mods that need restoring when sharing gear.
 2. Show the full preview. On approval call `control_build_queue` with the returned `batchId` and action `start`. Leave the character in a state where Bungie permits changes and avoid other gear edits. A per-player Durable Object runs the builds serially on alarms. Each save must be confirmed before the next build. The last kit stays equipped.
-3. Use `get_build_queue` for status. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. Use these measurements before estimating completion time.
+3. The server automatically checks delayed socket updates at two-second intervals, bounded by a limit on consecutive unchanged results. Changes to independent armor pieces can progress while earlier updates are pending. Use `get_build_queue` for status. A shell timer is unnecessary. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. Use these measurements before estimating completion time.
 4. Use the same batch ID with `pause`, `resume` or `cancel`. Stopping the chat does not cancel a queue. In-flight changes may finish. Cancellation does not revert changes. Check any blocked or uncertain step before resuming. A modified collection requires a new preview.
 
 One collection runs per account. Use the same connection for monitoring and control. Start within 15 minutes of previewing. Active jobs are limited to an hour from start. Paused or blocked collections can be resumed for up to 15 minutes within that hour. The worker encrypts the current MCP access token with the configured session key and validates it again on each alarm. Expired access pauses execution. Resume with refreshed access from the same connection. No refresh token goes into the queue.

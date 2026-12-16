@@ -1,5 +1,6 @@
 // Rebuild the small, public English item index. Never read or store player profiles here.
 import { readFile, writeFile } from 'node:fs/promises';
+import { buildIndexes } from './indexes.mjs';
 const origin = 'https://www.bungie.net';
 const local = process.argv.includes('--offline');
 async function read(name, path, headers) {
@@ -16,6 +17,7 @@ const manifest = local ? await read('game-manifest') :
 const paths = manifest.jsonWorldComponentContentPaths.en;
 const db = await read('DestinyInventoryItemDefinition', paths.DestinyInventoryItemDefinition);
 const perks = await read('DestinySandboxPerkDefinition', paths.DestinySandboxPerkDefinition);
+await buildIndexes(read, manifest, db, perks);
 const gear = {}, plugs = {}, other = [];
 const costs = {};
 for (const [hash, d] of Object.entries(db)) {
@@ -34,7 +36,7 @@ for (const [hash, d] of Object.entries(db)) {
   } else {
     other.push(+hash);
     if (!d.plug || !name || !(/trait|intrinsic|aspect|fragment|mod|ability|grenade|melee|perk/i.test(d.itemTypeDisplayName)
-      || /supers|abilities|grenades|aspects|fragments|melee|intrinsics|frames/.test(d.plug.plugCategoryIdentifier))) continue;
+      || /supers|abilities|grenades|aspects|fragments|melee|intrinsics|frames|^(scopes|barrels|magazines(?:_gl)?|batteries|tubes|guards|bowstrings|hafts|arrows|blades|bolts|rails|grips|stocks|catalysts)$/.test(d.plug.plugCategoryIdentifier))) continue;
     const effect = description || d.perks?.map(k => perks[k.perkHash]?.displayProperties?.description).find(Boolean);
     plugs[hash] = [name, d.itemTypeDisplayName, effect || '', d.plug.plugCategoryIdentifier];
   }

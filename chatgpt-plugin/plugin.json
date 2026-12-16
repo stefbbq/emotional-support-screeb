@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
   "author": { "name": "stefbbq" },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
@@ -53,7 +53,7 @@
             {
               "description": "Review Postmaster and recently observed gear",
               "prompt": "Check my recent loot and tell me which duplicates are worth keeping.",
-              "tools_triggered": "get_recent_loot, get_build_inventory, inspect_build_item",
+              "tools_triggered": "get_recent_loot, evaluate_loot, inspect_build_item",
               "expected_behavior": "Reports first-run baseline status if applicable and compares available rolls for reviewed items. Highlights worthwhile copies and their perks."
             },
             {

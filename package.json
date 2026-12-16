@@ -8,6 +8,7 @@
   },
   "scripts": {
     "catalog": "node scripts/catalog.mjs",
+    "wishlist": "node scripts/indexes.mjs --wishlist",
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
     "test": "npm run build && node --experimental-transform-types --test tests/*.test.mjs",

@@ -4,6 +4,7 @@ import { compareBuilds } from '../src/compare.ts';
 import { searchInventory } from '../src/search.ts';
 import { applyBuild, saveBuild } from '../src/crafting.ts';
 import { operation } from '../src/operations.ts';
+import { stepBatch } from '../src/batch.ts';
 import catalog from '../src/catalog.json' with { type: 'json' };
 
 const member = { membershipId: '1', membershipType: 3 };
@@ -149,7 +150,11 @@ test('stale sockets do not replay after resuming. Expired plans and other member
   const j = await operation(state, member, args);
   assert.equal((await applyBuild(client, member, args, j, false)).status, 'continue');
   const resume = async () => applyBuild(client, member, args, await operation(state, member, undefined, j.id), true);
-  assert.equal((await resume()).status, 'blocked');
+  const waiting = await resume();
+  assert.equal(waiting.status, 'continue');
+  assert.equal(waiting.retryAfterMs, 2000);
+  assert.equal(waiting.pendingSockets, 3);
+  assert.equal(waiting.remainingSockets, 1);
   assert.deepEqual(sent, [0, 1, 2]);
   for (let i = 0; i < 3; i++) sockets[id].sockets[i].plugHash = changes[i].plugHash;
   assert.equal((await resume()).status, 'applied');
@@ -157,6 +162,91 @@ test('stale sockets do not replay after resuming. Expired plans and other member
   await assert.rejects(operation(state, { ...member, membershipId: '2' }, undefined, j.id), /expired/);
   await state.storePlan(j.id, { ...j.data, expiresAt: 0 });
   await assert.rejects(resume(), /expired/);
+});
+
+test('slot 16 progresses on another piece while accepted mods lag, then saves exactly once', async () => {
+  const { add, client, equipped, sockets, loadouts, profile } = account();
+  profile.characters.data[100].classType = 1;
+  const helmet = add(30472172, equipped, 475, [1980618587, 11, 12]);
+  const arms = add(12440395, equipped, 475, [1980618587]);
+  const changes = [1180408010, 901, 902, 1435557120].map((plugHash, i) => ({
+    itemId: i < 3 ? helmet : arms, socketIndex: i % 3, plugHash,
+  }));
+  const args = { characterId:'100', itemIds:[helmet, arms], sockets:changes, overwrite:false, preview:false, slot:16 };
+  const read = client.item;
+  const sent = [];
+  let saves = 0;
+  client.item = async (m, id) => ({
+    ...await read(m, id),
+    instance: { data: { energy: { energyUsed: 0, energyCapacity: 10 } } },
+    reusablePlugs: { data: { plugs: changes.filter(c => c.itemId === id)
+      .map(c => [{plugItemHash:c.plugHash,canInsert:true}]) } },
+  });
+  client.request = async (path, body) => {
+    if (body?.plug) {
+      sent.push(body.plug.plugItemHash);
+      if (body.itemId === arms) sockets[arms].sockets[0].plugHash = body.plug.plugItemHash;
+    } else if (body) {
+      assert.equal(body.loadoutIndex, 15);
+      saves++;
+      loadouts[15] = {...body,items:args.itemIds.map(itemInstanceId => ({itemInstanceId}))};
+    } else if (path.includes('/Item/')) return client.item(member, path.split('/Item/')[1].split('/')[0]);
+    else return client.profile();
+  };
+  const store = storage();
+  const j = await operation(store, member, args);
+  const first = await applyBuild(client, member, args, j, false);
+  assert.equal(first.remainingSockets, 1);
+  const resume = async () => applyBuild(client, member, args, await operation(store, member, undefined, j.id), true);
+  const second = await resume();
+  assert.equal(second.pendingSockets,3);
+  assert.equal(second.changedSockets,1);
+  assert.equal(second.remainingSockets,0);
+  assert.equal(saves,0);
+  assert.equal(new Set(sent).size,4);
+  sockets[helmet].sockets[0].plugHash = 777;
+  assert.equal((await resume()).status,'blocked');
+  sockets[helmet].sockets[0].plugHash = 1980618587;
+  // Simulate a queued job resuming the same persisted write journal.
+  const op = await store.getPlan(j.id);
+  op.batchId = 'batch';
+  await store.storePlan(j.id,op);
+  const entry = {id:j.id,slot:16,changed:4,attempts:0,waits:0,timing:{}};
+  const batch = {id:'batch',member,characterId:'100',entries:[entry],index:0,status:'running',expires:op.expiresAt};
+  const start = Date.now();
+  await stepBatch(batch,client,store);
+  assert.equal(entry.status,'waiting');
+  assert.equal(entry.pendingSockets,3);
+  assert.ok(batch.next >= start+2000);
+  assert.equal(saves,0);
+  for(const {socketIndex,plugHash} of changes.slice(0,3)) sockets[helmet].sockets[socketIndex].plugHash=plugHash;
+  await stepBatch(batch,client,store);
+  assert.equal(batch.status,'completed');
+  assert.equal(sent.length,4);
+  assert.equal(saves,1);
+});
+
+test('an unacknowledged insert waits without repeating the write or advancing other items', async () => {
+  const { add, client, equipped, sockets } = account();
+  const ids = [2849050827,925466716].map(hash=>add(hash,equipped,475,[11]));
+  const args={characterId:'100',itemIds:ids,overwrite:false,preview:false,
+    sockets:ids.map(itemId=>({itemId,socketIndex:0,plugHash:901}))};
+  const read=client.item;
+  client.item=async(...a)=>({...await read(...a),reusablePlugs:{data:{plugs:[[{plugItemHash:901,canInsert:true}]]}}});
+  const sent=[];
+  client.request=async(_,body)=>{
+    sent.push(body.itemId);
+    if (body.itemId===ids[0]) throw Error('Timed out');
+    sockets[body.itemId].sockets[0].plugHash=901;
+  };
+  const j=await operation(storage(),member,args);
+  const run=()=>applyBuild(client,member,args,j,true);
+  assert.equal((await run()).waitingForReadback,true);
+  assert.equal((await run()).waitingForReadback,true);
+  assert.deepEqual(sent,[ids[0]]);
+  sockets[ids[0]].sockets[0].plugHash=901;
+  assert.equal((await run()).status,'applied');
+  assert.deepEqual(sent,ids);
 });
 
 test('a moved source item or newly occupied destination invalidates the preview before writes', async () => {

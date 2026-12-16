@@ -13,7 +13,19 @@ type Mod = NonNullable<ReturnType<typeof armorMod>>;
 interface Slot { index: number; current: Mod; choices: Mod[] }
 interface Change { itemId: string; socketIndex: number; plugHash: number; from: string; to: string; delta: number }
 type Energy = { energyCapacity: number; energyUsed: number };
-export function preferences(goal: string, damage?: string, heavy?: string) {
+export function isCrucible(goal:string) {
+  return /\b(?:p[ -]?v[ -]?p|crucible|trials|iron banner|competitive|quickplay|clash|rumble)\b/i.test(goal);
+}
+export function preferences(goal: string, damage?: string, heavy?: string, special?:string, pvp=isCrucible(goal)) {
+  if (pvp) {
+    const elements = [...new Set([damage,special])].filter((e):e is string=>!!e && e!=='None');
+    const stat = /grenade|duskfield/i.test(goal) ? 'Grenade' : /dodge|class ability/i.test(goal) ? 'Class' : 'Health';
+    return [...new Set([
+      stat+' Mod','Minor '+stat+' Mod','Health Mod','Minor Health Mod',
+      ...elements.flatMap(e=>[e+' Targeting',e+' Dexterity','Unflinching '+e+' Aim',e+' Loader']),
+      'Recuperation','Better Already','Innervation','Reaper','Bomber','Powerful Attraction',
+    ])];
+  }
   const melee = /melee|punch|brawler/i.test(goal);
   const defense = /heal|surviv|safe|solo|support|nightfall|grandmaster/i.test(goal);
   const damageGoal = /boss|dps|damage|raid/i.test(goal);

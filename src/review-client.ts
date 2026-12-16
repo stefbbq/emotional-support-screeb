@@ -36,7 +36,7 @@ function details(state: Inventory, id: string): ItemDetails {
   const bucketHash = id === postmaster ? postmasterBucket : vault ? 138197802 : row.bucket;
   return {
     characterId: vault ? null : warlock,
-    item: { data: { itemHash: row.hash, itemInstanceId: id, bucketHash } },
+    item: { data: { itemHash: row.hash, itemInstanceId: id, bucketHash, state:id==='1011'?1:0 } },
     instance: { data: { primaryStat: row.power ? { value: row.power } : undefined, damageType: row.damage,
       energy: armor ? { energyCapacity: 10, energyUsed: used, energyUnused: 10 - used } : undefined } },
     stats: armor ? { data: { stats: { 91: { statHash: 91, value: row.power - 425 },
@@ -56,8 +56,12 @@ function profile(state: Inventory, started: number): Profile {
     characters: { data: { [warlock]: { characterId: warlock, classType: 2, light: 447, dateLastPlayed: new Date(started).toISOString() } } },
     profileRecords: { data: { records: {
       82: { state: 1 }, 83: { state: 4, objectives: [goal(93, 1, 2)] }, 84: { state: 0, objectives: [goal(94, 5, 5)] },
+      85:{state:4,objectives:[goal(95,2,3)]},86:{state:4,objectives:[goal(96,30,50)]},
+      87:{state:4,objectives:[goal(97,3,5)]},97:{state:4,objectives:[goal(98,1,2)]},
     } } },
-    characterProgressions: { data: { [warlock]: { quests: [{ questHash: 87, stepHash: 88, stepObjectives: [goal(95, 19, 21)] }] } } },
+    profileCollectibles:{data:{collectibles:{88:{state:1}}}},
+    characterProgressions: { data: { [warlock]: { quests: [{ questHash: 87, stepHash: 88, stepObjectives: [goal(95, 19, 21)] }],
+      milestones:{85:{milestoneHash:85,activities:[{activityHash:86,challenges:[{objective:goal(93,1,2)}]}]}} } } },
     characterPlugSets: { data: { [warlock]: { plugs: { 1: gear['1009'].choices.flat().map(plug) } } } },
     profileInventory: { data: items(state.vault) },
     characterInventories: { data: { [warlock]: items([...state.carried, postmaster]) } },
@@ -68,6 +72,7 @@ function profile(state: Inventory, started: number): Profile {
       items: Object.entries(slot).map(([itemInstanceId, plugItemHashes]) => ({ itemInstanceId, plugItemHashes })),
     })) } } },
     itemComponents: {
+      reusablePlugs:{data:Object.fromEntries(rows.map(({id,item})=>[id,item.reusablePlugs!.data!]))},
       instances: { data: Object.fromEntries(rows.map(({ id, item }) => [id, item.instance!.data!])) },
       stats: { data: Object.fromEntries(rows.filter(({ item }) => item.stats).map(({ id, item }) => [id, item.stats!.data!])) },
       sockets: { data: Object.fromEntries(rows.map(({ id, item }) => [id, item.sockets!.data!])) },

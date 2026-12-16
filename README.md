@@ -26,6 +26,10 @@ You need a Bungie.net account with a Destiny 2 character and an assistant that s
 | --- | --- |
 | A short session | “I have 30 minutes on my Hunter. What’s one quest step I can finish, and where do I start?” |
 | Your next rank | “What’s left for my next Guardian Rank? Separate things I need to do from rewards I can already claim.” |
+| A title to chase | “Which title am I closest to? Show me what I can claim and what I still have to do.” |
+| Before reset | “Which of this week’s activities might also advance one of my current quests?” |
+| A better armor set | “Can my Warlock reach 100 Health and 100 Grenade with gear I already own? Show the tradeoffs.” |
+| A loadout check | “Check my saved builds for missing gear and tell me which slots share armor.” |
 | Missing abilities | “Which Pale Heart adventures unlock my Warlock’s remaining Prismatic aspects?” |
 | A vault cleanup | “Compare my copies of Hung Jury across all characters, the vault and Postmaster. Which rolls should I keep for PvE?” |
 | A new build | “Give me two fun Void Warlock builds from my gear. Include armor mods, what I’m missing and how to play each one.” |
@@ -93,8 +97,12 @@ console.log(character.className, recommendations, guardianRank);
 | --- | --- | --- |
 | Find a character | `get_account`, `get_characters` | Keep character, membership and item instance IDs as decimal strings. |
 | Recommend an activity | `get_next_steps`, `get_progress`, `get_rotation` | The planner supports `overview`, `rank`, `unlocks` and `aspects`. |
+| Check the week and quest chains | `get_weekly_opportunities`, `get_quest_path` | Check deadlines and the current quest step. Possible overlaps need confirmation. |
+| Find unfinished goals | `get_triumph_progress`, `get_collection_progress` | Check titles, triumphs, Collections, catalysts and patterns. An unlock can outlast the item in your vault. |
 | Find every copy | `search_inventory` | Counts cover all matching pages. If `complete` is false, they’re lower bounds. |
-| Evaluate a drop | `get_recent_loot`, `inspect_build_item` | Use `refresh: false` to leave the loot checkpoint unchanged. |
+| Evaluate a drop | `get_recent_loot`, `evaluate_loot` | Compare copies, selectable perks and community picks. Use `refresh: false` on the loot check to leave history unchanged. |
+| Tune armor | `optimize_armor` | Set stat minimums and priorities, pin pieces and inspect energy costs and shortfalls. |
+| Check saved builds | `audit_loadouts` | Review missing items, shared gear and potential mod issues. |
 | Suggest builds | `compare_builds` | Pass a `characterId`, goal and activity. Preserve the chosen option’s `selection`, including sockets. |
 | Equip and save | `apply_build`, `verify_loadout` | Preview first. After approval, use the plan ID. Verify uncertain writes without resending them. |
 | Save several builds | `preview_build_queue`, `control_build_queue`, `get_build_queue` | Show all destinations and get approval before starting the batch. |
@@ -106,3 +114,5 @@ console.log(character.className, recommendations, guardianRank);
 ---
 
 Emotional Support Screeb is an independent project by stefbbq. Bungie does not sponsor or operate it. The socket resolver adapts work from [Destiny Zen](https://github.com/better-devils/destiny-zen). See the [upstream license](LICENSE-DESTINY-ZEN).
+
+Community roll suggestions use a bundled snapshot of [Voltron](https://github.com/48klocs/dim-wish-list-sources) under its [MIT license](LICENSE-VOLTRON). Screeb compares perks on the server. It sends no player inventory to wishlist authors.

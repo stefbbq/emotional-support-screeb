@@ -308,7 +308,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
-    assert.equal(catalog.length, 26);
+    assert.equal(catalog.length, 33);
     assert.equal(new Set(catalog.map(tool => tool.annotations.title)).size, catalog.length);
     const writesData = new Set(['preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);

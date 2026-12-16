@@ -61,6 +61,8 @@ Check the deployed endpoint with the [first call example](../README.md#make-a-fi
 
 ## Maintenance
 
-The Worker bundles a compact English index and armor energy costs generated from Bungie's public game manifest. Refresh both with `npm run catalog` using `BUNGIE_API_KEY` or the ignored local key file when Bungie publishes a new manifest. Check in the regenerated files and redeploy. Searches flag a version mismatch as incomplete. No player data goes into the catalog.
+The Worker bundles English gear, armor cost, quest and progression indexes generated from Bungie's public game manifest. Refresh them with `npm run catalog` using `BUNGIE_API_KEY` or the ignored local key file when Bungie publishes a new manifest. Check in the regenerated files and redeploy. Searches flag a version mismatch as incomplete. No player data goes into the catalog.
+
+Run `npm run wishlist` to rebuild the bundled community roll index from the pinned [Voltron revision](../scripts/indexes.mjs). Review the upstream license and update [LICENSE-VOLTRON](../LICENSE-VOLTRON) when changing revisions. Only numeric combinations and mode tags enter the index. No external wishlist service is called at runtime.
 
 [Directory setup](../apps/listings.md) covers the optional reviewer simulation and plugin packages. The supplied package metadata points to the hosted Screeb service. Update the URLs, artwork and publisher information for a separate service before packaging it.

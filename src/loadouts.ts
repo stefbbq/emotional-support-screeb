@@ -6,6 +6,15 @@ import { catalogName } from './search.ts';
 export interface Appearance { name?: string; color?: string; icon?: string }
 export interface PresetIds { nameHash: number; colorHash: number; iconHash: number }
 
+// Optional organization for the first 20 slots. A preset name does not prove
+// which subclass was saved. This helper only labels positions the API returned.
+export function elementPosition(slot:number) {
+  if (!Number.isInteger(slot) || slot<1 || slot>20) return;
+  const row=Math.floor((slot-1)/4), column=(slot-1)%4;
+  return {row:row+1,column:column+1,element:['Solar','Arc','Void','Stasis','Strand'][row],
+    role:['Primary','Secondary or Prismatic','Tertiary or Prismatic','PvP, fourth or Prismatic'][column]};
+}
+
 // Bungie only gives the swatches and icon images, so use readable aliases tied to
 // stable hashes. Unknown options are still selectable by their decimal hash.
 const names: Record<number, string> = {

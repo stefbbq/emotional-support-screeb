@@ -6,6 +6,17 @@ import { itemDefinition } from './inventory.ts';
 export const warlock = '70001';
 export const member = '70000';
 export const lockedAspect = 790664812;
+export const demoJournal: import('./journey.ts').Catalog = {
+  titles:{ 96:['Pathfinder',97,[83,84],2,'Vanguard'] },
+  records:{
+    83:['Nightfall completions','triumph','Finish two Nightfalls.',0,'','','Vanguard'],
+    84:['Champion victories','triumph','Defeat five champions.',0,'','','Vanguard'],
+    85:['Weekly strikes','seasonal','Finish three strikes.',0,'Ends at weekly reset.','','Vanguard'],
+    86:['Sample Catalyst','catalyst','Defeat targets.',0,'','Sample Nightfall','Exotic Catalysts'],
+    87:['Sample Pattern','pattern','Extract Deepsight Resonance.',0,'','','Crafting'],
+  },
+  collections:{ 88:['Sample reward',599,'Sample Nightfall',0,'Helmet','Legendary','Vanguard'] },
+};
 export const definitions = new Map<string, Definition>();
 function define(type: string, hash: number, name: string, extra: Definition = {}, description?: string) {
   definitions.set(type + '/' + hash, { displayProperties: { name, description }, ...extra });
@@ -20,7 +31,8 @@ define('DestinyRecordDefinition', 84, 'Champion victories');
 define('DestinyMilestoneDefinition', 85, 'Nightfall (sample rotation)');
 define('DestinyActivityDefinition', 86, 'The Glassway', { activityLightLevel: 450 });
 define(itemDefinition, 87, 'Xenology');
-define(itemDefinition, 88, 'A Question', { itemType: 12, setData: { questLineName: 'Xenology' },
+define(itemDefinition, 98, 'Return to Xûr', { itemType: 12 }, 'Speak to Xûr.');
+define(itemDefinition, 88, 'A Question', { itemType: 12, setData: { questLineName: 'Xenology',itemList:[{itemHash:88},{itemHash:98}] },
   value: { itemValue: [{ itemHash: 89, quantity: 1 }] } }, 'Finish Vanguard activities, then return to Xûr.');
 define(itemDefinition, 89, 'Exotic Cipher');
 define('DestinyLoadoutNameDefinition', 90, 'Vanguard', { name: 'Vanguard' });
