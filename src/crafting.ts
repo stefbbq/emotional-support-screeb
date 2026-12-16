@@ -5,6 +5,7 @@ import {
 } from './inventory.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
 import { inventory, catalogDefinition } from './search.ts';
+import { planTransfers, type SpacePreferences, type VaultMove } from './vault.ts';
 import { observation, observeGear, started, sendEquipment } from './equipment.ts';
 import { dispatch, Journal, type Selection } from './operations.ts';
 import { describeStyle, saveStyle, verifyLoadout } from './loadouts.ts';
@@ -51,12 +52,13 @@ interface EquipmentResult {
   transfers?: { itemId: string; to: string }[];
   results?: import('./operations.ts').EquipAttempt['items'];
   release?: string[];
+  vaultMoves?: VaultMove[];
   problems?: { itemId: string; reason: string }[];
   preview?: boolean; ready?: boolean; complete?: boolean; pending?: boolean;
   error?: string; reason?: string; recheckInventory?: boolean;
 }
 export async function equipBuild(client: BungieClient, membership: Membership, characterId: string,
-  itemIds: string[], preview: boolean, snapshot?: GearProfile, journal?: Journal): Promise<EquipmentResult> {
+  itemIds: string[], preview: boolean, snapshot?: GearProfile, journal?: Journal, planning?: SpacePreferences): Promise<EquipmentResult> {
   const profile = snapshot ?? await client.profile<GearProfile>(membership, inventoryComponents);
   const character = requireCharacter(profile, characterId);
   const owned = listOwned(profile);
@@ -101,19 +103,6 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     if (limit && replacement && selection.some(p => p.slot !== slot && equipLimit(p.definition) === limit))
       release.push(replacement.item.itemInstanceId);
   }
-  for (const row of selection.filter(r => r.moving)) {
-    const bucket = row.definition.inventory?.bucketTypeHash;
-    if (!bucket) continue;
-    const capacity = await client.definition('DestinyInventoryBucketDefinition', bucket);
-    const used = profile.characterInventories?.data?.[characterId]?.items.filter(i => i.bucketHash === bucket).length;
-    if (capacity?.itemCount && used !== undefined && used >= capacity.itemCount)
-      problems.push({ itemId: row.item.itemInstanceId, reason: 'Free a ' + row.slot + ' inventory space before transferring.' });
-  }
-  if (selection.some(r => r.moving && r.item.location === 'inventory')) {
-    const vault = await client.definition('DestinyInventoryBucketDefinition', 138197802);
-    if (vault?.itemCount && (profile.profileInventory?.data?.items.filter(i => i.bucketHash === 138197802).length ?? 0) >= vault.itemCount)
-      problems.push({ itemId: '', reason: 'Free a vault space for the cross-character transfer.' });
-  }
   const unique = new Map<string, string | undefined>();
   for (const { item, definition } of [...selection, ...retained]) {
     const label = equipLimit(definition);
@@ -136,18 +125,50 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
   }
   const plan = selection.map(({ item, definition, slot, moving }) => ({ itemId: item.itemInstanceId,
     name: definition.displayProperties?.name, slot, from: item.location, fromCharacter: item.characterId, needsTransfer: moving }));
-  if (preview || problems.length) return { preview, ready: problems.length === 0, plan, problems, release };
+  if (problems.length) return { preview, ready: false, plan, problems, release };
+  const space = await planTransfers(client, profile, characterId, selection, journal?.data, planning);
+  if (space.waiting) return { plan, pending: true, reason: space.waiting };
+  if (space.problem) return { preview, ready: false, plan, problems: [space.problem], release };
+  const vaultMoves = space.steps.flatMap(s => s.move ?? []);
+  if (preview) return { preview, ready: true, plan, problems, release, vaultMoves };
   const log = journal ?? new Journal('direct', { membershipId: membership.membershipId,
     selection: { characterId, itemIds, sockets: [], overwrite: false }, expiresAt: Date.now() + 60000, writes: {} },
     { storePlan: async () => {}, getPlan: async () => undefined });
 
   const transfers: Array<{ itemId: string; to: string }> = [];
   try {
-    for (const { item, moving } of selection) {
-      if (!moving) continue;
-      if (log.data.writes['transfer:' + item.itemInstanceId] ||
-          (item.location === 'inventory' && log.data.writes['vault:' + item.itemInstanceId]))
-        return { complete: false, pending: true, plan, transfers, reason: 'Waiting for transfer of ' + item.itemInstanceId + '.' };
+    for (const { item, move } of space.steps) {
+      if (move) {
+        // The approved item is pinned to this operation. Never choose a
+        // substitute at execution, even if the player made other changes.
+        if (!log.data.batchId || !log.data.vaultMoves?.includes(move))
+          return { complete: false, plan, transfers, reason: 'Vault move requires an approved collection.' };
+        const live = await client.profile<GearProfile>(membership, [...inventoryComponents, 206]);
+        const current = listOwned(live);
+        const incoming = current.get(item.itemInstanceId);
+        const destination = log.data.selection.slot;
+        if (destination && log.data.sources?.slot !== JSON.stringify(requireLoadout(live, characterId, destination)))
+          return { complete: false, plan, transfers, reason: 'Destination changed before vaulting ' + move.name + '. Preview again.' };
+        if (!incoming || incoming.itemHash !== item.itemHash || incoming.location !== item.location ||
+            incoming.characterId !== item.characterId || ((incoming.transferStatus ?? 0) & 3))
+          return { complete: false, plan, transfers, reason: move.incoming + ' changed location or transfer eligibility. Preview again.' };
+        const remaining = selection.filter(s => !transfers.some(t => t.itemId === s.item.itemInstanceId && t.to === characterId));
+        const recheck = await planTransfers(client, live, characterId, remaining, log.data);
+        const carried = current.get(move.itemId);
+        if (!carried || recheck.problem || !recheck.steps.some(s => s.move === move))
+          return { complete: false, plan, transfers, reason: recheck.problem?.reason ?? 'Inventory changed before vaulting ' + move.name + '. Preview again.' };
+        await transfer(client, membership, carried, characterId, true, log);
+        transfers.push({ itemId: move.itemId, to: 'vault' });
+        const updated = await client.profile<GearProfile>(membership, inventoryComponents);
+        const afterTransfer = listOwned(updated);
+        if (afterTransfer.get(move.itemId)?.location !== 'vault')
+          return { complete: false, pending: true, plan, transfers, reason: 'Checking whether ' + move.name + ' reached the vault.' };
+        (log.data.vaulted ??= []).push(move.itemId);
+        await log.persist();
+        const source = afterTransfer.get(item.itemInstanceId);
+        if (!source || source.location !== item.location || source.characterId !== item.characterId)
+          return { complete: false, plan, transfers, reason: move.incoming + ' moved while clearing inventory. Preview again.' };
+      }
       if (item.location === 'inventory' && item.characterId) {
         await transfer(client, membership, item, item.characterId, true, log);
         transfers.push({ itemId: item.itemInstanceId, to: 'vault' });
@@ -167,6 +188,9 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     const rest = await equipBuild(client, membership, characterId, itemIds, false, after, log);
     return { ...rest, transfers: [...transfers, ...(rest.transfers ?? [])], results: [...result.results, ...(rest.results ?? [])] };
   } catch (error) {
+    const uncertain = vaultMoves.find(m => log.data.writes['vault:' + m.itemId] && !log.data.vaulted?.includes(m.itemId));
+    if (uncertain) return { complete: false, pending: true, plan, transfers,
+      reason: 'Checking the vault for ' + uncertain.name + ' after an uncertain response. No repeat transfer.' };
     return { complete: false, plan, transfers, error: message(error), recheckInventory: true };
   }
 }
@@ -451,7 +475,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
 }
 
 export async function applyBuild(client: BungieClient, membership: Membership, args: Selection & { preview: boolean },
-  journal: Journal, byId: boolean) {
+  journal: Journal, byId: boolean, planning?: SpacePreferences) {
   const deadline = Date.now() + 12_000;
   const { characterId, itemIds, sockets, slot, overwrite, preview, replacements = [] } = args;
   const writes = journal.data.writes;
@@ -564,7 +588,14 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
           ' Verifying equipment without repeating the write.');
     }
   }
-  const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile);
+  if (!preview && journal.data.vaultMoves?.length) {
+    for (const move of journal.data.vaultMoves) {
+      if (!writes['vault:' + move.itemId] || journal.data.vaulted?.includes(move.itemId)) continue;
+      if (owned.get(move.itemId)?.location === 'vault') (journal.data.vaulted ??= []).push(move.itemId);
+    }
+  }
+  const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile, journal, planning);
+  if (equipment.pending) return waiting('transfer', 0, equipment.reason);
   if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems };
   const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
@@ -577,11 +608,12 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (unavailable.length) return { status: 'blocked', stage: 'sockets', unavailable,
     reason: 'Bungie reports blocked options. Check unlocks or apply prerequisites separately and inspect again.' };
   if (preview) {
+    if (planning && journal.data.batchId) journal.data.vaultMoves = equipment.vaultMoves;
     const reserved = new Set((await journal.recent()).map(op => op.selection.slot));
     const emptySlots = profile.characterLoadouts?.data?.[characterId]?.loadouts.flatMap((row, i) =>
       occupied(row) || reserved.has(i + 1) ? [] : [i + 1]);
     await journal.persist();
-    return { status: 'preview', armor: prepared.armor, releaseFirst: equipment.release, before: target && occupied(target) ? describeStyle(target) : undefined, gear: equipment.plan.map(p => ({ ...p,
+    return { status: 'preview', vaultMoves: equipment.vaultMoves, armor: prepared.armor, releaseFirst: equipment.release, before: target && occupied(target) ? describeStyle(target) : undefined, gear: equipment.plan.map(p => ({ ...p,
       replaces: equippedBefore.find(i => gearSlots[i.bucketHash] === p.slot && i.itemInstanceId !== p.itemId)?.itemInstanceId })),
       sourceChanges, sockets: prepared.plan, slot, emptySlots, presets, appearance: presets && describeStyle(presets) };
   }
@@ -609,7 +641,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
       profile = await read();
       if (!observeGear(journal.data, profile)) {
         if (!journal.data.batchId && wait !== 1100) continue;
-        return waiting('equipment', 0, 'Rechecking a conflicting equipment read.');
+        profile = await read();
+        if (!observeGear(journal.data, profile)) return waiting('equipment', 0, 'Rechecking a conflicting equipment read.');
       }
       const equipped = new Set(profile.characterEquipment?.data?.[characterId]?.items.map(i => i.itemInstanceId));
       if (itemIds.every(id => equipped.has(id))) break;

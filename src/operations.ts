@@ -1,3 +1,4 @@
+import type { VaultMove } from './vault.ts';
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from './bungie.ts';
 import type { SocketChange } from './sockets.ts';
 import type { Appearance, PresetIds } from './loadouts.ts';
@@ -20,6 +21,8 @@ export interface Observation {
   readAt: number;
 }
 export interface Operation {
+  vaultMoves?: VaultMove[];
+  vaulted?: string[];
   equips?: EquipAttempt[];
   startGear?: Record<string, string>;
   latestGear?: Observation;

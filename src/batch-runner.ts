@@ -90,13 +90,13 @@ export class BatchRunner {
         const saved = await this.storage.get<ReturnType<typeof receipt>>('receipt:'+since+':'+id);
         return saved && saved.expiresAt>Date.now() ? saved : undefined;
       },
-      preview: async (member, characterId, builds) => this.serialize(async () => {
+      preview: async (member, characterId, builds, keep) => this.serialize(async () => {
         await check();
         const old = await this.storage.get<Batch>(key);
         if (old && old.expires > Date.now() && (['running', 'paused'].includes(old.status) ||
             (old.since !== since && ['preview','blocked'].includes(old.status))))
           throw new Error('Finish or cancel the previous collection first.');
-        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since)).catch(error => {
+        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since), keep).catch(error => {
           if (error instanceof PreviewBlocked) return error;
           throw error;
         });
@@ -107,9 +107,11 @@ export class BatchRunner {
           await this.clear(tx);
           await tx.put(key, batch);
         });
-        return { ...summary(batch), preview: previews, nextStep: 'Show the player each slot and change. Start by batchId only after approval of the entire collection.' };
+        return { ...summary(batch), preview: previews, nextStep: batch.entries.some(e => e.vaultMoves?.length) ?
+          'Show all outgoing vault items, incoming gear and slot changes together. After explicit player approval, start with this batch ID and approveVaultMoves set to true. To protect items, preview again with keepOnCharacter.' :
+          'Show the player each slot and change. Start by batchId only after approval of the entire collection.' };
       }),
-      control: async (id, action, expectedRun) => {
+      control: async (id, action, expectedRun, approveVaultMoves) => {
         await check();
         if (action === 'pause' || action === 'cancel') {
           const active = await get(id);
@@ -129,6 +131,11 @@ export class BatchRunner {
           if (b.status === 'running' || b.status === 'completed') return summary(b);
           if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
             throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
+          if (b.entries.some(e => e.vaultMoves?.length) && !b.vaultApproved) {
+            if (!approveVaultMoves || action !== 'start')
+              throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.');
+            b.vaultApproved = true;
+          }
           const access = await cipher(this.secret, b, token, true);
           await this.resolve(token, since);
           b.started ??= Date.now();

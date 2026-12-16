@@ -3,6 +3,7 @@ import { applyBuild } from './crafting.ts';
 import { gearSlots, inventoryComponents, itemDefinition, listOwned, occupied, requireLoadout, type GearProfile, type ItemDetails } from './inventory.ts';
 import { Journal, type Operation, type OperationStorage, type Selection } from './operations.ts';
 import { armorMod } from './armor.ts';
+import { vaultBucket, type VaultMove } from './vault.ts';
 import { describeStyle } from './loadouts.ts';
 
 export class PreviewBlocked extends Error {
@@ -11,15 +12,16 @@ export class PreviewBlocked extends Error {
 export type BatchInput = Omit<Selection, 'characterId'> & { label?: string };
 export type Action = 'start' | 'pause' | 'resume' | 'cancel';
 export interface BatchTools {
-  preview(member: Membership, characterId: string, builds: BatchInput[]): Promise<unknown>;
+  preview(member: Membership, characterId: string, builds: BatchInput[], keep?: string[]): Promise<unknown>;
   status(id?: string, waitSeconds?: number): Promise<ReturnType<typeof summary>>;
-  control(id: string, action: Action, expectedRun?: string): Promise<ReturnType<typeof summary>>;
+  control(id: string, action: Action, expectedRun?: string, approveVaultMoves?: boolean): Promise<ReturnType<typeof summary>>;
   task(id: string, cancel: boolean): Promise<ReturnType<typeof receipt> | undefined>;
   checkIdle(): Promise<void>;
 }
 export type Timings = Record<string, { calls: number; ms: number; errors: number }>;
 export interface BatchEntry {
   id: string; label: string; slot: number; stage: string; status: string;
+  vaultMoves?: VaultMove[]; vaulted?: string[];
   socketCount: number; changed: number; attempts: number; waits: number;
   pendingSockets?: number; leastPending?: number;
   progressAt?: number; progressKey?: string;
@@ -32,6 +34,7 @@ export interface Batch {
   id: string; since: number; member: Membership; characterId: string;
   status: 'preview' | 'running' | 'paused' | 'blocked' | 'completed' | 'cancelled';
   entries: BatchEntry[]; index: number; created: number; expires: number;
+  vaultApproved?: boolean;
   next: number; reason?: string; started?: number; finished?: number; previewTiming: Timings;
   run?: { id: string; created: number; updated: number };
 }
@@ -78,6 +81,12 @@ class PreviewClient extends TimedClient {
     const profile = this.snapshot;
     const inventory = profile.characterInventories!.data![characterId].items;
     const equipped = profile.characterEquipment!.data![characterId].items;
+    for (const move of op.vaultMoves ?? []) {
+      const index = inventory.findIndex(i => i.itemInstanceId === move.itemId);
+      if (index < 0) throw new Error('Cannot simulate vaulting ' + move.name + '.');
+      const [outgoing] = inventory.splice(index, 1);
+      profile.profileInventory!.data!.items.push({ ...outgoing, bucketHash: vaultBucket });
+    }
     for (const id of itemIds) {
       const item = listOwned(profile).get(id)!;
       if (item.location === 'equipped') continue;
@@ -87,7 +96,10 @@ class PreviewClient extends TimedClient {
       const [moved] = from.splice(index, 1);
       moved.bucketHash = (await this.definition(itemDefinition, moved.itemHash))?.inventory?.bucketTypeHash ?? moved.bucketHash;
       const old = equipped.findIndex(i => i.bucketHash === moved.bucketHash);
-      if (old >= 0) inventory.push(...equipped.splice(old, 1));
+      if (old >= 0) {
+        const [displaced] = equipped.splice(old, 1);
+        inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~1 });
+      }
       equipped.push(moved);
     }
     for (const s of sockets) {
@@ -108,7 +120,7 @@ class PreviewClient extends TimedClient {
 }
 
 export async function previewBatch(base: BungieClient, member: Membership, characterId: string, builds: BatchInput[],
-  since: number, store: OperationStorage) {
+  since: number, store: OperationStorage, keep: string[] = []) {
   const now = Date.now();
   const batch: Batch = { id: crypto.randomUUID(), member, characterId, since, status: 'preview', entries: [], index: 0,
     created: now, expires: now + 15 * 60_000, next: 0, previewTiming: {} };
@@ -127,8 +139,21 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
   const owned = listOwned(profile);
   const initial = (profile.characterEquipment?.data?.[characterId]?.items ?? [])
     .flatMap(i => i.itemInstanceId && gearSlots[i.bucketHash] ? [{ id: i.itemInstanceId, bucket: i.bucketHash }] : []);
-  // Restore original plugs when another build omitted the socket because the
-  // desired plug was already active at planning time.
+  // Vault inventory rows use the storage bucket, so resolve real slots
+  // before deciding whether a later build will need a displaced item.
+  const requestedBuckets = await Promise.all(builds.map(async (input, i) =>
+    Promise.all(input.itemIds.map(async id => {
+      const item = owned.get(id);
+      if (!item) throw new Error('Missing item in build ' + (i + 1));
+      const def = await client.definition(itemDefinition, item.itemHash) ?? await client.definition(itemDefinition, item.itemHash);
+      const bucket = def?.inventory?.bucketTypeHash ?? (item.location !== 'vault' ? item.bucketHash : undefined);
+      if (!def || !bucket || !gearSlots[bucket])
+        throw new Error('Build ' + (i + 1) + ' requested ' + id + ' from ' + item.location + '. Equipment definition unavailable. Refresh this preview.');
+      return bucket;
+    }))));
+  const displaced = new Set<string>();
+  const protectedIds = new Set(keep);
+  // Restore starting plugs when a later build omits the socket.
   const originals = new Map<string, Map<number, number>>();
   for (const [i, input] of builds.entries()) {
     const slot = input.slot ?? slots.findIndex((r, n) => !occupied(r) && !taken.has(n + 1) && !explicit.includes(n + 1)) + 1;
@@ -141,15 +166,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     const ids = new Set(input.itemIds);
     if (ids.size !== input.itemIds.length) throw new Error('Duplicate item in build ' + (i + 1));
     // Preserve original gear in omitted slots even if an earlier build changed them.
-    const buckets = await Promise.all(input.itemIds.map(async id => {
-      const item = owned.get(id);
-      if (!item) throw new Error('Missing item in build ' + (i + 1));
-      const def = await client.definition(itemDefinition, item.itemHash) ?? await client.definition(itemDefinition, item.itemHash);
-      const bucket = def?.inventory?.bucketTypeHash ?? (item.location !== 'vault' ? item.bucketHash : undefined);
-      if (!def || !bucket || !gearSlots[bucket])
-        throw new Error('Build ' + (i + 1) + ' requested ' + id + ' from ' + item.location + '. Equipment definition unavailable. Refresh this preview.');
-      return bucket;
-    }));
+    const buckets = requestedBuckets[i];
     for (const original of initial) if (!buckets.includes(original.bucket)) ids.add(original.id);
     const origin = (id: string) => input.itemIds.includes(id) ? 'requested' :
       client.snapshot.characterEquipment?.data?.[characterId]?.items.some(i => i.itemInstanceId === id) ? 'retained' : 'restored';
@@ -169,7 +186,14 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id };
     const id = crypto.randomUUID();
     const journal = new Journal(id, op, { ...store, recentPlans: async () => recent, storePlan: async () => {} });
-    const result = await applyBuild(client, member, { ...op.selection, preview: true }, journal, true);
+    const future = new Set(builds.slice(i + 1).flatMap(b => b.itemIds));
+    // Omitted slots can restore the character's starting equipment.
+    for (const original of initial) if (requestedBuckets.slice(i + 1).some(b => !b.includes(original.bucket)))
+      future.add(original.id);
+    const result = await applyBuild(client, member, { ...op.selection, preview: true }, journal, true,
+      { keep: protectedIds, future, displaced });
+    if (result.status === 'blocked' && 'problems' in result && result.problems?.some(p => 'suggestion' in p))
+      throw new PreviewBlocked({ build:i+1, slot, problems:result.problems, next:'Resolve inventory space and preview again. No changes made.' });
     if ('armor' in result && result.armor?.length && result.status === 'blocked') {
       const issues = result.armor.map(piece => ({ ...piece,
         affectedSlots: builds.flatMap((b,n) => b.sockets.some(s => s.itemId === piece.itemId) ? [b.slot ?? 'build ' + (n+1)] : []) }));
@@ -185,9 +209,10 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       originals.set(s.itemId, map);
     }
     const label = input.label ?? describeStyle(op.presets!).name;
-    batch.entries.push({ id, label, slot, stage: 'preview', status: 'waiting', changed: 0, socketCount: changes.length,
+    for (const row of result.gear) if (row.replaces) displaced.add(row.replaces);
+    batch.entries.push({ id, label, slot, vaultMoves:op.vaultMoves, stage: 'preview', status: 'waiting', changed: 0, socketCount: changes.length,
       attempts: 0, waits: 0, timing: {} });
-    previews.push({ label, slot, overwrite: occupied(row), armor: result.armor, before: result.before, appearance: describeStyle(op.presets!),
+    previews.push({ label, slot, vaultMoves:op.vaultMoves, overwrite: occupied(row), armor: result.armor, before: result.before, appearance: describeStyle(op.presets!),
       releaseFirst: result.releaseFirst, gear: result.gear.map(p => ({ ...p, origin: origin(p.itemId) })),
       changes: changes.map(({ itemId, socketIndex, plugHash, mod }) => ({ itemId, socketIndex, plugHash, mod,
         origin: input.sockets.some(s => s.itemId === itemId && s.socketIndex === socketIndex) ? 'requested' : 'restored' })) });
@@ -210,6 +235,8 @@ export function receipt(b: Batch) {
     ? 'Working on slot ' + b.entries[b.index]?.slot + '. ' + (current?.reason ? current.reason + ' ' : '') + confirmation
     : 'Queue ' + b.status + '. ' + confirmation + (b.reason ? ' ' + b.reason : '');
   return { batchId:b.id, characterId:b.characterId, status:b.status, confirmedSlots, outstandingSlots, message,
+    vaulted:b.entries.flatMap(e => (e.vaultMoves ?? []).filter(m => e.vaulted?.includes(m.itemId))
+      .map(m => ({ slot:e.slot, itemId:m.itemId, name:m.name }))),
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
     untouchedSlots:b.entries.filter(e=>!e.attempts).map(e=>e.slot),
     current:current && {slot:current.slot,stage:current.stage,reason:current.reason,check:current.check},
@@ -223,7 +250,8 @@ export function summary(b: Batch) {
     .sort((a,b) => a-b);
   const durationMs = elapsed.length ? { samples: elapsed.length, median: elapsed[Math.ceil(elapsed.length/2)-1],
     p95: elapsed[Math.ceil(elapsed.length*0.95)-1] } : undefined;
-  return { durationMs, batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+  const vaultMoveCount = b.entries.reduce((n,e) => n + (e.vaultMoves?.length ?? 0), 0);
+  return { durationMs, vaultMoveCount, requiresVaultApproval: !!vaultMoveCount && !b.vaultApproved, batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
     outcome: b.started ? receipt(b) : undefined,
     ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
       nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
@@ -244,6 +272,9 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   const op = await store.getPlan(entry.id);
   if (!op || op.batchId !== b.id || op.membershipId !== b.member.membershipId || op.selection.characterId !== b.characterId ||
       op.selection.slot !== entry.slot || op.expiresAt <= Date.now()) return stopBatch(b, 'blocked', 'Plan expired or changed. Preview a new collection.');
+  if ((op.vaultMoves?.length || entry.vaultMoves?.length) &&
+      (!b.vaultApproved || JSON.stringify(op.vaultMoves) !== JSON.stringify(entry.vaultMoves)))
+    return stopBatch(b, 'blocked', 'The vault moves are unapproved or changed. Review a new preview.');
   if (b.index && !op.earliestMint) {
     const prior = b.entries[b.index - 1];
     op.earliestMint = prior.confirmedMint ?? prior.check?.observed?.mintedAt;
@@ -279,6 +310,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   try {
     const result = await measure(entry.timing, 'execution', () =>
       applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
+    entry.vaulted = op.vaulted;
     entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
     entry.changed = Object.keys(op.writes).filter(k => k.startsWith('socket:') && op.writes[k] === 'accepted').length;
     entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;

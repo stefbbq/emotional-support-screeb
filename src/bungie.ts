@@ -64,6 +64,7 @@ export interface BungieAccount {
 
 export interface Definition {
   itemCount?: number;
+  nonTransferrable?: boolean;
   materials?: { itemHash: number; count: number; countIsConstant: boolean; deleteOnAction: boolean; hasVirtualStackSize?: boolean }[];
   perks?: Array<{ perkHash: number }>;
   defaultDamageType?: number;
