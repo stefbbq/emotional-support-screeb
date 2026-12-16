@@ -5,13 +5,20 @@ $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Path $dist -Force | Out-Null
 $manifest = Get-Content -Raw -LiteralPath (Join-Path $source 'plugin.json') | ConvertFrom-Json
 $connection = Get-Content -Raw -LiteralPath (Join-Path $source 'mcp.json') | ConvertFrom-Json
+$listing = $manifest.extensions.'com.openai'.interface
 $claude = [ordered]@{
     name = $manifest.name
+    displayName = $listing.displayName
     version = $manifest.version
     description = $manifest.description
     author = $manifest.author
     homepage = $manifest.homepage
-    mcpServers = @{ screeb = @{ type = 'http'; url = $connection.mcpServers.screeb.url } }
+    license = 'LicenseRef-Proprietary'
+    icon = $listing.logo
+    supportUrl = $listing.supportURL
+    privacyPolicyUrl = $listing.privacyPolicyURL
+    termsOfServiceUrl = $listing.termsOfServiceURL
+    mcpServers = [ordered]@{ screeb = [ordered]@{ type = 'http'; url = $connection.mcpServers.screeb.url } }
 }
 
 function Write-ScreebPackage([string]$platform, [hashtable]$files) {
@@ -39,6 +46,8 @@ $claudeManifest = Join-Path $dist 'claude-plugin.json'
 $claude | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $claudeManifest -Encoding utf8NoBOM
 Write-ScreebPackage 'claude' @{
     '.claude-plugin/plugin.json' = $claudeManifest
+    'README.md' = Join-Path $PSScriptRoot 'claude/README.md'
+    $iconPath = $icon
     $skill = Join-Path $source $skill
 }
 Write-ScreebPackage 'chatgpt' @{

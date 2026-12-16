@@ -21,7 +21,9 @@ Run `pwsh -File apps/package.ps1` on Windows to build the two plugin ZIPs and th
 
 ## Claude
 
-Open the [directory submission portal](https://claude.ai/directory/manage/new) and choose the single remote MCP connector path. Use the server and publisher details above. Preview the examples below. The Claude ZIP is for local plugin testing. Use one registration per client to avoid duplicate tools. [Directory submission options](https://claude.com/resources/articles/build-plugins-for-claude)
+Use the [shared Claude and Claude Code portal](https://claude.ai/directory/manage) to check for existing submissions first. Under the same owner, select the existing Screeb connection for the MCP connector and use the plugin bundle path for the skill. Pair the two using the identical MCP URL. See [Anthropic’s submission guidance](https://claude.com/docs/directory/publish).
+
+The standalone plugin source is [stefbbq/screeb-claude](https://github.com/stefbbq/screeb-claude). For each release, rebuild the ZIP, extract it into a clean folder and copy only its manifest, README, icon and skill to the plugin checkout. Review the diff and version before pushing. Validate the repository root on the tracked branch. The plugin repository can stay private for review and needs to be public before publication. Keep the Worker repository separate.
 
 ## ChatGPT
 
@@ -38,6 +40,8 @@ Use the secure reviewer form for the dedicated credentials. The login guide is h
 The standard Warlock has Lightning Surge locked, Weaver’s Call unlocked, one Nightfall left and a completed rank objective to claim. Compare the three Hung Jury rolls including the Postmaster copy. Preview a Solar build using Phoenix Protocol from the vault, switch to Well of Radiance and save to slot 2 after approval. Restore slot 1 to check that gear and perks return to the original settings. Simulated gear persists across token refreshes for up to 30 days from consent. Loot history expires after seven days without refresh or when the sandbox expires, whichever comes first.
 
 ## Gemini
+
+Before registration, eligible accounts can try the hosted MCP as a custom app in [Gemini Developer Mode](https://gemini.google.com/devmode). See the [testing guide](https://developers.google.com/connected-apps/mcp/dev-mode/usage). Developer testing and the preview interest form are separate from a public listing.
 
 Start with [preview access](https://connected.google.com/console/help/?apply). In [Connected Console](https://connected.google.com/console), choose Gemini and MCP server. Use `screeb-512.png` for the icon. Set the single public verification token from Google's downloaded file with `npx wrangler secret put GOOGLE_CONNECTED_APPS_TOKEN`. Confirm it appears in `verification_tokens` at `/.well-known/google-connected-apps`. Choose client ID metadata or dynamic registration and confirm Google's app-specific callbacks during registration. Sync the intended tools, test with invited accounts and provide dedicated test access to the reviewer. [Connected Console guide](https://developers.google.com/connected-apps/gpc/perform-the-steps)
 
