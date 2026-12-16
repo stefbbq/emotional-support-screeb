@@ -1,0 +1,102 @@
+# Integrate Screeb into an MCP client
+
+[Back to the README](../README.md) · [Tool schemas](../src/tools.ts) · [Test cases](../tests/review.test.mjs)
+
+## Connect to the hosted server
+
+If your client uses an `mcpServers` map with HTTP entries, add a single entry like this one. Field names vary by client.
+
+```json
+{
+  "mcpServers": {
+    "screeb": {
+      "type": "http",
+      "url": "https://emotional-support-screeb.stefbbq.workers.dev/mcp"
+    }
+  }
+}
+```
+
+For a client that only launches local commands, use the [mcp-remote bridge](https://github.com/punkpeye/mcp-remote) with Node.js instead. Choose one configuration per client to avoid duplicate tools and sign-ins.
+
+```json
+{
+  "mcpServers": {
+    "screeb": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://emotional-support-screeb.stefbbq.workers.dev/mcp", "--transport", "http-only"]
+    }
+  }
+}
+```
+
+## Authentication and discovery
+
+1. Connect using an MCP SDK with Streamable HTTP and OAuth support. A first unauthenticated request should return HTTP 401 with a `WWW-Authenticate` challenge. Follow discovery to [authorization server metadata](https://emotional-support-screeb.stefbbq.workers.dev/.well-known/oauth-authorization-server).
+2. Register the client or use a client ID metadata document. Use the full MCP endpoint as the OAuth resource. Start the authorization code flow with PKCE and a callback your client can receive. The player signs in with Bungie through Screeb.
+3. Keep each player’s authorization separate. Store tokens securely for that player and connection. A site login cookie is only for the website. The MCP client receives Screeb tokens and never needs the Worker’s Bungie credentials.
+4. Initialize the session and call `tools/list`. The test suite covers protocol versions `2025-03-26`, `2025-06-18` and `2025-11-25`. The current catalog exposes 15 tools without gear access and 26 with it. One of those 15 can update private loot history. Recheck tools after a permission change.
+
+Screeb accepts MCP POST requests. A browser connecting directly from another origin will receive a 403. For a web app, run the MCP client on your backend. Treat transport errors, JSON-RPC errors and tool results with `isError: true` separately. On success, the first text content block contains JSON. A simulated account also returns a second block identifying the simulation.
+
+## Picking a next step
+
+Ask “What should I do next?”, “What’s left for my next Guardian Rank?” or “Which adventures unlock my Warlock’s missing Prismatic aspects?” The read-only `get_next_steps` tool accepts a class name or character ID and defaults to the most recently played character. Use `overview`, `rank`, `unlocks` or `aspects` as the focus.
+
+The planner checks the seasonal rank and Bungie’s live rank objectives, including claims. It highlights active quests and matches [the six Pale Heart adventures](https://www.reddit.com/r/DestinyTheGame/comments/1ekf4b9/) to class-specific Prismatic rewards. It checks Bungie’s explicit unlock rules. The in-game flag shows current mission availability. Quest recommendations sample up to 12 steps and show up to six. Use `get_progress` for additional pages.
+
+## Inventory queries
+
+For example, send the following `tools/call` parameters to count Void exotic heavy weapons across the account.
+
+```json
+{
+  "name": "search_inventory",
+  "arguments": { "slot": "power", "element": "Void", "rarity": "Exotic" }
+}
+```
+
+`definitions` counts different items, `copies` counts instances, and `postmaster` is a subtotal. The first page can contain fewer rows than the counts. Pass the returned `nextCursor` as `cursor` on the next request, keeping filters unchanged. Restart without a cursor if the inventory changed. Leave `minPower` unset for ownership questions. Partial coverage cannot establish absence.
+
+Use `get_build_inventory` for class-compatible equipment, which excludes Postmaster items. Use `inspect_build_item` on a specific instance for alternate perks, mods and subclass sockets. A loot checkpoint records when Screeb first observed an item. Bungie does not supply an exact drop time.
+
+## Preview, approve and save one build
+
+Use `compare_builds` with a character, goal, optional activity, subclass name or element and any instance IDs to retain. Screeb compares owned kits using installed traits, ability effects, ammo coverage, Power and availability. Ranking is heuristic. It includes a Voidwalker ability preference and checks several exotic prerequisites. Other subclasses generally keep their existing abilities. Review alternate rolls, mods, activity restrictions and unverified effects before committing. Use `equippedOnly: true` to explain the current kit after changes.
+
+Preview a selection with `apply_build`, passing a specific slot or `firstEmpty: true` if saving. Identify any required replacements on another character explicitly. A replacement must already be carried on that character. Review the exact preview with the player. Once approved send just `characterId`, the same membership, `planId` and `preview: false`. Resume a `continue` with the same ID. Stop on `blocked` and check the reason. Plans and write progress expire after 15 minutes. A changed plan needs a fresh preview. An uncertain save must be reconciled against the same slot before attempting another. A later equip does not update a saved slot automatically.
+
+For variety, try “Give me three unusual Void builds with different exotics. Skip ones in my saved loadouts, plan my armor mods and show me how each plays.” Use `excludeSaved: true` to skip identified saved exotic armor and `avoidExotics` to omit previous suggestions. Request up to five options per comparison. The planner budgets standard armor mods using reported energy, unlocked sockets and the build goal. It leaves unverified and special sockets alone. Set `armorMods: false` to keep current mods. The preview shows removals, replacements and energy changes. Each build needs a current preview before approval.
+
+New saves choose an available name, matching color and icon where possible. Supply `appearance` to choose specific presets. Use `get_loadout_presets` for valid labels and `customize_loadout` to change an existing slot without replacing its items. For a direct snapshot of a named build, include `expectedSubclass` and the expected items and sockets. Without those expectations the snapshot only checks that the current equipment is stable.
+
+The save outcome is `confirmed` after matching readback, `accepted` when Bungie acknowledged the write but the profile has not confirmed it, `pending` when the write response is uncertain, or `failed` on rejection or failed checks. For accepted or pending changes use `verify_loadout` with the returned operation ID and the same connection. This sends no write. Recent saves reserve slots for the 15-minute operation window if Bungie still reports them empty.
+
+The individual `equip_build`, `set_build_sockets`, `verify_build`, and `save_loadout` tools are also available. Use them if an aspect must be equipped before Bungie exposes a fragment socket. Gear actions require gear permission, and Bungie generally requires the character to be in orbit, in a social space, or offline.
+
+## Background collections
+
+Try “Prepare ten different Warlock builds with full armor mods. Preview them as one queue, show me the empty slots and wait for my approval.”
+
+1. Collect one to ten selections for one character. Use `preview_build_queue` with the character and `builds` array. Include each selection's item IDs, ordered sockets and optional label, appearance or destination. Unspecified slots use distinct empty destinations. Occupied destinations require explicit per-slot overwrite permission. Items equipped on other characters need a separate approved swap before queueing. Omitted gear slots keep the original equipment. The preview accounts for mods that need restoring when sharing gear.
+2. Show the full preview. On approval call `control_build_queue` with the returned `batchId` and action `start`. Leave the character in a state where Bungie permits changes and avoid other gear edits. A per-player Durable Object runs the builds serially on alarms. Each save must be confirmed before the next build. The last kit stays equipped.
+3. Use `get_build_queue` for status. Each entry shows its destination, confirmed changes, wait reason and cumulative milliseconds by operation. Request timings may overlap. Execution time includes network calls and pacing. Backoff reports scheduled waits. Use these measurements before estimating completion time.
+4. Use the same batch ID with `pause`, `resume` or `cancel`. Stopping the chat does not cancel a queue. In-flight changes may finish. Cancellation does not revert changes. Check any blocked or uncertain step before resuming. A modified collection requires a new preview.
+
+One collection runs per account. Use the same connection for monitoring and control. Start within 15 minutes of previewing. Active jobs are limited to an hour from start. Paused or blocked collections can be resumed for up to 15 minutes within that hour. The worker encrypts the current MCP access token with the configured session key and validates it again on each alarm. Expired access pauses execution. Resume with refreshed access from the same connection. No refresh token goes into the queue.
+
+## Troubleshooting
+
+| Symptom | Check |
+| --- | --- |
+| Website says signed in, but tools return 401 | Start OAuth from the assistant. Refresh the client token or reconnect if the grant expired. |
+| Gear tools are missing | Reconnect with gear changes enabled and refresh the tool catalog. |
+| The wrong character is selected | Specify a character ID from `get_characters`. For Cross Save, check the primary membership with `get_account`. |
+| A save is still missing | Keep the same connection and operation ID. Check after the suggested delay. A stale profile alone cannot establish that a save failed. |
+| Gear edits stop during an activity | Return to orbit and check what changed before continuing the approved plan. |
+
+## Account access
+
+Each MCP client gets its own grant and optional gear permissions. The Worker keeps Bungie refresh tokens in encrypted grant properties and sends only the upstream access token to its MCP tool handler. Loot refreshes update a private checkpoint even on connections without gear permissions. Clients can request `refresh: false` to leave it unchanged.
+
+Sign in on the website and open [Manage Screeb data](https://emotional-support-screeb.stefbbq.workers.dev/account) to clear loot history or delete data and disconnect all assistants. The latter revokes Screeb grants and clears the current browser session. A per-account cutoff timestamp blocks older credentials for 31 days, covering the 30-day grant lifetime. Remove Screeb in your MCP clients and revoke the app under Authorized Applications on Bungie.net. Chats and Destiny loadouts remain with those services.
