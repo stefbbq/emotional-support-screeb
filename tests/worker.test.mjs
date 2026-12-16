@@ -309,11 +309,13 @@ test('players can review loot and safely build and save gear with their own Bung
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
     assert.equal(catalog.length, 26);
+    assert.equal(new Set(catalog.map(tool => tool.annotations.title)).size, catalog.length);
     const writesData = new Set(['preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
     const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},
       clientInfo: { name: 'Catalog reviewer', version: '1' } });
     for (const tool of catalog) {
+      assert.match(tool.annotations.title, /^[A-Z].+ /, tool.name);
       assert.equal(tool.annotations.destructiveHint, writesData.has(tool.name), tool.name);
       assert.equal(tool.annotations.readOnlyHint, !writesData.has(tool.name), tool.name);
       assert.ok(!serverInfo.instructions.includes(tool.name));
