@@ -1,6 +1,6 @@
 # Testing and queue monitoring
 
-Use Node 24 and `npm ci`. All commands run from the repository root. GitHub Actions runs `npm run check:release` on pushes and pull requests with read-only repository access and no game, model or deployment credentials.
+Use Node 24, run `npm ci`, then `npm ci --prefix dashboard`. All commands run from the repository root. GitHub Actions runs `npm run check:release` on pushes and pull requests with read-only repository access and no game, model or deployment credentials.
 
 ## Local checks
 
@@ -40,6 +40,16 @@ Only synthetic prompts and example receipts go to the model. No MCP credentials,
 For the primary deployment, supply the dedicated reviewer password via `SCREEB_REVIEW_PASSWORD` or the ignored file `.local/reviewer-password.txt`. Never use a Bungie password. `npm run deploy` runs the local release checks, publishes with Wrangler, then runs `npm run test:hosted`. The hosted check is pinned to the primary Screeb site. Separate deployments with a different MCP resource skip this step.
 
 The hosted check signs into a new reviewer account, verifies the simulated identity and release version, checks discovery, progression and build tools, and verifies saves through traditional MCP calls and native tasks. It checks dismissal and cancellation if the pause wins the race with completion. It revokes its grant on exit. A failed smoke check exits nonzero after publication. Inspect the deployment and use `npx wrangler rollback <previous-version-id>` if necessary. Raw Wrangler deployments bypass the release script.
+
+## Queue dashboard
+
+Open [Queue health](https://emotional-support-screeb.stefbbq.workers.dev/dashboard/) and choose **Sign in with Bungie**. Production reports require the configured operator's primary Destiny membership and a valid site session. Anyone can explore the separate sample dataset. It is generated in the browser. The dashboard only reads reports and has no access to change gear.
+
+The SolidStart app is prerendered by `npm run dashboard`. The build copies only the static page, font license and client assets into the Worker's public directory. Run `npm run test:dashboard` after building. The browser test uses Edge by default or Chrome with `BROWSER_CHANNEL=chrome`. All requests in the test are intercepted locally.
+
+For self-hosting, store the lowercase SHA-256 hex digest of the operator's numeric Destiny `primaryMembershipId` from the account tool, encoded as UTF-8 without a newline, at `ops:dashboard:owner:v1` in your private `OAUTH_KV` namespace. Keep the membership ID and its digest out of Git. Omit or delete this key to disable production access. Sessions without a primary membership cannot access the reports.
+
+The same-origin `GET /api/queue-reports` endpoint returns only 30 UTC days of allowlisted numeric fields and marks missing reports as null. The date selector recalculates completion from the total number of completed runs and attempts. The daily CSV download leaves missing dates blank. The latest UTC day can be partial.
 
 ## Read the daily report
 

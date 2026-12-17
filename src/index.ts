@@ -14,6 +14,7 @@ import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewP
 import { grantLifetimeSeconds, PlayerBase } from './infrastructure/cloudflare/player-state.ts';
 
 import type { QueueMetrics } from './application/queue/metrics.ts';
+import { dashboardData } from './interfaces/http/dashboard.ts';
 import { record, publish, rollupName } from './infrastructure/storage/metrics.ts';
 
 export class PlayerState extends PlayerBase<Env> {
@@ -129,6 +130,9 @@ async function authorize(request: Request, env: Env) {
   const url = new URL(request.url);
   const callbackUrl = new URL(bungieCallback, env.MCP_RESOURCE).href;
   const siteReady = ready(env) && Boolean(env.ONBOARDING_SESSION_KEY);
+  if (url.pathname === '/api/queue-reports') {
+    return dashboardData(request, env, account => env.PLAYER_STATE.getByName(account.userId).authorized(account.signedInAt));
+  }
   if (request.method === 'GET' && url.pathname === '/') {
     return landingPage(Boolean(await readSiteAccount(request, env)), siteReady);
   }
@@ -155,12 +159,12 @@ async function authorize(request: Request, env: Env) {
     if (url.pathname === '/account') return await manageData(request, env);
     if (request.method === 'GET' && url.pathname === '/signin') {
       if (!siteReady) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
-      const signIn = await beginSiteSignIn(env);
+      const signIn = await beginSiteSignIn(env, url.searchParams.get('next') === 'dashboard');
       return redirect(signIn.url, signIn.headers);
     }
     if (request.method === 'GET' && url.pathname === bungieCallback && isSiteSignIn(url)) {
       const signIn = await finishSiteSignIn(request, url, env);
-      if (signIn.status === 'signed-in') return redirect('/setup', signIn.headers);
+      if (signIn.status === 'signed-in') return redirect(signIn.dashboard ? '/dashboard/' : '/setup', signIn.headers);
       if (signIn.status === 'cancelled') return noticePage('Sign-in canceled', 'You can restart Bungie sign-in when you’re ready.', 400,
         { headers: signIn.headers, siteSignIn: true });
       return noticePage('Sign-in expired', 'Start again in the same browser to complete your Bungie sign-in.', 400, { siteSignIn: true });

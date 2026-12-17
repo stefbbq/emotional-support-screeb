@@ -15,6 +15,7 @@ function run(args,env={}) {
 const worker='node_modules/wrangler/bin/wrangler.js';
 if (mode!=='soak') {
   run(['node_modules/typescript/bin/tsc','--noEmit']);
+  run(['scripts/dashboard.mjs']);
   run([worker,'deploy','--dry-run','--outdir','dist']);
   run(['--experimental-transform-types','--test','--experimental-test-coverage',
     '--test-coverage-include=src/**/*.ts','--test-coverage-lines=80',

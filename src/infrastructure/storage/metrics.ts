@@ -1,14 +1,14 @@
 import { emptyMetrics, mergeMetrics, report, type QueueMetrics } from '../../application/queue/metrics.ts';
 
 export const rollupName='ops:queue:v1';
-const prefix='queue:v1:';
+export const reportPrefix='queue:v1:';
 const day=86400000;
 type Daily={counts:QueueMetrics; expires:number; dirty:boolean};
 
 // All calls use a single internal object and its serializer. Only the daily
-// histogram crosses into operator-readable KV. No HTTP metrics endpoint.
+// histogram crosses into operator-readable KV. Only the dashboard operator may read reports.
 export async function record(storage:DurableObjectStorage, delta:QueueMetrics, now:number) {
-  const key=prefix+new Date(now).toISOString().slice(0,10);
+  const key=reportPrefix+new Date(now).toISOString().slice(0,10);
   await storage.transaction(async tx=>{
     const prior=await tx.get<Daily>(key);
     const counts=mergeMetrics(prior?.counts ?? emptyMetrics(),delta);
@@ -21,7 +21,7 @@ export async function record(storage:DurableObjectStorage, delta:QueueMetrics, n
 
 export async function publish(storage:DurableObjectStorage, kv:KVNamespace, now:number) {
   let next=Infinity;
-  for (const [key,row] of await storage.list<Daily>({prefix})) {
+  for (const [key,row] of await storage.list<Daily>({prefix:reportPrefix})) {
     if (row.expires<=now) {
       await storage.delete(key);
       continue;

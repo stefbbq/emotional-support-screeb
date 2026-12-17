@@ -63,6 +63,7 @@ function cookie(name: string, value: string, maxAge: number) {
 
 export interface SiteAccount {
   name: string;
+  primaryMembershipId?: string;
   userId: string;
   nonce: string;
   signedInAt: number;
@@ -87,8 +88,8 @@ export function bungieAuthorizeUrl(env: OnboardingEnv, state: string) {
   return url.href;
 }
 
-export async function beginSiteSignIn(env: OnboardingEnv) {
-  const state = `${statePrefix}${crypto.randomUUID()}`;
+export async function beginSiteSignIn(env: OnboardingEnv, dashboard = false) {
+  const state = statePrefix + (dashboard ? 'dashboard-' : '') + crypto.randomUUID();
   const sealed = await seal(env, stateCookie, state, stateSeconds);
   return { url: bungieAuthorizeUrl(env, state), headers: new Headers({ 'Set-Cookie': cookie(stateCookie, sealed, stateSeconds) }) };
 }
@@ -108,10 +109,12 @@ export async function finishSiteSignIn(request: Request, url: URL, env: Onboardi
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href });
   const account = await new LiveBungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined);
   const name = account?.bungieNetUser.displayName?.trim().slice(0, 96) || 'Bungie account';
-  const session: SiteAccount = { name, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() };
+  const primaryMembershipId = account?.destinyMemberships?.find(m => m.membershipId === account.primaryMembershipId)?.membershipId;
+  const session: SiteAccount = { name, primaryMembershipId, userId: grant.membershipId,
+    nonce: crypto.randomUUID(), signedInAt: Date.now() };
   const sealed = await seal(env, sessionCookie, JSON.stringify(session), sessionSeconds);
   headers.append('Set-Cookie', cookie(sessionCookie, sealed, sessionSeconds));
-  return { status: 'signed-in', headers } as const;
+  return { status: 'signed-in', dashboard: expected.startsWith(statePrefix+'dashboard-'), headers } as const;
 }
 
 export function clearSiteAccount() {

@@ -9,6 +9,13 @@ const req = (path,init) => fetch(site+path,{...init,redirect:'manual',signal:Abo
 const post = (obj,headers={}) => ({method:'POST', headers:{'content-type':'application/json',...headers},body:JSON.stringify(obj)});
 const form = (obj,headers={})=>({method:'POST',headers:{Origin:site,...headers},body:new URLSearchParams(obj)});
 assert.ok(password.trim(),'Reviewer password required');
+const dashboard = await req('/dashboard/');
+assert.equal(dashboard.status,200);
+assert.ok((await dashboard.text()).includes('Queue health'));
+const anonymous = await req('/api/queue-reports');
+assert.equal(anonymous.status,401);
+assert.match(anonymous.headers.get('cache-control'),/no-store/);
+console.log('Hosted dashboard available and anonymous reports denied.');
 const guide = await req('/review');
 assert.equal(guide.status,200);
 assert.ok((await guide.text()).includes('Reviewer sandbox'));

@@ -1,6 +1,6 @@
 {
   "name": "emotional-support-screeb",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,9 @@
     "check": "tsc --noEmit",
     "test": "npm run build && node --experimental-transform-types --test tests/*.test.mjs",
     "deploy": "node scripts/check.mjs deploy",
-    "build": "wrangler deploy --dry-run --outdir dist",
+    "build": "node scripts/dashboard.mjs && wrangler deploy --dry-run --outdir dist",
+    "dashboard": "node scripts/dashboard.mjs",
+    "test:dashboard": "node --experimental-transform-types dashboard/browser.mjs",
     "test:coverage": "node scripts/check.mjs coverage",
     "soak": "node scripts/check.mjs soak",
     "check:release": "node scripts/check.mjs",

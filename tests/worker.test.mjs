@@ -1,3 +1,4 @@
+import { emptyMetrics, report } from '../src/application/queue/metrics.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
@@ -94,7 +95,7 @@ test('players can review loot and safely build and save gear with their own Bung
         return envelope(definitions[hash]);
       }
       if (url.pathname === '/Platform/User/GetMembershipsForCurrentUser/') {
-        return envelope({ bungieNetUser: { displayName: `Player ${member}` }, destinyMemberships: [
+        return envelope({ primaryMembershipId: member, bungieNetUser: { displayName: `Player ${member}` }, destinyMemberships: [
           { membershipId: member, membershipType: 3, displayName: `Player ${member}`, iconPath: 'extra-field' },
         ] });
       }
@@ -238,6 +239,31 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.match(setupContent, /mcp-remote/);
     assert.doesNotMatch(setupContent, /Codex/);
     assert.doesNotMatch(setupContent, /upstream-100|refresh-100/);
+    const dashboard = (Cookie) => request('/api/queue-reports', { headers:{ Cookie } });
+    assert.equal((await dashboard('')).status,401);
+    assert.equal((await dashboard(siteSession)).status,403);
+    const opsKV = await worker.getKVNamespace('OAUTH_KV');
+    await opsKV.put('ops:dashboard:owner:v1',createHash('sha256').update('100').digest('hex'));
+    const reportKey='queue:v1:'+new Date().toISOString().slice(0,10);
+    const counts=emptyMetrics();
+    counts.runs.completed=3;
+    counts.confirmed=15;
+    await opsKV.put(reportKey,JSON.stringify({...report(counts),debug:'not-for-dashboard'}));
+    const metricsResponse=await dashboard(siteSession);
+    assert.equal(metricsResponse.status,200);
+    assert.match(metricsResponse.headers.get('cache-control'),/no-store/);
+    const metrics=await metricsResponse.json();
+    assert.equal(metrics.days.length,30);
+    assert.equal(metrics.days[0].metrics,null);
+    assert.equal(metrics.days.at(-1).metrics.attempts,3);
+    assert.equal(metrics.days.at(-1).metrics.confirmed,15);
+    assert.doesNotMatch(JSON.stringify(metrics),/not-for-dashboard|900100|upstream-|Player/);
+    const login = await request('/signin?next=dashboard',{redirect:'manual'});
+    const returnState=new URL(login.headers.get('Location')).searchParams.get('state');
+    const other = await request('/auth/bungie/callback?code=200&state='+returnState,{redirect:'manual',headers:{Cookie:cookies(login)}});
+    assert.equal(other.headers.get('Location'),'/dashboard/');
+    assert.equal((await dashboard(cookies(other))).status,403);
+    assert.equal((await request('/api/queue-reports',{headers:{Cookie:siteSession,Origin:'https://other.example'}})).status,403);
     const signedOut = await request('/signout', formPost({}, { Cookie: siteSession, Origin: site }));
     assert.equal(signedOut.headers.get('Location'), '/');
     assert.match(signedOut.headers.get('Set-Cookie'), /__Host-screeb-setup=;[^,]+Max-Age=0/);
@@ -480,6 +506,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.match(await disconnected.text(), /Screeb data deleted/);
     assert.match(disconnected.headers.get('Set-Cookie'), /Max-Age=0/);
     assert.equal((await management(siteSession)).headers.get('Location'), '/');
+    assert.equal((await dashboard(siteSession)).status,401);
     const rejected = await request('/mcp', jsonPost({ jsonrpc: '2.0', id: 4, method: 'tools/list' },
       { Authorization: `Bearer ${reader}`, Accept: 'application/json, text/event-stream', 'x-screeb-authorized-at': '9999999999999' }));
     assert.equal(rejected.status, 401);

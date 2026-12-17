@@ -15,7 +15,12 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm ci --prefix dashboard
       - name: Type check, Worker dry run, coverage, integration and synthetic queues
         run: npm run check:release
         env:
           WRANGLER_SEND_METRICS: 'false'
+      - name: SolidStart dashboard in desktop and mobile layouts
+        run: npm run test:dashboard
+        env:
+          BROWSER_CHANNEL: chrome

@@ -8,6 +8,7 @@ Use Node.js 24 and npm to match CI. From the repository root, run the following 
 
 ```sh
 npm ci
+npm ci --prefix dashboard
 npm run check
 npm test
 ```
@@ -16,6 +17,7 @@ The tests build the Worker locally and exercise authentication, inventory search
 
 | Start here | What it does |
 | --- | --- |
+| [dashboard/](../dashboard/) | SolidJS and SolidStart dashboard, served by the same Worker at `/dashboard/`. |
 | [src/index.ts](../src/index.ts) | Routes HTTP requests and manages OAuth grants. |
 | [src/interfaces/mcp/tools.ts](../src/interfaces/mcp/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
 | [src/infrastructure/bungie/bungie.ts](../src/infrastructure/bungie/bungie.ts) | Calls Bungie’s API. |
