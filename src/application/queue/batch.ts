@@ -193,6 +193,7 @@ export function receipt(b: Batch) {
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
     untouchedSlots:b.entries.filter(e=>!e.attempts).map(e=>e.slot),
     current:current && {slot:current.slot,stage:current.stage,reason:current.reason,check:current.check,
+      acceptedSockets:current.changed,plannedSockets:current.socketCount,
       freshness:current.freshness, recovery:current.recovery, lastProfile:current.lastProfile, profileFailure:current.profileFailure},
     nextCheck:b.status==='running'?b.next:undefined,
     run:b.run, expiresAt:(b.started ?? b.created) + 3600000,
@@ -326,10 +327,10 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     else if (op.verifyOnly) entry.stage = 'verify';
     entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,
       snapshotSent:!!(op.submittedAt || op.writes.save), kind:error instanceof BungieRejection?'rejected':'readback' };
+    if (!(error instanceof PendingProfile)) entry.freshness = undefined;
     if (error instanceof ProfileReadError) {
       const consecutive = (entry.profileFailure?.components===error.components ? entry.profileFailure.consecutive : 0)+1;
       entry.profileFailure={components:error.components,message:error.message,consecutive};
-      entry.freshness=undefined;
       const reason='Profile request failed ('+consecutive+'/3). '+error.message;
       if (consecutive < 3) return wait(reason,2000*consecutive);
       entry.status='blocked';

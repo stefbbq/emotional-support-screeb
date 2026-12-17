@@ -57,8 +57,15 @@ export function timedClient(base: BungieClient, timing: Timings, success?: (key:
         }
       });
     },
-    item<T>(m: Membership, id: string, c: number[]) {
-      return measure(timing,'item',() => base.item<T>(m,id,c));
+    async item<T>(m: Membership, id: string, c: number[]) {
+      // A timed-out GET has no side effects. Never replay the enclosing
+      // action, or retry a throttle, permission error or explicit cancel.
+      const read = () => measure(timing,'item',() => base.item<T>(m,id,c));
+      try { return await read(); }
+      catch (e) {
+        if (!(e instanceof Error) || (e.name!=='TimeoutError' && e.message!=='The operation was aborted due to timeout')) throw e;
+        return read();
+      }
     },
     request<T>(path: string, body?: object, auth?: boolean) {
       return measure(timing,body ? path.split('/').at(-2)! : 'account',() => base.request<T>(path,body,auth));

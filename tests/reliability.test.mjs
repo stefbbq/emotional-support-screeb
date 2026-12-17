@@ -524,3 +524,25 @@ test('restart after all socket writes verifies one fresh equipment view without 
   assert.equal(individual,1);
   assert.deepEqual(calls,['save 7']);
 });
+
+test('an item read timeout after equip retries only the read and preserves the approved build',async()=>{
+  const {client,build,preview,calls,step}=fixture();
+  const itemId='2',plugHash=644105;
+  let current=787139317,failures=0;
+  const request=client.request.bind(client);
+  client.request=async(path,body)=>{
+    if(body?.plug){current=body.plug.plugItemHash;calls.push('mod');return;}
+    return request(path,body);
+  };
+  client.item=async()=>{
+    if(calls.length===1 && failures++===0) throw new DOMException('The operation was aborted due to timeout','TimeoutError');
+    return {item:{data:{itemHash:2}},instance:{data:{energy:{energyUsed:0,energyCapacity:10}}},
+      sockets:{data:{sockets:[{plugHash:current}]}},
+      reusablePlugs:{data:{plugs:{0:[{plugItemHash:plugHash,canInsert:true}]}}}};
+  };
+  const {batch}=await preview([{...build(['2','8'],8),sockets:[{itemId,socketIndex:0,plugHash}]}]);
+  await step(batch);
+  assert.equal(batch.status,'completed',batch.reason);
+  assert.equal(batch.entries[0].timing.item.errors,1);
+  assert.deepEqual(calls,[['8'],'mod','save 8']);
+});

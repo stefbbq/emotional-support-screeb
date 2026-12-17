@@ -51,6 +51,7 @@ export function progressView(run: ReturnType<typeof summary>, full = false) {
   return {batchId,status,confirmed,total,monitoring,nextStep,nextCheck,
     outcome:{message,confirmedSlots,outstandingSlots,current:current && {
       slot:current.slot,stage:current.stage,reason:current.reason,
+      acceptedSockets:current.acceptedSockets,plannedSockets:current.plannedSockets,
       snapshotSent:current.check?.snapshotSent ?? false,
     }}};
 }
