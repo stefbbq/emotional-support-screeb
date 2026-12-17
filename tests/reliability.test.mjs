@@ -370,3 +370,32 @@ test('the pause prompt names the completed range, the issue and one simple decis
   assert.doesNotMatch(out.decision.question,/cancel|revision|skip/i);
   assert.deepEqual(out.decision.choices,['resume','skip','revise','cancel']);
 });
+
+test('Hunter preview restores the original aspect after Gyrfalcon without unlocking other plugs',async()=>{
+  const {client,preview,build,calls,state}=fixture();
+  const original=187655372, stylish=187655374, locked=187655375;
+  const source={item:{data:{itemHash:7}}, sockets:{data:{sockets:[{plugHash:original,isEnabled:true}]}},
+    reusablePlugs:{data:{plugs:{0:[
+      {plugItemHash:original,canInsert:false,insertFailIndexes:[1]},
+      {plugItemHash:stylish,canInsert:true},
+      {plugItemHash:locked,canInsert:false,insertFailIndexes:[1]}]}}}};
+  client.item=async()=>source;
+  const aspect=(plugHash,slot)=>({...build(['7'],slot),sockets:[{itemId:'7',socketIndex:0,plugHash}]});
+  const {previews}=await preview([aspect(stylish,9),build(['7'],10),aspect(stylish,11)]);
+  assert.deepEqual(previews.map(p=>p.changes[0].plugHash),[stylish,original,stylish]);
+  assert.equal(previews[1].changes[0].origin,'restored');
+  assert.equal(source.reusablePlugs.data.plugs[0][0].canInsert,false);
+  assert.equal(source.sockets.data.sockets[0].plugHash,original);
+  await assert.rejects(preview([aspect(stylish,9),aspect(locked,10)]),PreviewBlocked);
+  const shared=source.reusablePlugs.data.plugs[0];
+  delete source.reusablePlugs;
+  const definition=client.definition.bind(client);
+  client.definition=async(type,hash)=>({...await definition(type,hash),sockets:{socketEntries:[{reusablePlugSetHash:44}]}});
+  state.characterPlugSets={data:{1:{plugs:{44:shared}}}};
+  const again=await preview([aspect(stylish,9),build(['7'],10)]);
+  assert.equal(again.previews[1].changes[0].plugHash,original);
+  assert.equal(shared[0].canInsert,false);
+  shared[0].insertFailIndexes=[0,1];
+  await assert.rejects(preview([aspect(stylish,9),build(['7'],10)]),PreviewBlocked);
+  assert.deepEqual(calls,[]);
+});

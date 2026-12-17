@@ -2,6 +2,7 @@ import { composeClient, BungieThrottle, PendingProfile, ProfileReadError, type D
 import { itemDefinition, listOwned, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { Operation } from '../execution/operations.ts';
 import { catalogDefinition,catalogVersion } from '../planning/search.ts';
+import { socketChoices } from '../planning/sockets.ts';
 import { armorMod } from '../planning/armor.ts';
 import { vaultBucket } from '../planning/vault.ts';
 import type { Timings } from './batch.ts';
@@ -142,7 +143,25 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
         energy.energyUsed += b.cost - a.cost;
         energy.energyUnused = energy.energyCapacity - energy.energyUsed;
       }
+      // An active Hunter aspect can carry a duplicate-selection failure on
+      // its own socket. Once displaced, the preview can restore that exact
+      // plug there. Live execution still re-reads eligibility from Bungie.
+      const hash = item.item?.data?.itemHash;
+      const old = socket.plugHash;
       socket.plugHash = s.plugHash;
+      if (old && old !== s.plugHash && socket.isEnabled !== false && hash &&
+          definitions.get(hash)?.itemType === 16 && !item.sockets!.data!.sockets.some(x => x.plugHash === old)) {
+        const choices = await socketChoices(client, definitions.get(hash)!, item, profile, characterId, s.socketIndex, false);
+        const prior = choices.find(p => p.plugHash === old);
+        if (prior?.canInsert === false && prior.failureIndexes?.length === 1 && prior.failureIndexes[0] === 1) {
+          // Shadow a shared unlock on this socket alone. The other aspect
+          // socket and other characters must keep their own restrictions.
+          const reusable = item.reusablePlugs ??= {};
+          const data = reusable.data ??= { plugs: {} };
+          const plugs = data.plugs[s.socketIndex] ??= [];
+          data.plugs[s.socketIndex] = [{plugItemHash:old,canInsert:true}, ...plugs.filter(p=>p.plugItemHash!==old)];
+        }
+      }
     }
     profile.characterLoadouts!.data![characterId].loadouts[slot! - 1] = {
       ...op.presets!, items: itemIds.map(itemInstanceId => ({ itemInstanceId })),

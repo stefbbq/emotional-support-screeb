@@ -53,11 +53,20 @@ try {
     assert.ok(result.content[1].text.includes('Sandbox simulation'));
     return JSON.parse(result.content[0].text);
   }
-  const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Screeb smoke test',version:'1'}});
+  const expectedVersion=JSON.parse(readFileSync('package.json','utf8')).version;
+  const initialize=()=>rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Screeb smoke test',version:'1'}});
+  let init=await initialize();
+  // A freshly published Worker can take a few seconds to reach this edge.
+  for (const delay of [1000,2000,4000,8000]) {
+    if (init.serverInfo.version===expectedVersion) break;
+    await new Promise(resolve=>setTimeout(resolve,delay));
+    init=await initialize();
+  }
+  assert.equal(init.serverInfo.version,expectedVersion);
   assert.ok(init.instructions.includes('Reviewer sandbox'));
   const catalog = (await rpc('tools/list')).tools; console.log('Hosted version',init.serverInfo.version,'tools',catalog.length,catalog.filter(t=>t.name.includes('loadout')).map(t=>t.name)); assert.equal(catalog.length,33);
   assert.equal((await call('get_account')).bungieName,'Screeb Demo');
-  assert.equal(init.serverInfo.version,JSON.parse(readFileSync('package.json','utf8')).version); assert.ok(catalog.every(t=>t.annotations.title)); console.log('Unique tool titles', new Set(catalog.map(t=>t.annotations.title)).size);
+  assert.ok(catalog.every(t=>t.annotations.title)); console.log('Unique tool titles', new Set(catalog.map(t=>t.annotations.title)).size);
   const [character] = await call('get_characters');
   const target = { characterId:character.characterId };
   assert.equal((await call('get_quest_path',{query:'Xenology'})).currentStep,1);
