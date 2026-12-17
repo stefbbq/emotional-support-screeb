@@ -361,3 +361,37 @@ test('armor planner budgets all sockets, honors blocked options and frees energy
   assert.deepEqual(writes, [1, 0]);
   assert.ok(applied.verification.matches);
 });
+
+test('Hunter planning pairs Lucky Raspberry with Arcbolt, rejects an unavailable Specter and selects only owned explosive perks',async()=>{
+  const {add,client,profile,equipped,carried}=account();
+  profile.characters.data[100].classType=1;
+  const arc=add(2328211300,equipped,0,[1323461861]);
+  add(3785442599,carried,0,[4249729126]);
+  for (const bucket of [3448274439,3551918588,14239492,20886954,1585787867]) {
+    add(+Object.keys(catalog.gear).find(h=>{
+      const g=catalog.gear[h];
+      return g[3]===bucket && g[4]==='Legendary' && g[5]===1;
+    }),equipped);
+  }
+  add(2533990645,equipped);
+  add(1851777734,equipped);
+  const energy=add(1832481283,equipped,475,[3523296417]);
+  const raspberry=add(419976111);
+  const balance=add(2340803152);
+  const old=client.item;
+  client.item=async(...args)=>({...await old(...args),reusablePlugs:{data:{plugs:{0:[{
+    plugItemHash:args[1]===arc?1582574009:2835214897,canInsert:args[1]===arc
+  }]}}}});
+  profile.itemComponents.reusablePlugs={data:{[energy]:{plugs:{0:[{plugItemHash:2675184851,canInsert:true}]}}}};
+  const build=(subclass,id)=>compareBuilds(client,member,{characterId:'100',goal:'PvE explosive perks',retain:[id,energy],
+    subclass,limit:1,armorMods:false});
+  const first=await build('Arc',raspberry);
+  assert.equal(first.options[0].anchor,'Lucky Raspberry');
+  assert.deepEqual(first.options[0].abilities,['Arcbolt Grenade']);
+  assert.deepEqual(first.options[0].selection.sockets.map(x=>x.plugHash).sort(),[1582574009,2675184851]);
+  profile.itemComponents.reusablePlugs.data[energy].plugs[0][0].canInsert=false;
+  assert.equal((await build('Arc',raspberry)).options[0].selection.sockets.length,1);
+  const locked=await build('Strand',balance);
+  assert.equal(locked.options.length,0);
+  assert.match(locked.rejected[0].reason,/Threaded Specter/);
+});

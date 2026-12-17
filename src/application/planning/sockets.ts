@@ -3,6 +3,8 @@ import {
   gearSummary, itemDefinition, type ItemStats, type GearProfile, type ItemDetails, type Plug,
 } from '../../domain/inventory/inventory.ts';
 
+import { catalogPlug } from './search.ts';
+
 async function namedStats(client: BungieClient, stats?: ItemStats) {
   if (!stats) return [];
   return Promise.all(Object.values(stats.stats).slice(0, 18).map(async ({ statHash, value }) => ({
@@ -59,6 +61,10 @@ export async function socketChoices(
 
 async function describePlug(client: BungieClient, hash?: number | null) {
   if (!hash) return null;
+  // Resolve manifest-backed names without a separate remote request per rolled perk.
+  const known = catalogPlug(hash);
+  if (known?.name && known.effect && /trait|intrinsic|aspect|fragment|grenade|ability|weapon perk/i.test(known.type)) return { plugHash:hash,name:known.name,type:known.type,
+    description:known.effect,category:known.category };
   const plug = await client.definition(itemDefinition, hash);
   let description = plug?.displayProperties?.description;
   if (!description && /aspect|fragment|ability|trait|intrinsic/i.test(plug?.itemTypeDisplayName ?? '')) {
@@ -67,7 +73,7 @@ async function describePlug(client: BungieClient, hash?: number | null) {
       if (description) break;
     }
   }
-  return { plugHash: hash, name: plug?.displayProperties?.name, type: plug?.itemTypeDisplayName,
+  return { plugHash: hash, name: plug?.displayProperties?.name || known?.name, type: plug?.itemTypeDisplayName || known?.type,
     description, category: plug?.plug?.plugCategoryIdentifier,
     energyCost: plug?.plug?.energyCost?.energyCost };
 }
@@ -107,7 +113,7 @@ export async function inspectItem(client: BungieClient, definition: Definition, 
   const rows = selected.map(({ socket, index }, position) => ({
     socketIndex: index, enabled: socket.isEnabled, current: plugs.get(socket.plugHash ?? 0) ?? null,
     alternatives: choicesBySocket[position].filter((choice) => choice.source !== 'installed').length,
-    rolledOptions: rolledChoices[position].map(({ plugHash, canInsert }) => ({ plugHash, name: plugs.get(plugHash)?.name, canInsert })),
+    rolledOptions: rolledChoices[position].map(({ plugHash, canInsert }) => ({ plugHash, name: plugs.get(plugHash)?.name ?? catalogPlug(plugHash)?.name, canInsert })),
   }));
   return { item: summary, stats: await stats, sockets: rows,
     nextOffset: args.offset + args.limit < visible.length ? args.offset + args.limit : null };
