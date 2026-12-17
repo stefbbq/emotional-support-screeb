@@ -9,7 +9,7 @@ const versions = [revision,'2025-11-25','2025-06-18','2025-03-26'];
 type Receipt = ReturnType<typeof receipt> & {awaitingChoice?:boolean;requestedAction?:string};
 type Rpc = {
   jsonrpc:string; id:number|string; method:string;
-  params?: { inputResponses?:Record<string,{action?:string;content?:{next?:string}}>; name?:string; taskId?:string; arguments?:{action?:string}; _meta?:Record<string,unknown> };
+  params?: { clientInfo?:{name?:string}; inputResponses?:Record<string,{action?:string;content?:{next?:string}}>; name?:string; taskId?:string; arguments?:{action?:string}; _meta?:Record<string,unknown> };
 };
 
 function taskResult(outcome:Receipt, review:boolean, initial=false, forms=false) {
@@ -50,13 +50,13 @@ function decodeName(name:string|null) {
 }
 
 export async function handleMcp(request:Request, batch:BatchTools, canWrite:boolean, review:boolean,
-  dispatch:(request:Request,native:boolean)=>Promise<Response>) {
+  dispatch:(request:Request,native:boolean,source?:Rpc|null)=>Promise<Response>) {
   const headers = request.headers;
   const version = headers.get('mcp-protocol-version');
   const legacy = !version || versions.slice(1).includes(version);
   const rpc = await (legacy ? request.clone() : request).json<Rpc>().catch(()=>null);
   if (legacy && !rpc?.params?._meta?.[prefix+'protocolVersion'] && rpc?.method!=='server/discover' &&
-      !(typeof rpc?.method==='string' && rpc.method.startsWith('tasks/'))) return dispatch(request,false);
+      !(typeof rpc?.method==='string' && rpc.method.startsWith('tasks/'))) return dispatch(request,false,rpc);
   const json = (body:object,status=200)=>Response.json({jsonrpc:'2.0',id:rpc?.id ?? null,...body},
     {status,headers:{'Cache-Control':'no-store'}});
   const fail = (code:number,message:string,status=400,data?:unknown)=>json({error:{code,message,data}},status);
@@ -102,7 +102,7 @@ export async function handleMcp(request:Request, batch:BatchTools, canWrite:bool
     protocolVersion:'2025-11-25',clientInfo:{name:'MCP discovery',version:'1'},capabilities:{}}}:rpc;
   const res = await dispatch(new Request(request.url,{method:'POST',
     headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream'},
-    body:JSON.stringify(message)}),native);
+    body:JSON.stringify(message)}),native,rpc);
   if (!res.ok) return res;
   const {result,error} = await res.json<{result:{content?:{text:string}[];isError?:boolean;serverInfo?:unknown;
     instructions?:string; tools?:Record<string,unknown>[]};error?:unknown}>();

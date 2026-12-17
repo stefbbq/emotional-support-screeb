@@ -39,6 +39,17 @@ try {
   await snap('mobile');
   await button('7 days').click();
   assert.equal(await page.locator('tbody tr').count(),7);
+  await button('Usage').click();
+  await page.getByText('Recent players',{exact:true}).waitFor();
+  await snap('usage-mobile');
+  await page.setViewportSize({width:1440,height:1100});
+  await button('14 days').click();
+  await snap('usage');
+  assert.equal(await page.locator('.tool-list tbody tr').count(),33);
+  await page.getByLabel('Find a tool').fill('get gear');
+  assert.equal(await page.locator('.tool-list tbody tr').count(),1);
+  await page.getByLabel('Sort tools').selectOption('errors');
+  await button('Queue').click();
   await button('Exit sample').click();
   await button('Explore sample data').waitFor();
   code=403;

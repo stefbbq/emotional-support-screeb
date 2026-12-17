@@ -364,5 +364,8 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.equal(preference.status,'paused');
   assert.equal((await call(chat,'get_build_queue',{batchId:deferred.batchId})).status,'paused');
   assert.deepEqual(tested, new Set((await rpc(renewed, 'tools/list')).tools.map(tool => tool.name)));
+  const ns=await worker.getDurableObjectNamespace('PLAYER_STATE');
+  const ops=ns.get(ns.idFromName('ops:tools:v1'));
+  assert.equal((await ops.getUsage(30)).totals.calls,0);
   assert.deepEqual(outbound, []);
 });

@@ -1,3 +1,4 @@
+import { toolNames } from '../src/interfaces/mcp/usage.ts';
 import { emptyMetrics, report } from '../src/application/queue/metrics.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -335,6 +336,7 @@ test('players can review loot and safely build and save gear with their own Bung
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
     assert.equal(catalog.length, 33);
+    assert.deepEqual(catalog.map(tool=>tool.name).sort(),toolNames);
     assert.equal(new Set(catalog.map(tool => tool.annotations.title)).size, catalog.length);
     const writesData = new Set(['preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
@@ -357,10 +359,46 @@ test('players can review loot and safely build and save gear with their own Bung
       const characters = await mcp(token, 'tools/call', { name: 'get_characters', arguments: {} });
       assert.doesNotMatch(characters.content[0].text, /extra-field/);
     }
+    const usage = (session=siteSession,days=14)=>request('/api/usage?days='+days,{headers:{Cookie:session}});
+    assert.equal((await usage('',14)).status,401);
+    assert.equal((await usage(cookies(other),14)).status,403);
+    assert.equal((await usage(siteSession,60)).status,400);
+    async function calls(expected){
+      for(let i=0;i<40;i++){
+        const res=await usage();
+        assert.equal(res.status,200);
+        const payload=await res.json();
+        if (payload.totals.calls>=expected) return payload;
+        await new Promise(resolve=>setTimeout(resolve,25));
+      }
+      assert.fail('Expected usage events');
+    }
+    const stats=await calls(4);
+    assert.equal(stats.totals.calls,4);
+    assert.equal(stats.totals.players,2);
+    assert.equal(stats.tools.find(row=>row.name==='get_account').calls,2);
+    assert.equal(stats.people.length,2);
+    assert.equal(stats.people[0].label.length,10);
+    assert.doesNotMatch(JSON.stringify(stats),/Player |upstream|refresh-|characterId|membershipId|test-client/);
     const save = { name: 'save_loadout', arguments: { characterId: '300', slot: 1 } };
     assert.equal((await mcp(builder, 'tools/call', save)).isError, true);
     assert.deepEqual(writes, []);
     assert.equal((await mcp(builder, 'tools/call', { ...save, arguments: { ...save.arguments, overwrite: true } })).isError, undefined);
+    const afterSave=await calls(6);
+    assert.equal(afterSave.totals.errors,1);
+    assert.equal(afterSave.tools.find(row=>row.name==='save_loadout').errors,1);
+    assert.equal(afterSave.totals.calls,6);
+    const protocol='2026-07-28';
+    const nativeResult=await request('/mcp',{...jsonPost({jsonrpc:'2.0',id:15,method:'tools/call',params:{
+      name:'get_account',arguments:{},_meta:{'io.modelcontextprotocol/protocolVersion':protocol,
+        'io.modelcontextprotocol/clientInfo':{name:'Claude Code',version:'1'}}}},
+      {Authorization:'Bearer '+reader,'Mcp-Method':'tools/call','Mcp-Name':'get_account','MCP-Protocol-Version':protocol,
+        'x-screeb-country':'FR','x-screeb-client':'Gemini'}),cf:{country:'VN'}});
+    assert.equal(nativeResult.status,200);
+    const nativeUsage=await calls(7);
+    assert.equal(nativeUsage.platforms.find(row=>row.name==='Claude Code').calls,1);
+    assert.equal(nativeUsage.countries.find(row=>row.name==='VN')?.calls,(afterSave.countries.find(row=>row.name==='VN')?.calls??0)+1);
+    assert.equal(nativeUsage.totals.players,2);
     assert.deepEqual(writes, [{ member: '200', characterId: '300', membershipType: 3, loadoutIndex: 0,
       nameHash: 2, colorHash: 3, iconHash: 4 }]);
 
@@ -507,6 +545,11 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.match(disconnected.headers.get('Set-Cookie'), /Max-Age=0/);
     assert.equal((await management(siteSession)).headers.get('Location'), '/');
     assert.equal((await dashboard(siteSession)).status,401);
+    assert.equal((await usage()).status,401);
+    const newLogin=await request('/signin?next=dashboard',{redirect:'manual'});
+    const newState=new URL(newLogin.headers.get('Location')).searchParams.get('state');
+    const owner=await request('/auth/bungie/callback?code=100&state='+newState,{redirect:'manual',headers:{Cookie:cookies(newLogin)}});
+    assert.equal((await (await usage(cookies(owner))).json()).totals.players,1);
     const rejected = await request('/mcp', jsonPost({ jsonrpc: '2.0', id: 4, method: 'tools/list' },
       { Authorization: `Bearer ${reader}`, Accept: 'application/json, text/event-stream', 'x-screeb-authorized-at': '9999999999999' }));
     assert.equal(rejected.status, 401);

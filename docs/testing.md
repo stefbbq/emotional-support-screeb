@@ -51,6 +51,14 @@ For self-hosting, store the lowercase SHA-256 hex digest of the operator's numer
 
 The same-origin `GET /api/queue-reports` endpoint returns only 30 UTC days of allowlisted numeric fields and marks missing reports as null. The date selector recalculates completion from the total number of completed runs and attempts. The daily CSV download leaves missing dates blank. The latest UTC day can be partial.
 
+### Usage
+
+The **Usage** tab shows active players, daily activity, calls by MCP client and request country, per-tool performance and the 100 most recently active players. An active player is one Bungie account with at least one authenticated call in the selected UTC window. The same account across clients counts once. Counts begin at deployment. They exclude reviewer sessions, discovery and protocol-level task polling. A call to the queue status tool does count.
+
+The Worker recognizes registered tool names only. It counts tool or protocol errors returned by the dispatcher and measures elapsed response time, including intentional waits. A queue waiting for user input can be a successful tool response. Platform labels come from reported client metadata, the OAuth client or a recognized user agent. Unrecognized clients appear as Unknown. Cloudflare supplies the network country, which may describe the assistant host.
+
+A separate internal SQLite Durable Object aggregates daily counters by keyed account pseudonym, tool, client family and country. The operator endpoint `/api/usage?days=14` returns summaries for 7, 14 or 30 days. Display labels rotate monthly and exclude account IDs, names, IP addresses and tool inputs or outputs. The daily alarm removes older data. Account deletion erases the player's usage rows. Metrics are best effort and are not an audit trail.
+
 ## Read the daily report
 
 An operator with Wrangler access can run `npm run report:queue` for today or `npm run report:queue -- 2026-12-16` for a UTC date. The report is private. A missing report means no data is available yet. It does not establish a zero failure rate.

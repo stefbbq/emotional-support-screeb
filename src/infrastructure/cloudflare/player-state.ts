@@ -5,6 +5,7 @@ import type { QueueMetrics } from '../../application/queue/metrics.ts';
 import { BatchRunner } from '../storage/batch-runner.ts';
 import type { LootState } from '../../application/loot/loot.ts';
 import { createDestinyMcp, type ToolContext } from '../../interfaces/mcp/tools.ts';
+import { clientHint, country, platform, toolFailed, toolName, type UsageCall } from '../../interfaces/mcp/usage.ts';
 import { handleMcp } from '../../interfaces/mcp/mcp-tasks.ts';
 import { ReviewClient } from '../bungie/review-client.ts';
 import { collectExpired, indexExpiry } from '../storage/expiry.ts';
@@ -19,6 +20,9 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
   protected readonly definitions: DefinitionCache = new Map();
   protected abstract resolveBatch(token: string, since: number): Promise<BungieClient>;
   private readonly cache = playerReads();
+  private readonly platforms = new Map<number,string>();
+  protected abstract reportCall(call:UsageCall,since:number): Promise<void>;
+  protected abstract forgetUsage(): Promise<void>;
   private evidence(since:number): EvidenceStore {
     return {
       update: (key, reduce) => this.ctx.storage.transaction(async tx => {
@@ -72,6 +76,10 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     return this.serialize(async () => {
       if (!await this.authorized(signedInAt)) return false;
       this.cache.invalidate();
+      if (disconnect) {
+        this.platforms.clear();
+        await this.forgetUsage();
+      }
       const storage = this.ctx.storage;
       await storage.transaction(async tx => {
         const keys = await tx.list({ prefix: 'loot:' });
@@ -151,12 +159,33 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         return run();
       }),
     };
-    return handleMcp(request,services.batch,canWrite,Boolean(review),async (message,native) => {
+    return handleMcp(request,services.batch,canWrite,Boolean(review),async (message,native,source) => {
+      const start=Date.now();
+      const tool=!review && source?.method==='tools/call' ? toolName(source.params?.name) : undefined;
+      const clientName=platform(clientHint(source?.params?._meta),source?.params?.clientInfo?.name,
+        this.platforms.get(since),request.headers.get('x-screeb-client'),request.headers.get('User-Agent'));
+      const track=(response?:Response)=>{
+        if (!tool) return;
+        const fields={tool,platform:clientName,country:country(request.headers.get('x-screeb-country')),ms:Date.now()-start};
+        this.ctx.waitUntil((async()=>{
+          const failed=response ? await toolFailed(response.clone()) : true;
+          await this.reportCall({...fields,failed},since);
+        })().catch(()=>console.warn('Usage report unavailable')));
+      };
       const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review),native,browse);
       const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
       try {
         await server.connect(transport);
-        return await transport.handleRequest(message);
+        const response=await transport.handleRequest(message);
+        if (!review && source?.method==='initialize' && response.ok && clientName!=='Unknown') {
+          if (this.platforms.size>=32) this.platforms.clear();
+          this.platforms.set(since,clientName);
+        }
+        track(response);
+        return response;
+      } catch (error) {
+        track();
+        throw error;
       } finally {
         await server.close();
       }

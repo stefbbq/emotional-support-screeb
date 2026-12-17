@@ -5,7 +5,8 @@
   font-variant-numeric:tabular-nums;color:var(--text);background:var(--base);color-scheme:dark
 }
 *{box-sizing:border-box}
-body{margin:0;background:linear-gradient(#100e17a3,#100e17a3),url('/assets/grain.png'),radial-gradient(ellipse 80% 650px at 45% 0,#231b33,transparent);background-blend-mode:normal,soft-light,normal;min-height:100vh}
+body{margin:0;min-height:100vh;isolation:isolate;background:radial-gradient(ellipse 80% 650px at 45% 0,#1b1527,transparent)}
+body::before{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;background:url('/assets/grain.png');mix-blend-mode:soft-light;opacity:.08}
 button,select,a{font:inherit;color:inherit;cursor:pointer;transition:color .15s,background .15s;text-decoration:none}
 button,select{border:0;background:none;padding:0}
 button:disabled{opacity:.45}
@@ -150,4 +151,38 @@ tr:hover td{background:#ffffff04}
   .ring strong{font-size:20px}
   .metric-label{white-space:nowrap}
   .bar .divider,.bar>.divider+span{display:none}
+}
+
+nav{display:flex;gap:28px;border-bottom:1px solid var(--line);margin:-18px 0 28px}
+nav button{padding:6px 2px 13px;font-size:14px;font-weight:550;color:var(--muted);border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.usage-totals article>span{font-size:13px;color:#cfc7de}
+.usage-totals small{position:static;font-size:13px;color:var(--blocked)}
+.audience,.trend,.tool-list{margin-bottom:16px}
+.audience{grid-template-columns:1fr 1fr}
+.rank{margin-top:18px;display:grid;gap:14px;max-height:250px;overflow:auto}
+.rank>div{display:grid;align-items:center;grid-template-columns:126px 1fr 64px;gap:14px;font-size:13px}
+.rank b{text-align:right}
+.rank span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.audience .ranking:nth-child(2) .track div{background:#80cebd}
+.filters{display:flex;gap:8px}
+.filters input{font:inherit;font-size:12px;padding:8px 13px;border:1px solid #433950;border-radius:8px;background:var(--base);width:180px}
+.table p{margin-top:10px;font-size:12px}
+code{color:var(--accent)}
+.trend .histogram{margin:35px 8px 24px;height:130px}
+.trend .histogram button{position:relative}
+.trend .histogram button b{font-size:11px;font-weight:530;margin:0 0 5px;color:#c8c2d6}
+.trend .histogram button span{background:linear-gradient(#cdabfc,#9967df)}
+.trend .histogram button span{flex-shrink:0}
+@media(max-width:740px){
+  nav{margin:-8px 0 20px}
+  .audience{grid-template-columns:1fr}
+  .tool-list .heading{align-items:flex-start;flex-direction:column}
+  .filters{width:100%}
+  .filters input{min-width:0;width:100%}
+  .rank>div{grid-template-columns:100px 1fr 47px;gap:9px;font-size:12px}
+  .trend .histogram button b{display:none}
+  .trend .histogram button:focus b,.trend .histogram button:hover b{display:block}
+  .trend .histogram button:first-child small,.trend .histogram button:last-child small{display:block}
+  .usage-totals small{display:none}
 }

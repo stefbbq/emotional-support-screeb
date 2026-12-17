@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { Usage } from '../usage';
 import { Activity, Icon, Interruptions, Outcomes, Timing, Totals } from '../charts';
 import { aggregate, count, dateLabel, example, outcomes, type Day, type Feed } from '../model.ts';
 
@@ -27,6 +28,7 @@ function DailyTable(p:{days:Day[],sample:boolean}) {
 }
 
 export default function Dashboard() {
+  const [usage,setUsage]=createSignal(false);
   const [range,setRange]=createSignal(14);
   const [feed,setFeed]=createSignal<Feed>();
   const [status,setStatus]=createSignal<'loading'|'ready'|'locked'|'denied'|'error'>('loading');
@@ -60,6 +62,7 @@ export default function Dashboard() {
     document.addEventListener('visibilitychange',update);
     onCleanup(()=>{ clearInterval(timer); document.removeEventListener('visibilitychange',update); });
   });
+  const denied=(code:number)=>{setFeed(undefined);setStatus(code===401?'locked':'denied');};
   const preview=()=>setSample(example(new Date()));
 
   return <>
@@ -84,7 +87,7 @@ export default function Dashboard() {
           <Show when={status()!=='loading'} fallback={<p>Checking access…</p>}>
             <p>{status()==='error'?'Reports are unavailable right now. Try again in a moment.':
               status()==='denied'?'This Bungie account doesn’t have access to production reports.':
-              'Sign in with the operator account to see loadout saves, delays and interrupted runs.'}</p>
+              'Sign in with the operator account to see loadout saves, delays and MCP usage.'}</p>
             <Show when={status()!=='error'} fallback={<button class="primary" onClick={refresh}>Try again</button>}>
               <a class="primary" href="/signin?next=dashboard" rel="external"><Icon name="lock"/>{status()==='denied'?'Switch Bungie account':'Sign in with Bungie'}</a>
             </Show>
@@ -92,17 +95,22 @@ export default function Dashboard() {
           </Show>
         </div>
       }>
+        <nav aria-label="Monitoring reports">
+          <button aria-pressed={!usage()} onClick={()=>setUsage(false)}>Queue</button>
+          <button aria-pressed={usage()} onClick={()=>setUsage(true)}>Usage</button>
+        </nav>
         <div class="intro">
           <div>
             <div class="eyebrow"><i class={'dot '+(sample()?'paused':'completed')}/>{sample()?'Sample data':'Production'} <span>/</span> Destiny 2</div>
-            <h1>Queue health</h1>
-            <p>{dateLabel(days()[0].date)} – {dateLabel(days().at(-1)!.date)} UTC · {stats().reported} of {days().length} days reported</p>
+            <h1>{usage()?'MCP usage':'Queue health'}</h1>
+            <p>{dateLabel(days()[0].date)} – {dateLabel(days().at(-1)!.date)} UTC · {usage()?'Authenticated calls':stats().reported+' of '+days().length+' days reported'}</p>
           </div>
           <div class="range" role="group" aria-label="Date range"><For each={[7,14,30]}>{n=>
             <button aria-pressed={range()===n} onClick={()=>setRange(n)}>{n} days</button>
           }</For></div>
         </div>
         <Show when={!sample() && status()==='error'}><p role="alert">Refresh failed. Showing the last available reports.</p></Show>
+        <Show when={!usage()} fallback={<Usage days={days()} sample={!!sample()} onDenied={denied} preview={preview}/>}>
         <Show when={stats().reported} fallback={<article class="empty">
           <h2>No reports for these dates</h2>
           <p>Reports appear after a production run completes, pauses, blocks or is cancelled. Demo runs are excluded.</p>
@@ -117,6 +125,7 @@ export default function Dashboard() {
             <p>Reports cover up to 30 UTC days. This page checks every two minutes while open. New results can take a few minutes to reach the dashboard.</p>
           </details>
           <DailyTable days={days()} sample={!!sample()}/>
+        </Show>
         </Show>
       </Show>
     </main>

@@ -14,10 +14,46 @@ import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewP
 import { grantLifetimeSeconds, PlayerBase } from './infrastructure/cloudflare/player-state.ts';
 
 import type { QueueMetrics } from './application/queue/metrics.ts';
+import { platform, country, type UsageCall } from './interfaces/mcp/usage.ts';
+import { usageName, playerKey, recordCall, expireUsage, forgetPlayer, usageReport } from './infrastructure/storage/usage.ts';
 import { dashboardData } from './interfaces/http/dashboard.ts';
 import { record, publish, rollupName } from './infrastructure/storage/metrics.ts';
 
 export class PlayerState extends PlayerBase<Env> {
+  private usageActor() {
+    return playerKey(this.env.ONBOARDING_SESSION_KEY,this.ctx.id.toString());
+  }
+
+  protected async reportCall(call:UsageCall,since:number) {
+    await this.serialize(async()=>{
+      if (await this.authorized(since))
+        await this.env.PLAYER_STATE.getByName(usageName).addUsage(this.usageActor(),call);
+    });
+  }
+
+  protected async forgetUsage() {
+    await this.env.PLAYER_STATE.getByName(usageName).deleteUsage(this.usageActor());
+  }
+
+  private checkUsage() {
+    if (!this.env.PLAYER_STATE.idFromName(usageName).equals(this.ctx.id)) throw Error('Invalid usage object');
+  }
+
+  async addUsage(actor:string,call:UsageCall) {
+    this.checkUsage();
+    await this.serialize(()=>recordCall(this.ctx.storage,actor,call,Date.now()));
+  }
+
+  async deleteUsage(actor:string) {
+    this.checkUsage();
+    await this.serialize(async()=>forgetPlayer(this.ctx.storage,actor));
+  }
+
+  async getUsage(days:number) {
+    this.checkUsage();
+    return this.serialize(async()=>usageReport(this.ctx.storage,this.env.ONBOARDING_SESSION_KEY,days,Date.now()));
+  }
+
   protected async reportMetrics(metrics:QueueMetrics) {
     await this.env.PLAYER_STATE.getByName(rollupName).recordMetrics(metrics);
   }
@@ -28,6 +64,8 @@ export class PlayerState extends PlayerBase<Env> {
   }
 
   override async alarm() {
+    if (this.env.PLAYER_STATE.idFromName(usageName).equals(this.ctx.id))
+      return this.serialize(()=>expireUsage(this.ctx.storage,Date.now()));
     if (this.env.PLAYER_STATE.idFromName(rollupName).equals(this.ctx.id))
       return this.serialize(()=>publish(this.ctx.storage,this.env.OAUTH_KV,Date.now()));
     return super.alarm();
@@ -59,7 +97,7 @@ interface Env extends OnboardingEnv {
 }
 
 interface ReviewGrant { review: true; revision: string; fullSlots: boolean; authorizedAt: number }
-type AccessProps = ReviewGrant | { review?: false; accessToken: string; authorizedAt?: number };
+type AccessProps = ReviewGrant | { review?: false; accessToken: string; client?:string; authorizedAt?: number };
 
 function reviewEnabled(env: Env) {
   return /^[a-f0-9]{64}$/.test(env.REVIEW_PASSWORD_SHA256 ?? '');
@@ -121,7 +159,7 @@ async function manageData(request: Request, env: Env) {
   if (!await player.clearPlayerData(disconnect, account.signedInAt)) return redirect('/', clearSiteAccount());
   if (!disconnect) return redirect('/account');
   for (const id of ids) await env.OAUTH_PROVIDER.revokeGrant(id, account.userId);
-  return noticePage('Screeb data deleted', 'Your loot history was cleared and Screeb connections were revoked. Remove Screeb from your assistants and revoke it under Authorized Applications on Bungie.net. Your Destiny gear and loadouts are unchanged.', 200,
+  return noticePage('Screeb data deleted', 'Your loot history and usage counts were cleared and Screeb connections were revoked. Remove Screeb from your assistants and revoke it under Authorized Applications on Bungie.net. Your Destiny gear and loadouts are unchanged.', 200,
     { headers: clearSiteAccount() });
 }
 
@@ -130,8 +168,9 @@ async function authorize(request: Request, env: Env) {
   const url = new URL(request.url);
   const callbackUrl = new URL(bungieCallback, env.MCP_RESOURCE).href;
   const siteReady = ready(env) && Boolean(env.ONBOARDING_SESSION_KEY);
-  if (url.pathname === '/api/queue-reports') {
-    return dashboardData(request, env, account => env.PLAYER_STATE.getByName(account.userId).authorized(account.signedInAt));
+  if (url.pathname === '/api/queue-reports' || url.pathname === '/api/usage') {
+    return dashboardData(request, env, account => env.PLAYER_STATE.getByName(account.userId).authorized(account.signedInAt),
+      days => env.PLAYER_STATE.getByName(usageName).getUsage(days));
   }
   if (request.method === 'GET' && url.pathname === '/') {
     return landingPage(Boolean(await readSiteAccount(request, env)), siteReady);
@@ -212,8 +251,9 @@ async function authorize(request: Request, env: Env) {
         return redirect(authorizationErrorRedirect(upstream.request, 'access_denied'), upstream.headers);
       }
       const grant = await exchangeBungieToken(env, { grant_type: 'authorization_code', code, redirect_uri: callbackUrl });
+      const client=platform((await oauth.lookupClient(upstream.request.clientId).catch(()=>undefined))?.clientName);
       const completed = await oauth.completeAuthorization({ request: upstream.request, userId: grant.membershipId,
-        metadata: {}, scope: upstream.data, props: { ...grant, authorizedAt: Date.now() } });
+        metadata: {}, scope: upstream.data, props: { ...grant, client, authorizedAt: Date.now() } });
       return redirect(completed.redirectTo, upstream.headers);
     }
     return new Response('Method not allowed', { status: 405 });
@@ -253,7 +293,7 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
   }
   const ttl = Math.min(1800, Math.floor((grant.accessExpiresAt - Date.now()) / 1000) - 60);
   if (ttl < 60) throw new OAuthError('temporarily_unavailable', { description: 'Bungie issued an access token with too little time remaining.', statusCode: 503 });
-  return { newProps: { ...grant, authorizedAt }, accessTokenProps: { accessToken: grant.accessToken, authorizedAt } satisfies AccessProps,
+  return { newProps: { ...grant, client:props.client, authorizedAt }, accessTokenProps: { accessToken: grant.accessToken, client:props.client, authorizedAt } satisfies AccessProps,
     accessTokenTTL: ttl };
 }
 
@@ -279,6 +319,8 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
     if (context.auth.userId.startsWith('review-') || !context.props.accessToken) return new Response('Invalid grant', { status: 401 });
     headers.set('x-screeb-bungie-token', context.props.accessToken);
   }
+  headers.set('x-screeb-client',context.props.review ? 'Unknown' : platform(context.props.client));
+  headers.set('x-screeb-country',country(request.cf?.country));
   headers.set('x-screeb-authorized-at', String(context.props.authorizedAt ?? 0));
   headers.set('x-screeb-write', scopes.includes(write) ? '1' : '0');
   return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));

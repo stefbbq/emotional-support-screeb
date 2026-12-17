@@ -14,6 +14,7 @@ assert.equal(dashboard.status,200);
 assert.ok((await dashboard.text()).includes('Queue health'));
 const anonymous = await req('/api/queue-reports');
 assert.equal(anonymous.status,401);
+assert.equal((await req('/api/usage?days=14')).status,401);
 assert.match(anonymous.headers.get('cache-control'),/no-store/);
 console.log('Hosted dashboard available and anonymous reports denied.');
 const guide = await req('/review');
