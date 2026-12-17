@@ -23,7 +23,7 @@ interface EquipmentResult {
 async function preflight(client: BungieClient, membership: Membership, characterId: string,
   selected: Incoming[], steps: Step[], journal: Journal) {
   const op = journal.data;
-  if (!op.batchId || steps.some(s=>s.move && !op.vaultMoves?.includes(s.move)))
+  if ((!op.batchId && !op.makeRoom) || steps.some(s=>s.move && !op.vaultMoves?.includes(s.move) && !op.automaticMoves?.includes(s.move)))
     return 'Vault move requires an approved collection.';
   const live = await client.profile<GearProfile>(membership,[...inventoryComponents,206,305]);
   const destination = op.selection.slot;
@@ -46,8 +46,10 @@ async function preflight(client: BungieClient, membership: Membership, character
 }
 
 export async function equipBuild(client: BungieClient, membership: Membership, characterId: string,
-  itemIds: string[], preview: boolean, snapshot?: GearProfile, journal?: Journal, planning?: SpacePreferences): Promise<EquipmentResult> {
-  const profile = snapshot ?? await client.profile<GearProfile>(membership, inventoryComponents, 'approval');
+  itemIds: string[], preview: boolean, snapshot?: GearProfile, journal?: Journal, planning?: SpacePreferences,
+  transferOnly=false): Promise<EquipmentResult> {
+  const profile = snapshot ?? await client.profile<GearProfile>(membership,
+    journal?.data.makeRoom ? [...inventoryComponents,206] : inventoryComponents, 'approval');
   const character = requireCharacter(profile, characterId);
   const owned = listOwned(profile);
   const bundled = await client.catalogVersion?.() === catalogVersion;
@@ -64,6 +66,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     }
     if (item.location === 'postmaster') problems.push({ itemId: id, reason: 'Retrieve it from the Postmaster first.' });
     const moving = item.characterId !== characterId;
+    if (slot==='artifact' && moving) problems.push({itemId:id,reason:'Choose an artifact on the selected character.'});
     if (moving && (item.location === 'equipped' || ((item.transferStatus ?? 0) & 2))) {
       problems.push({ itemId: id, reason: 'This item cannot move from its current location. Unequip it on its current character if needed.' });
     }
@@ -124,6 +127,13 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
   const transfers: Array<{ itemId: string; to: string }> = [];
   try {
     if (vaultMoves.length) {
+      if (log.data.makeRoom) {
+        const added=vaultMoves.filter(m=>!log.data.vaultMoves?.includes(m) && !log.data.automaticMoves?.includes(m));
+        if (added.length) {
+          (log.data.automaticMoves ??= []).push(...added);
+          await log.persist();
+        }
+      }
       const problem = await preflight(client,membership,characterId,selection,space.steps,log);
       if (problem) return { complete:false, plan, transfers, reason:problem };
     }
@@ -146,7 +156,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     // A successful withdrawal into a free slot has no outgoing dependency.
     // Keep a full reconciliation barrier for deposits and cross-character hops.
     const withdrawalsOnly=transfers.every(t=>t.to===characterId && log.data.writes['transfer:'+t.itemId]==='accepted');
-    if (log.data.batchId && transfers.length && !withdrawalsOnly) {
+    if ((log.data.batchId || log.data.makeRoom) && transfers.length && !withdrawalsOnly) {
       const updated = await client.profile<GearProfile>(membership,[...inventoryComponents,206,305]);
       const after = listOwned(updated);
       const pending = (reason:string) => ({ complete:false, pending:true, plan, transfers, reason });
@@ -167,6 +177,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
       if (!observeGear(log.data,updated)) return pending('Checking equipment after transfers.');
       await log.persist();
     }
+    if (transferOnly) return {complete:true,plan,transfers};
     const result = await sendEquipment(client, membership, characterId, plan, release, log);
     if (!result.complete || !release.length) return { ...result, plan, transfers };
     // Every release must have a positive per-instance result. Advance the

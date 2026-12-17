@@ -7,7 +7,7 @@ import { progressView } from '../../application/queue/progress.ts';
 import { toolResult } from './result.ts';
 
 const selection = z.object({
-  label:textFilter, itemIds:z.array(id).min(1).max(9), sockets:z.array(socketChange).max(60).default([]),
+  label:textFilter, itemIds:z.array(id).min(1).max(10), sockets:z.array(socketChange).max(60).default([]),
   appearance:appearance.optional(), slot:slotNumber.optional(), overwrite:z.boolean().default(false)
 }).strict();
 
@@ -17,7 +17,7 @@ export function registerQueue(server:McpServer, client:Pick<BungieClient,'member
   review:boolean, nativeTasks:boolean) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   server.registerTool('preview_build_queue', {
-    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character. For a full grid include up to ten more in nextBuilds. Both batches are planned together and run in order under one approval. Background execution handles stale reads automatically once approved and started. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Show each vault move and obtain approval. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
+    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character. For a full grid include up to ten more in nextBuilds. Both batches are planned together and run in order under one approval. Background execution handles stale reads automatically once approved and started. Include the artifact instance as a tenth item for artifact perks. Use sockets for free perk changes. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Equip requests include necessary vault moves. Report them afterward without asking separately. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
     inputSchema: { membershipId, characterId, nextBuilds:group.optional(), keepOnCharacter: z.array(id).max(100).optional()
       .describe('Instance IDs to exclude from proposed vault moves.'), builds: group }, annotations: { ...write, title: 'Preview a loadout collection' },
   }, (args) => respond(async () => {
@@ -30,7 +30,7 @@ export function registerQueue(server:McpServer, client:Pick<BungieClient,'member
   server.registerTool('control_build_queue', {
     description: 'Start, pause, resume or cancel an approved collection. On pause or block, show outcome.message and ask decision.question. For decision.vaultApproval, ask about those exact moves. Only after explicit approval, use decision.vaultApproval as the control arguments. Dismissing a prompt leaves the queue paused. Cancel only on a clear request to abandon the remaining builds. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
     inputSchema: { batchId: z.string().uuid(), approveVaultMoves: z.boolean().optional()
-      .describe('Set true only after explicit approval of the exact moves shown on start, or with the current decision revision on resume.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
+      .describe('Legacy collections only. Use true only after approval of a pending vault decision.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
       revision:z.string().uuid().optional(), replacement:selection.optional(), waitSeconds }, annotations: { ...write, title: 'Control a background loadout batch' },
   }, args => respond(async () => {
     const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement);

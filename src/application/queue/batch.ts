@@ -27,7 +27,7 @@ export interface BatchTools {
 export type Timings = Record<string, { calls: number; ms: number; errors: number; staleReads?:number }>;
 export interface BatchEntry {
   id: string; label: string; slot: number; stage: string; status: string;
-  vaultMoves?: VaultMove[]; vaulted?: string[];
+  vaultMoves?: VaultMove[]; automaticMoves?: VaultMove[]; vaulted?: string[];
   socketCount: number; changed: number; attempts: number; waits: number;
   lastProfile?: { components:string; mintedAt?:string; readAt:number };
   profileFailure?: { components:string; message:string; consecutive:number };
@@ -55,6 +55,7 @@ export interface Batch {
   previousConfirmed?: number[];
   skipped?: number[];
   vaultApproved?: boolean;
+  makeRoom?: boolean;
   next: number; reason?: string; started?: number; finished?: number; previewTiming: Timings;
   run?: { id: string; created: number; updated: number };
 }
@@ -209,7 +210,7 @@ export function receipt(b: Batch) {
       'Should I try again or leave it paused for now?',
   } : undefined;
   return { batchId:b.id, characterId:b.characterId, batches:b.secondBatchAt ? [b.entries.slice(0,b.secondBatchAt),b.entries.slice(b.secondBatchAt)].map(group=>group.map(e=>e.slot)) : undefined, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
-    vaulted:b.entries.flatMap(e => (e.vaultMoves ?? []).filter(m => e.vaulted?.includes(m.itemId))
+    vaulted:b.entries.flatMap(e => [...e.vaultMoves ?? [],...e.automaticMoves ?? []].filter(m => e.vaulted?.includes(m.itemId))
       .map(m => ({ slot:e.slot, itemId:m.itemId, name:m.name }))),
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
     untouchedSlots:b.entries.filter(e=>!e.attempts).map(e=>e.slot),
@@ -228,7 +229,7 @@ export function summary(b: Batch) {
     p95: elapsed[Math.ceil(elapsed.length*0.95)-1] } : undefined;
   const outcome = receipt(b);
   const vaultMoveCount = b.entries.reduce((n,e) => n + (e.vaultMoves?.length ?? 0), 0);
-  return { durationMs, batches:outcome.batches, vaultMoveCount, requiresVaultApproval: !!outcome.decision?.vaultApproval || (!!vaultMoveCount && !b.vaultApproved), batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+  return { durationMs, makeRoom:b.makeRoom, batches:outcome.batches, vaultMoveCount, requiresVaultApproval: !!outcome.decision?.vaultApproval || (!!vaultMoveCount && !b.vaultApproved && !b.makeRoom), batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
     outcome: b.started ? outcome : undefined, decision:outcome.decision, previousConfirmed:b.previousConfirmed, skippedSlots:b.skipped,
     ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
       nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
@@ -252,6 +253,9 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   if ((op.vaultMoves?.length || entry.vaultMoves?.length) &&
       (!b.vaultApproved || JSON.stringify(op.vaultMoves) !== JSON.stringify(entry.vaultMoves)))
     return stopBatch(b, 'blocked', 'The vault moves are unapproved or changed. Review a new preview.');
+  op.makeRoom=b.makeRoom===true;
+  if (op.automaticMoves?.length && !op.makeRoom)
+    return stopBatch(b,'blocked','Automatic vault permission is missing. Review the collection.');
   // Keep one monotonic cursor for this collection, including reads made
   // between journal writes. Unrelated browsing never moves this cursor.
   const prior = b.entries[b.index-1];
@@ -260,6 +264,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   const recordWrites = () => {
     entry.writes = {...op.writes};
     entry.vaulted = op.vaulted;
+    entry.automaticMoves = op.automaticMoves;
     entry.changed = Object.entries(op.writes).filter(([key,value])=>key.startsWith('socket:') && value==='accepted').length;
   };
   const previousMint = op.profileMint;

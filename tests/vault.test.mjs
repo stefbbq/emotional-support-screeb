@@ -74,7 +74,9 @@ test('one free kinetic space supports ten builds with nine exact, approved vault
   assert.deepEqual(previews[0].vaultMoves,[]);
   assert.equal(previews[1].vaultMoves[0].itemId,'1');
   assert.equal(previews[1].vaultMoves[0].incoming,'Gear 11');
-  assert.deepEqual(previews[2].vaultMoves[0].savedSlots,[3]);
+  assert.deepEqual(previews[2].vaultMoves[0].savedSlots,[]);
+  assert.equal(previews[2].vaultMoves[0].itemId,'2');
+  assert.deepEqual(previews[3].vaultMoves[0].savedSlots,[3]);
   assert.deepEqual(actions,[]);
   assert.equal(carried.length,1);
   batch.vaultApproved=true;
@@ -267,9 +269,9 @@ test('slot 3 confirmed, 1642 on slot 4 replans without silently moving anything'
   assert.equal(next.status,'preview');
   assert.deepEqual(next.previousConfirmed,[3]);
   assert.equal(next.preview[0].slot,4);
-  assert.equal(next.requiresVaultApproval,true);
-  await assert.rejects(tools.control(next.batchId,'start'),/approveVaultMoves/);
-  await tools.control(next.batchId,'start',undefined,true);
+  // A newly reviewed collection includes making room. The original run stays blocked.
+  assert.equal(next.requiresVaultApproval,false);
+  await tools.control(next.batchId,'start');
   const finished=await tick();
   assert.deepEqual(finished.outcome.confirmedSlots,[3,4]);
   await runner.tick();
@@ -627,4 +629,133 @@ test('only a newer token for the running grant survives a restart, never a diffe
   await tick(true);
   assert.equal(seen.at(-1),'newer');
   assert.equal(access(),undefined);
+});
+
+function safeFixture() {
+  const f=fixture();
+  const request=f.client.request.bind(f.client);
+  f.client.request=async(path,body)=>{
+    const data=await request(path,body);
+    if (!body) data.characterLoadouts.data[2]={loadouts:[]};
+    return data;
+  };
+  f.client.membership=async()=>member;
+  return f;
+}
+test('makeRoom handles an unplanned full inventory after approval and reports one exact move',async()=>{
+  const f=safeFixture();
+  const {batch}=await f.preview([build(3,10)]);
+  const {tools,tick}=simulateRunner(f,batch);
+  const preview=await tools.preview(member,'1',[build(3,10)]);
+  await tools.control(preview.batchId,'start');
+  f.carried.push({...f.item(3),state:0,transferStatus:0});
+  const result=await tick(true);
+  assert.equal(result.status,'completed',result.reason);
+  assert.deepEqual(f.actions,['vault 2','pull 10','save 3']);
+  assert.deepEqual(result.outcome.vaulted.map(m=>m.itemId),['2']);
+});
+
+test('makeRoom protects future and excluded items and rechecks immediately before dispatch',async()=>{
+  for (const mode of ['future','keep','changed']) {
+    const f=safeFixture();
+    const builds=[build(3,10)];
+    if(mode==='future') builds.push(build(4,2));
+    const {batch}=await f.preview(builds,mode==='keep'?['2']:[]);
+    batch.makeRoom=true;
+    const {tools,tick}=simulateRunner(f,batch);
+    await tools.control(batch.id,'start');
+    f.carried.push({...f.item(3),transferStatus:2});
+    Object.assign(f.carried[0],{state:0,transferStatus:0});
+    const request=f.client.request;
+    let reads=0;
+    f.client.request=async(path,body)=>{
+      const v=await request(path,body);
+      if (!body && mode==='changed' && ++reads>=2) v.characterInventories.data[1].items[0].state=1;
+      return v;
+    };
+    const result=await tick();
+    assert.equal(result.status,'blocked',mode+' '+result.reason);
+    assert.deepEqual(f.actions,[],mode);
+  }
+});
+
+test('one direct withdrawal can make room only with scoped approval',async()=>{
+  const {transferOne}=await import('../src/application/execution/direct.ts');
+  const f=safeFixture();
+  f.carried.push({...f.item(3),state:0,transferStatus:0});
+  f.carried[0].state=1;
+  const args={characterId:'1',itemId:'10',toVault:false};
+  assert.equal((await transferOne(f.client,f.store,args)).status,'blocked');
+  assert.deepEqual(f.actions,[]);
+  const done=await transferOne(f.client,f.store,{...args,makeRoom:true});
+  assert.equal(done.vaulted.itemId,'3');
+  assert.deepEqual(f.actions,['vault 3','pull 10']);
+});
+
+test('a plain equip from the vault makes room automatically and prefers spare gear',async()=>{
+  const {equipCarried}=await import('../src/application/execution/direct.ts');
+  for (const mode of ['locked','saved','only option','space']) {
+    const f=safeFixture();
+    if(mode==='locked') f.carried[0].state=1;
+    if(mode==='saved') f.loadouts[0].items=[f.item(2)];
+    if(mode!=='space') f.carried.push({...f.item(3),transferStatus:mode==='only option'?2:0});
+    const result=await equipCarried(f.client,f.store,{characterId:'1',itemIds:['10']});
+    assert.equal(result.success,true,JSON.stringify(result));
+    assert.deepEqual(f.actions,mode==='space'?['pull 10']:[mode==='only option'?'vault 2':'vault 3','pull 10']);
+    assert.equal(f.equipped[0].itemInstanceId,'10');
+  }
+});
+
+test('new queue starts with planned moves without a second vault approval',async()=>{
+  const f=safeFixture();
+  f.carried.push(f.item(3));
+  const {batch}=await f.preview([build(3,10)]);
+  const {tools,tick}=simulateRunner(f,batch);
+  const preview=await tools.preview(member,'1',[build(3,10)],['2']);
+  assert.equal(preview.requiresVaultApproval,false);
+  assert.equal(preview.vaultMoveCount,1);
+  await tools.control(preview.batchId,'start');
+  const result=await tick(true);
+  assert.equal(result.status,'completed',result.reason);
+  assert.deepEqual(f.actions,['vault 3','pull 10','save 3']);
+});
+
+test('a saved loadout stages vault swaps and then applies the saved slot once',async()=>{
+  const {equipSlot}=await import('../src/application/execution/direct.ts');
+  const f=safeFixture();
+  f.carried.push(f.item(3));
+  f.loadouts[0].items=[f.item(10)];
+  const request=f.client.request;
+  f.client.request=async(path,body)=>{
+    if(path.endsWith('/EquipLoadout/')){
+      f.actions.push('apply '+body.loadoutIndex);
+      return request('/EquipItems/',{itemIds:['10']});
+    }
+    return request(path,body);
+  };
+  const done=await equipSlot(f.client,f.store,{characterId:'1',slot:1});
+  assert.equal(done.equippedSlot,1,JSON.stringify(done));
+  assert.deepEqual(f.actions,['vault 2','pull 10','apply 0']);
+});
+
+test('1642 triggers a fresh capacity check and an automatic swap without another decision',async()=>{
+  const f=safeFixture();
+  const {batch}=await f.preview([build(4,10)]);
+  const {tools,tick}=simulateRunner(f,batch);
+  const plan=await tools.preview(member,'1',[build(4,10)],['2']);
+  await tools.control(plan.batchId,'start');
+  const request=f.client.request;
+  let refused=false;
+  f.client.request=async(path,body)=>{
+    if(!refused && body?.itemId==='10'){
+      refused=true;
+      f.carried.push(f.item(3));
+      throw new BungieRejection('No room',1642);
+    }
+    return request(path,body);
+  };
+  assert.equal((await tick()).status,'running');
+  const done=await tick(true);
+  assert.equal(done.status,'completed',done.reason);
+  assert.deepEqual(f.actions,['vault 3','pull 10','save 4']);
 });

@@ -184,14 +184,15 @@ export class BatchRunner {
         if ('status' in result) return result;
         if (result instanceof PreviewBlocked) return { status: 'blocked', ...result.details, snapshotSent: false };
         const { batch, previews } = result;
+        // New previews include making room. Older records retain their original scope.
+        batch.makeRoom=true;
         await this.schedule(batch.expires);
         await this.storage.transaction(async tx => {
           await this.clear(tx);
           await tx.put(key, batch);
         });
-        return { ...summary(batch), preview: previews, nextStep: batch.entries.some(e => e.vaultMoves?.length) ?
-          'Show all outgoing vault items, incoming gear and slot changes together. After explicit player approval, start with this batch ID and approveVaultMoves set to true. To protect items, preview again with keepOnCharacter.' :
-          'Show the player each slot and change. Start by batchId only after approval of the entire collection.' };
+        return { ...summary(batch), preview: previews,
+          nextStep:'Start the approved builds by batch ID. The queue automatically vaults the minimum necessary carried gear. Report moves afterward. Obtain explicit approval for overwrites.' };
       }),
       control: async (id, action, expectedRun, approveVaultMoves, replacement) => {
         await check();
@@ -241,6 +242,7 @@ export class BatchRunner {
             if (revised instanceof PreviewBlocked) return {...summary(b),revisionBlocked:revised.details,
               nextStep:'The revised preview needs changes. The original collection remains stopped.'};
             const {batch,previews} = revised;
+            batch.makeRoom=true;
             batch.previousConfirmed = receipt(b).confirmedSlots;
             batch.skipped = skipped;
             await this.storage.transaction(async tx => {
@@ -266,7 +268,7 @@ export class BatchRunner {
           if (approving && (!expectedRun || !receipt(b).decision?.vaultApproval))
             throw new Error('No matching vault proposal for this revision. Check the current queue.');
           if (b.entries.some(e => e.vaultMoves?.length) && !b.vaultApproved) {
-            if (!approveVaultMoves || action !== 'start')
+            if ((!b.makeRoom && !approveVaultMoves) || action !== 'start')
               throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.');
             b.vaultApproved = true;
           }
@@ -331,6 +333,7 @@ export class BatchRunner {
       if (op?.batchId === b.id) {
         current.writes = {...op.writes};
         current.vaulted = op.vaulted;
+        current.automaticMoves = op.automaticMoves;
         current.check = {...current.check, observed:current.check?.observed ?? op.latestGear, equips:op.equips,
           kind:current.check?.kind ?? 'continuing', expectedIds:op.selection.itemIds,
           snapshotSent:!!(op.writes.save || op.submittedAt)};

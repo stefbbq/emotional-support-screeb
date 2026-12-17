@@ -1,3 +1,4 @@
+import { savedSlots as savedUses } from '../../domain/loot/rolls.ts';
 import { destinationSpace, vaultSpace } from '../../domain/equipment/capacity.ts';
 import type { BungieClient, Definition } from '../../domain/game.ts';
 import { gearSlots, itemDefinition, listOwned, type GearProfile, type OwnedItem } from '../../domain/inventory/inventory.ts';
@@ -32,6 +33,7 @@ export function vaultCount(profile: GearProfile) {
 
 async function candidate(client: BungieClient, profile: GearProfile, characterId: string, bucket: number,
   incoming: Incoming, exclude: Set<string>, preferences?: SpacePreferences): Promise<VaultMove | undefined> {
+  const uses=savedUses(profile);
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts ?? [];
   const choices = [...listOwned(profile).values()].flatMap(item => {
     const id = item.itemInstanceId;
@@ -41,7 +43,7 @@ async function candidate(client: BungieClient, profile: GearProfile, characterId
     const locked = !!((item.state ?? 0) & 1);
     const usedAgain = preferences?.future.has(id) ?? false;
     const displaced = preferences?.displaced.has(id) ?? false;
-    const score = Number(usedAgain)*8 + Number(locked)*4 + Number(!displaced)*2 + Number(!!savedSlots.length);
+    const score = Number(usedAgain)*8 + Number(locked)*4 + Number(uses.uses.has(id))*2 + Number(!displaced);
     return [{ item, savedSlots, locked, usedAgain, displaced, score }];
   }).sort((a,b) => a.score-b.score || a.item.itemInstanceId.localeCompare(b.item.itemInstanceId));
   for (const {item, savedSlots, locked, usedAgain, displaced} of choices) {
@@ -83,7 +85,8 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
     const { item, slot } = incoming;
     const itemId = item.itemInstanceId;
     const fromVault = item.location === 'vault';
-    const approved = op?.vaultMoves?.find(m => m.forItemId === itemId);
+    const automatic=op?.automaticMoves?.find(m=>m.forItemId===itemId);
+    const approved = automatic ?? op?.vaultMoves?.find(m => m.forItemId === itemId);
     const problem = (reason: string, suggestion?: VaultMove) => ({ steps, problem: { itemId, reason, suggestion } });
     if (op?.writes['transfer:' + itemId] || (!fromVault && op?.writes['vault:' + itemId]))
       return {steps, waiting:'Confirming transfer of ' + (incoming.definition.displayProperties?.name ?? itemId) + '.'};
@@ -100,7 +103,8 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
         return problem('Check the ' + slot + ' inventory capacity and preview again.');
       if (approved && !planning) {
         const actual = owned.get(approved.itemId);
-        if (!actual || actual.location !== 'inventory' || actual.characterId !== characterId ||
+        if (!actual || (automatic && !op?.makeRoom) ||
+            actual.location !== 'inventory' || actual.characterId !== characterId ||
             op?.protectedIds?.includes(approved.itemId) || op?.futureIds?.includes(approved.itemId) ||
             actual.itemHash !== approved.itemHash || actual.bucketHash !== bucket || selectedIds.has(approved.itemId) ||
             !!((actual.state ?? 0) & 1) !== approved.locked || ((actual.transferStatus ?? 0) & 3) ||
@@ -108,13 +112,12 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
           return problem(approved.name + ' is no longer available for the approved vault move. Preview again.');
         move = approved;
       } else {
-        move = await candidate(client, profile, characterId, bucket, incoming, selectedIds, planning ?? {
-          keep:new Set(op?.protectedIds), future:new Set(op?.futureIds), displaced:new Set()
-        });
+        const preferences=planning ?? {keep:new Set(op?.protectedIds),future:new Set(op?.futureIds),displaced:new Set<string>()};
+        const covered=op?.makeRoom===true;
+        move=await candidate(client,profile,characterId,bucket,incoming,selectedIds,preferences);
         if (!move) return problem('No eligible carried ' + slot + ' item can be vaulted. Free one space or revise protected items.');
-        if (!planning && op?.batchId) proposed.push(move);
-        else if (!planning) return problem('The ' + slot + ' inventory is full. Preview a collection to approve moving ' +
-          move.name + ' to the vault.', move);
+        if (!planning && !covered && op?.batchId) proposed.push(move);
+        else if (!planning && !covered) return problem('Move '+move.name+' to the vault to make room for '+move.incoming+'?',move);
       }
     }
     const {peak,after} = vaultSpace(occupied,!!move,fromVault);

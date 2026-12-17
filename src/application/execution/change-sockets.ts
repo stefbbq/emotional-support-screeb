@@ -1,5 +1,5 @@
 import { BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
-import { inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
+import { artifactBucket, inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import { socketChoices, type SocketChange } from '../planning/sockets.ts';
 import { dispatch, type Journal } from './operations.ts';
 import { assessPiece } from '../planning/armor-advice.ts';
@@ -117,8 +117,9 @@ export async function planBuildSockets(client: BungieClient, membership: Members
     const key = `${change.itemId}:${change.socketIndex}`;
     if (seen.has(key)) { problems.push({ ...change, reason: 'A socket can only have one requested plug per batch.' }); continue; }
     seen.add(key);
-    if (!row?.definition || ![2, 3, 16].includes(row.definition.itemType ?? 0)) {
-      problems.push({ ...change, name, reason: 'Choose weapon, armor, or subclass gear on the selected character.' });
+    const artifact = row?.definition?.inventory?.bucketTypeHash===artifactBucket;
+    if (!row?.definition || (!artifact && ![2, 3, 16].includes(row.definition.itemType ?? 0))) {
+      problems.push({ ...change, name, reason: 'Choose weapon, armor, artifact or subclass gear on the selected character.' });
       continue;
     }
     if (row.definition.classType !== undefined && row.definition.classType < 3 && row.definition.classType !== target.classType) {
@@ -136,6 +137,24 @@ export async function planBuildSockets(client: BungieClient, membership: Members
         .slice(0,4).map(o=>({plugHash:o.plugHash,source:o.source}));
       problems.push({ ...change, name, alternatives, reason: 'Bungie did not list this option on the owned item or its socket. Check the roll, unlock, and socket index.' });
       continue;
+    }
+    if (artifact) {
+      const plug=await client.definition(itemDefinition,change.plugHash);
+      const equipped=profile.characterEquipment?.data?.[characterId]?.items.some(
+        i=>i.bucketHash===artifactBucket && i.itemInstanceId===change.itemId);
+      if ((!equipped && !plannedItems.includes(change.itemId)) || row.item.item?.data?.itemInstanceId!==change.itemId ||
+          socket.isEnabled!==true || plug?.plug?.plugCategoryIdentifier!=='artifact_perks' ||
+          choice.source==='definition' || choice.canInsert!==true || choice.failureIndexes?.length) {
+        problems.push({...change,name,reason:'Use an enabled artifact socket and a perk Bungie marks as available on this character.'});
+        continue;
+      }
+      const empty=row.definition.sockets?.socketEntries?.[change.socketIndex]?.singleInitialItemHash;
+      if (empty!==change.plugHash && (changes.some(other=>other.itemId===change.itemId &&
+          other.socketIndex!==change.socketIndex && other.plugHash===change.plugHash) ||
+          row.item.sockets?.data?.sockets.some((s,i)=>s.plugHash===change.plugHash && i!==change.socketIndex))) {
+        problems.push({...change,name,reason:'That artifact perk already occupies another socket. Clear it before moving it.'});
+        continue;
+      }
     }
     const before = armorMod(socket.plugHash), after = armorMod(change.plugHash);
     const mod = row.definition.itemType === 2 && after && before ?

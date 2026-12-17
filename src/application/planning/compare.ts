@@ -1,5 +1,5 @@
 import type { BungieClient, Membership } from '../../domain/game.ts';
-import { inventoryComponents, itemDefinition, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
+import { artifactBucket, inventoryComponents, itemDefinition, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import { inventory, catalogPlug, type Candidate } from './search.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
 
@@ -49,7 +49,14 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts;
   const savedIds = new Set(saved?.flatMap(row => row.items.map(i => i.itemInstanceId)));
   const savedAnchors = new Set(rows.filter(r => exotic(r) && r.kind === 'armor' && savedIds.has(r.itemId!)).map(r => r.name));
-  const context = { coverage, characterId, goal, activity, savedExotics: saved && [...savedAnchors],
+  const artifact=profile.characterEquipment?.data?.[characterId]?.items.find(i=>i.bucketHash===artifactBucket);
+  const context = { coverage, characterId, goal, activity,
+    artifact:artifact?.itemInstanceId ? {
+      itemId:artifact.itemInstanceId, name:rows.find(r=>r.itemId===artifact.itemInstanceId)?.name,
+      sockets:profile.itemComponents?.sockets?.data?.[artifact.itemInstanceId]?.sockets.flatMap((s,socketIndex)=>
+        s.isVisible===false ? [] : [{socketIndex,plugHash:s.plugHash,enabled:s.isEnabled}]),
+      guidance:'Inspect available artifact perks on this character. Include the artifact item ID and approved socket changes in the build. Omitted perks stay as equipped.'
+    } : undefined, savedExotics: saved && [...savedAnchors],
     inspected: 'Active rolls where reported. Mod changes use insertable standard sockets only. Preview to validate current gear.' };
   if (!equippedOnly && args.excludeSaved && !saved) return { ...context, options: [], reason: 'Saved loadouts are unavailable.' };
   if (!sub) return { ...context, options: [], reason: 'Requested subclass unavailable or unresolved.', available: subclasses.map(brief) };

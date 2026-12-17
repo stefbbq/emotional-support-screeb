@@ -41,7 +41,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.10.0',
+    name: 'emotional-support-screeb', version: '0.11.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -171,7 +171,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }, (args) => respond(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)));
 
   server.registerTool('inspect_build_item', {
-    description: 'Read one owned item’s stats, plugs, perk rolls and socket indexes. socketIndex selects candidate perks, mods or abilities for a socket. canInsert=false indicates a block. Definition-only choices are unverified.',
+    description: 'Read one owned item’s stats, plugs, perk rolls and socket indexes. socketIndex selects candidate perks, artifact mods, weapon mods or abilities for a socket. canInsert=false indicates a block. Definition-only choices are unverified.',
     inputSchema: { membershipId, characterId: characterId.optional(), itemId: id, socketIndex: socketIndex.optional(),
       offset: page.offset, limit: z.number().int().min(1).max(20).default(16) }, annotations: { ...readOnly, title: 'Inspect gear and sockets' },
   }, (args) => respond(async () => {
@@ -298,7 +298,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   server.registerTool('apply_build', {
     description: 'Direct foreground preview and application. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Replacements require carried substitutes and explicit approval. Overwrites require separate approval.',
     inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
-      itemIds: z.array(id).min(1).max(9).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
+      itemIds: z.array(id).min(1).max(10).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
       appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: { ...write, title: 'Preview or apply a build' },
   }, (args) => mutate(async () => {
@@ -321,6 +321,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       replacements, appearance: args.appearance };
     const journal = await operation(state, member, selection, planId, false, preview);
     if (journal.data.batchId) throw new Error('Use batch controls for a queued build.');
+    if (preview || !planId) journal.data.makeRoom=true;
     if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
     if (journal.data.completed && !planId) return { status: 'blocked', reason: 'Already completed. Preview again to make another change.' };
     try {
@@ -329,7 +330,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
         journal.data.completed = true;
         await journal.persist();
       }
-      return { ...result, equips: journal.data.equips, planId: journal.id, expiresAt: journal.data.expiresAt, writes: journal.data.writes };
+      return { ...result, vaulted:journal.data.automaticMoves?.filter(m=>journal.data.vaulted?.includes(m.itemId)), equips: journal.data.equips, planId: journal.id, expiresAt: journal.data.expiresAt, writes: journal.data.writes };
     } catch (error) {
       if (error instanceof PendingProfile) return {status:'waiting', planId:journal.id, writes:journal.data.writes,
         reason:error.message,freshness:error.details,retryAfterMs:2000};
@@ -340,14 +341,14 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
 
   server.registerTool('equip_build', {
     description: 'Preview class, exotic and availability conflicts. With preview=false, transfers and equips an approved build through the vault as needed. Reports partial progress if Bungie declines an action.',
-    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(9), preview: z.boolean().default(true) },
+    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(10), preview: z.boolean().default(true) },
     annotations: { ...write, title: 'Preview or equip a build' },
   }, (args) => mutate(async () => {
     return equipSelection(client,state,args);
   }));
 
   server.registerTool('set_build_sockets', {
-    description: 'Preview up to 10 changes to perks, armor mods or subclass options using item IDs, socket indexes and plug hashes. With preview=false, applies approved changes in order through Bungie’s free socket action. Prerequisite aspects precede dependent fragments. A failed write stops the batch and returns partial progress.',
+    description: 'Preview up to 10 changes to perks, artifact mods, armor mods or subclass options using item IDs, socket indexes and plug hashes. With preview=false, applies approved changes in order through Bungie’s free socket action. Prerequisite aspects precede dependent fragments. A failed write stops the batch and returns partial progress.',
     inputSchema: { membershipId, characterId, changes: z.array(socketChange).min(1).max(10), preview: z.boolean().default(true) },
     annotations: { ...write, title: 'Preview or change perks and mods' },
   }, (args) => mutate(async () => {
@@ -356,13 +357,13 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
 
   server.registerTool('transfer_gear', {
     description: 'Move one unequipped item from the vault to the chosen character or from that character to the vault.',
-    inputSchema: { membershipId, characterId, itemId: id, toVault: z.boolean() }, annotations: { ...write, title: 'Transfer an item' },
+    inputSchema: { membershipId, characterId, itemId: id, toVault: z.boolean(), makeRoom:z.boolean().optional().describe("When withdrawing for an equip request, set true to make room automatically.") }, annotations: { ...write, title: 'Transfer an item' },
   }, (args) => mutate(async () => {
     return transferOne(client,state,args);
   }));
 
   server.registerTool('equip_gear', {
-    description: 'Equip items already on the selected character. Reports each item’s equip status and any items already equipped.',
+    description: 'Equip owned items directly from inventory or vault. Automatically vault the minimum needed to make room. Report moves afterward.',
     inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(12) }, annotations: { ...write, title: 'Equip items' },
   }, (args) => mutate(async () => {
     return equipCarried(client,state,args);

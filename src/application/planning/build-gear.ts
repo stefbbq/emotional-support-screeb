@@ -9,7 +9,7 @@ export async function describeOwned(client: BungieClient, profile: GearProfile, 
 }
 
 export async function findBuildGear(client: BungieClient, profile: GearProfile, args: {
-  characterId: string; kind?: 'weapon' | 'armor' | 'subclass'; slot?: string; name?: string;
+  characterId: string; kind?: 'weapon' | 'armor' | 'subclass' | 'artifact'; slot?: string; name?: string;
   itemHashes?: number[]; minPower?: number; offset: number; limit: number;
 }) {
   const { rows, owned, coverage } = await inventory(client, profile, args);

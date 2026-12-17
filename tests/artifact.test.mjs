@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {account,member} from './support/account.mjs';
+import {simulator} from './support/bungie.mjs';
+import {artifactBucket} from '../src/domain/inventory/inventory.ts';
+import {setSockets} from '../src/application/execution/direct.ts';
+import {inventory} from '../src/application/planning/search.ts';
+import {previewBatch,stepBatch} from '../src/application/queue/batch.ts';
+
+function setup(t) {
+  t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T00:00:00Z')});
+  const accountData=account();
+  const {state,definitions,details}=accountData;
+  const itemId='9991', empty=100, perk=101, other=102;
+  state.worn[1].push({itemInstanceId:itemId,itemHash:900,bucketHash:artifactBucket});
+  state.plugs[itemId]=[empty,empty];
+  const plug=plugItemHash=>({plugItemHash,canInsert:true});
+  const plugs=[[plug(empty),plug(perk),plug(other)],[plug(empty),plug(perk)]];
+  details[itemId]={instance:{data:{}},reusablePlugs:{data:{plugs}}};
+  definitions.set(900,{displayProperties:{name:'Synthetic Censer'},itemType:0,inventory:{bucketTypeHash:artifactBucket},
+    sockets:{socketEntries:plugs.map(()=>({singleInitialItemHash:empty,reusablePlugSetHash:90}))}});
+  for(const hash of [empty,perk,other]) definitions.set(hash,{plug:{plugCategoryIdentifier:'artifact_perks'}});
+  const sim=simulator(accountData,42,ms=>t.mock.timers.tick(ms),{maxLag:0});
+  const db=new Map();
+  const store={getPlan:async id=>structuredClone(db.get(id)),storePlan:async(id,v)=>db.set(id,structuredClone(v))};
+  const change={itemId,socketIndex:0,plugHash:perk};
+  const client=sim.connect();
+  const run=(changes,preview=false)=>setSockets(client,store,{characterId:'1',changes,preview});
+  return {sim,state,client,store,change,run,plugs,definitions,empty};
+}
+
+test('artifact discovery, preview, free insert, readback and clear',async t=>{
+  const {sim,client,change,run,empty}=setup(t);
+  const profile=await client.profile(member,[102,200,201,205]);
+  const result=await inventory(client,profile,{characterId:'1',kind:'artifact'});
+  assert.equal(result.rows[0].slot,'artifact');
+  assert.equal((await run([change],true)).ready,true);
+  assert.equal(sim.commits.length,0);
+  assert.equal((await run([change])).complete,true);
+  assert.equal((await run([{...change,plugHash:empty}])).complete,true);
+  assert.deepEqual(sim.commits.map(c=>c.action),['InsertSocketPlugFree','InsertSocketPlugFree']);
+});
+
+test('disabled, duplicate, wrong category and definition-only artifact choices never write',async t=>{
+  const {change,sim,plugs,run,definitions}=setup(t);
+  const blocked=async changes=>assert.equal((await run(changes)).ready,false);
+  await blocked([change,{...change,socketIndex:1}]);
+  plugs[0][1].canInsert=false;
+  await blocked([change]);
+  plugs[0][1].canInsert=true;
+  definitions.get(101).plug.plugCategoryIdentifier='unrelated';
+  await blocked([change]);
+  definitions.get(101).plug.plugCategoryIdentifier='artifact_perks';
+  plugs[0].splice(1,1);
+  definitions.get(900).sockets.socketEntries[0].reusablePlugItems=[{plugItemHash:101}];
+  await blocked([change]);
+  assert.equal(sim.commits.length,0);
+});
+
+test('a ten-item queue verifies the artifact and restores the original perk for the following build',async t=>{
+  const {sim,client,change,store,state,empty}=setup(t);
+  const builds=[{itemIds:[change.itemId],slot:1,sockets:[change],overwrite:false},
+    {itemIds:[state.worn[1][0].itemInstanceId],slot:2,sockets:[],overwrite:false}];
+  const {batch}=await previewBatch(client,member,'1',builds,1,store);
+  batch.status='running';
+  for(let i=0;i<6 && batch.status==='running';i++) await stepBatch(batch,sim.connect(),store);
+  assert.equal(batch.status,'completed',batch.reason);
+  for(const [i,hash] of [change.plugHash,empty].entries()){
+    const items=state.slots[1][i].items;
+    assert.equal(items.length,10);
+    assert.equal(items.find(row=>row.itemInstanceId===change.itemId).plugItemHashes[0],hash);
+    assert.equal(batch.entries[i].verifiedPlugs,1);
+  }
+});

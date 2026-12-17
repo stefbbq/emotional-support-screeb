@@ -2,7 +2,7 @@ import { armorStats } from '../../domain/inventory/stats.ts';
 import catalog from '../../domain/inventory/catalog.json' with { type: 'json' };
 import { ownedPlugs, savedSlots, wishlistMatch } from '../../domain/loot/rolls.ts';
 import type { BungieClient, Definition } from '../../domain/game.ts';
-import { gearSummary, itemDefinition, listOwned, requireCharacter, type GearProfile } from '../../domain/inventory/inventory.ts';
+import { artifactBucket, gearSummary, itemDefinition, listOwned, requireCharacter, type GearProfile } from '../../domain/inventory/inventory.ts';
 
 const excluded = new Set(catalog.other);
 const gear: Record<number, (string | number | null)[]> = catalog.gear;
@@ -64,11 +64,12 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
   }
   const candidates = [...owned.values()].filter(i => (!wanted.size || wanted.has(i.itemHash))
     && (!q.location || q.location === i.location));
+  const artifacts = new Set(candidates.filter(i=>i.bucketHash===artifactBucket).map(i=>i.itemHash));
   const lookup: number[] = [];
   for (const hash of new Set(candidates.map(i => i.itemHash))) {
     const row = version && definition(hash);
     if (row) defs.set(hash, row);
-    else if (!version || !excluded.has(hash)) lookup.push(hash);
+    else if (!version || !excluded.has(hash) || artifacts.has(hash)) lookup.push(hash);
   }
   // A new release may contain definitions that are not in the bundled snapshot yet.
   const limit = version ? 16 : lookup.length;
@@ -80,7 +81,7 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
   for (const hash of lookup.slice(limit)) unresolved.add(hash);
   const rows = candidates.flatMap(i => {
     const def = defs.get(i.itemHash);
-    const kind = kinds[def?.itemType ?? 0];
+    const kind = def?.inventory?.bucketTypeHash===artifactBucket ? 'artifact' : kinds[def?.itemType ?? 0];
     if (!def || !kind || (q.kind && kind !== q.kind)) return [];
     if (target && def.classType !== undefined && def.classType < 3 && target.classType !== def.classType) return [];
     const summary = gearSummary(i, def, instances?.[i.itemInstanceId]);

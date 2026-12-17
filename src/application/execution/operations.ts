@@ -22,6 +22,8 @@ export interface Observation {
 }
 export interface Operation {
   vaultMoves?: VaultMove[];
+  makeRoom?: boolean;
+  automaticMoves?: VaultMove[];
   spaceRejections?: Record<string,number>;
   protectedIds?: string[];
   futureIds?: string[];

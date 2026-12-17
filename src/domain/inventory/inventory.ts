@@ -48,7 +48,9 @@ export interface ItemDetails {
 export const inventoryComponents = [102, 200, 201, 205];
 export const itemDefinition = 'DestinyInventoryItemDefinition';
 export const postmasterBucket = 215593132;
+export const artifactBucket = 1506418338;
 export const gearSlots = {
+  [artifactBucket]: 'artifact',
   1498876634: 'kinetic', 2465295065: 'energy', 953998645: 'power',
   3448274439: 'helmet', 3551918588: 'gauntlets', 14239492: 'chest',
   20886954: 'legs', 1585787867: 'class item', 3284755031: 'subclass',

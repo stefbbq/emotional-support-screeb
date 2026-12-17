@@ -8,7 +8,7 @@ export const slotNumber = z.number().int().min(1).max(30).describe('One-based in
 export const page = { offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(15).default(10) };
 export const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: true };
 export const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true };
-export const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass']);
+export const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass', 'artifact']);
 export const hash = z.number().int().min(1).max(0xffffffff);
 export const textFilter = z.string().trim().min(1).max(100).optional();
 export const statTargets = z.object({ Health:z.number().int().min(0).max(200), Grenade:z.number().int().min(0).max(200),
@@ -20,7 +20,7 @@ export const journalPage = { membershipId, characterId:characterId.optional(), c
 export const appearance = z.object({ preserve: z.boolean().optional().describe('Keep unspecified occupied-slot presets. Otherwise build overwrites use the new subclass.'), name: textFilter, color: textFilter, icon: textFilter })
   .describe('Bungie preset labels or decimal hashes as strings. For example name Void, color Purple, icon Void.');
 export const filters = {
-  kind: z.enum(['weapon', 'armor', 'subclass']).optional(), slot: slotName.optional(), name: textFilter,
+  kind: z.enum(['weapon', 'armor', 'subclass', 'artifact']).optional(), slot: slotName.optional(), name: textFilter,
   element: textFilter.describe('Damage element such as Void'), rarity: textFilter.describe('For example Exotic'),
   ammo: textFilter.describe('Primary, Special or Heavy'), type: textFilter.describe('Item type such as Sword'),
   location: z.enum(['equipped', 'inventory', 'vault', 'postmaster']).optional(),
@@ -28,4 +28,4 @@ export const filters = {
 };
 export const socketIndex = z.number().int().min(0).max(100);
 export const socketChange = z.object({ itemId: id, socketIndex, plugHash: hash });
-export const expectedBuild = z.object({ itemIds: z.array(id).max(9).optional(), sockets: z.array(socketChange).max(60).optional() });
+export const expectedBuild = z.object({ itemIds: z.array(id).max(10).optional(), sockets: z.array(socketChange).max(60).optional() });

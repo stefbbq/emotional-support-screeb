@@ -179,8 +179,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
           ' Verifying equipment without repeating the write.');
     }
   }
-  if (!preview && journal.data.vaultMoves?.length) {
-    for (const move of journal.data.vaultMoves) {
+  if (!preview) {
+    for (const move of [...journal.data.vaultMoves ?? [],...journal.data.automaticMoves ?? []]) {
       if (!writes['vault:' + move.itemId] || journal.data.vaulted?.includes(move.itemId)) continue;
       if (owned.get(move.itemId)?.location !== 'vault')
         return waiting('transfer', 0, 'Checking whether ' + move.name + ' reached the vault.');

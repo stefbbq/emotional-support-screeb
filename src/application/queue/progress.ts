@@ -7,8 +7,7 @@ export function vaultQuestion(moves: VaultMove[]) {
     const notes = [m.locked ? 'locked' : '', m.savedSlots.length ? 'used in slots '+m.savedSlots.join(', ') : ''].filter(Boolean);
     return m.name+(notes.length ? ' ('+notes.join(', ')+')' : '');
   });
-  return 'Should I move '+names.join(' and ')+' to the vault to make room for '+
-    moves.map(m=>m.incoming).join(' and ')+' and continue?';
+  return 'Move '+names.join(' and ')+' to the vault for '+moves.map(m=>m.incoming).join(' and ')+'?';
 }
 
 function savedSlots(slots: number[]) {

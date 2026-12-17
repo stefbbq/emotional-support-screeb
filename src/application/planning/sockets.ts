@@ -67,7 +67,7 @@ async function describePlug(client: BungieClient, hash?: number | null) {
     description:known.effect,category:known.category };
   const plug = await client.definition(itemDefinition, hash);
   let description = plug?.displayProperties?.description;
-  if (!description && /aspect|fragment|ability|trait|intrinsic/i.test(plug?.itemTypeDisplayName ?? '')) {
+  if (!description && /aspect|fragment|ability|trait|intrinsic|artifact/i.test(plug?.itemTypeDisplayName ?? '')) {
     for (const perk of plug?.perks?.slice(0, 3) ?? []) {
       description = (await client.definition('DestinySandboxPerkDefinition', perk.perkHash))?.displayProperties?.description;
       if (description) break;
