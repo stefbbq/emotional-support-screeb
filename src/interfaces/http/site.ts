@@ -208,7 +208,7 @@ export function privacyPage() {
       <h2>Reviewer sandbox</h2>
       <p>Demo sign-ins use a random connection ID and simulated data. Screeb stores simulated gear and loadout changes for up to 30 days from sign-in. Demo tools never contact Bungie.</p>
     <h2>Build progress</h2>
-    <p>Screeb may reuse inventory reads for up to five seconds when browsing or planning. Gear changes clear those results. To detect outdated game data, Screeb keeps the latest profile and change timestamps and equipped item IDs for up to one hour. Deleting your data clears these records.</p>
+    <p>Screeb may reuse inventory reads for up to five seconds when browsing or planning. Gear changes clear those results. To detect outdated game data, Screeb keeps change timestamps and expected item locations for up to one hour. Deleting your data clears these records.</p>
     <p>Screeb stores selected item IDs, source characters, sockets, presets, slots and progress for 15 minutes. For approved background batches it can retain plans, labels, results and timing measurements for up to one hour after starting. While running, it keeps an encrypted copy of the current Screeb access token to recheck permission. Pausing, stopping or finishing removes that copy. Deleting your data also clears these plans.</p>
     <h2>Reviewing loot</h2>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>

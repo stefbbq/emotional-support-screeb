@@ -46,10 +46,10 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   const pending = (reason: string, verification?: Awaited<ReturnType<typeof checkEquipped>>) =>
     ({ saved: false, outcome: 'waiting' as const, verification, reason, retryAfterMs: 2000, snapshotSent: false });
   let profile = initial ?? await read();
-  if (!observeGear(journal.data,profile)) {
+  if (!observeGear(journal.data, profile, 'save')) {
     if (!profile.responseMintedTimestamp) profile = await read();
     else return pending('Equipment read is stale or inconsistent. Checking again before saving.');
-    if (!observeGear(journal.data,profile)) return pending('Waiting for a consistent equipment read.');
+    if (!observeGear(journal.data, profile, 'save')) return pending('Waiting for a consistent equipment read.');
   }
   const row = guard(profile);
   const presets = await saveStyle(client, profile, characterId, slot, journal);
@@ -65,7 +65,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     if (wait) {
       await delay(wait);
       profile = await read();
-      if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.', verification);
+      if (!observeGear(journal.data, profile, 'save')) return pending('Waiting for a consistent equipment read.', verification);
     }
     if (unexpected(profile)) return { saved: false, outcome: 'failed', verification,
       reason: 'Unexpected gear equipped. Preview again before saving.' };
@@ -80,7 +80,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     reason: 'Requested gear or sockets are not active. No snapshot was sent.' };
   const savedItems = gearIds(profile);
   profile = await read();
-  if (!observeGear(journal.data, profile)) return pending('Final equipment read is inconsistent. No snapshot sent.', verification);
+  if (!observeGear(journal.data, profile, 'save')) return pending('Final equipment read is inconsistent. No snapshot sent.', verification);
   const fresh = guard(profile);
   if (started(journal.data, characterId) && selection.itemIds?.some(id => !gearIds(profile).includes(id)) &&
       Object.entries(observation(profile, characterId).slots).every(([slot, id]) =>

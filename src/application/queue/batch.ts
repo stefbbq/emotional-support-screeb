@@ -1,7 +1,7 @@
 import { validateDestinations } from '../../domain/builds/validation.ts';
 import { waiting } from './transitions.ts';
 import { measure, requiredDefinitions, simulation, timedClient } from './simulation.ts';
-import { type BungieClient, BungieThrottle, PendingProfile, BungieRejection, type Membership } from '../../domain/game.ts';
+import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
 import { applyBuild } from '../execution/crafting.ts';
 import { gearSlots, inventoryComponents, listOwned, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { Journal, type Operation, type OperationStorage, type Selection } from '../execution/operations.ts';
@@ -18,14 +18,18 @@ export interface BatchTools {
   preview(member: Membership, characterId: string, builds: BatchInput[], keep?: string[]): Promise<unknown>;
   status(id?: string, waitSeconds?: number): Promise<ReturnType<typeof summary>>;
   control(id: string, action: Action, expectedRun?: string, approveVaultMoves?: boolean, replacement?: BatchInput): Promise<ReturnType<typeof summary>>;
-  task(id: string, cancel: boolean): Promise<ReturnType<typeof receipt> | undefined>;
+  task(id: string, cancel: boolean, choice?:string): Promise<(ReturnType<typeof receipt> & {
+    awaitingChoice?: boolean; requestedAction?: string;
+  }) | undefined>;
   checkIdle(): Promise<void>;
 }
-export type Timings = Record<string, { calls: number; ms: number; errors: number }>;
+export type Timings = Record<string, { calls: number; ms: number; errors: number; staleReads?:number }>;
 export interface BatchEntry {
   id: string; label: string; slot: number; stage: string; status: string;
   vaultMoves?: VaultMove[]; vaulted?: string[];
   socketCount: number; changed: number; attempts: number; waits: number;
+  lastProfile?: { components:string; mintedAt?:string; readAt:number };
+  profileFailure?: { components:string; message:string; consecutive:number };
   freshness?: PendingProfile['details'];
   writes?: Operation['writes'];
   proposedMoves?: VaultMove[];
@@ -34,7 +38,7 @@ export interface BatchEntry {
   progressAt?: number; progressKey?: string;
   check?: { observed?: Operation['latestGear']; freshReads?: number; equips?: Operation['equips']; snapshotSent: boolean;
     expectedIds: string[]; kind: 'rejected' | 'readback' | 'throttle' | 'continuing' | 'blocked' | 'confirmed' };
-  confirmedMint?: string; verifiedPlugs?: number; unreportedPlugs?: number;
+  submittedAt?: number; confirmedMint?: string; verifiedPlugs?: number; unreportedPlugs?: number;
   timing: Timings; started?: number; ended?: number; reason?: string;
 }
 export interface Batch {
@@ -71,7 +75,9 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     .flatMap(i => i.itemInstanceId && gearSlots[i.bucketHash] ? [{ id: i.itemInstanceId, bucket: i.bucketHash }] : []);
   const measured = timedClient(base,batch.previewTiming);
   const required = [...initial.map(i=>i.id), ...builds.flatMap(b=>b.itemIds)];
-  const defs = await requiredDefinitions(measured,required.flatMap(id => owned.has(id) ? [owned.get(id)!.itemHash] : []));
+  const hashes = (ids:string[]) => ids.flatMap(id=>owned.has(id)?[owned.get(id)!.itemHash]:[]);
+  const socketItems = builds.flatMap(b=>b.sockets.map(s=>s.itemId));
+  const defs = await requiredDefinitions(measured,hashes(required),new Set(hashes(socketItems)));
   const client = simulation(measured, structuredClone(profile), defs);
   // Vault inventory rows use the storage bucket, so resolve real slots
   // before deciding whether a later build will need a displaced item.
@@ -164,7 +170,9 @@ export function receipt(b: Batch) {
   const current = b.entries[b.index];
   const message = b.status === 'completed' ? confirmation : b.status === 'running'
     ? 'Working on slot ' + b.entries[b.index]?.slot + '. ' + (current?.reason ? current.reason + ' ' : '') + confirmation
-    : 'Queue ' + b.status + '. ' + confirmation + (b.reason ? ' ' + b.reason : '');
+    : 'Queue ' + b.status + (current ? ' at slot '+current.slot : '') + '. ' + confirmation +
+      (current && !current.writes?.save && !current.check?.snapshotSent ? ' No save sent for slot '+current.slot+'.' : '') +
+      (b.reason ? ' ' + b.reason : '');
   const decision = current && (b.status === 'paused' || b.status === 'blocked') ? {
     revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
     snapshotSent:!!(current.writes?.save || current.check?.snapshotSent),
@@ -180,7 +188,7 @@ export function receipt(b: Batch) {
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
     untouchedSlots:b.entries.filter(e=>!e.attempts).map(e=>e.slot),
     current:current && {slot:current.slot,stage:current.stage,reason:current.reason,check:current.check,
-      freshness:current.freshness, recovery:current.recovery},
+      freshness:current.freshness, recovery:current.recovery, lastProfile:current.lastProfile, profileFailure:current.profileFailure},
     nextCheck:b.status==='running'?b.next:undefined,
     run:b.run, expiresAt:(b.started ?? b.created) + 3600000,
     verification:saved.map(e=>({slot:e.slot, verifiedPlugs:e.verifiedPlugs, unreportedPlugs:e.unreportedPlugs})) };
@@ -217,11 +225,16 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   if ((op.vaultMoves?.length || entry.vaultMoves?.length) &&
       (!b.vaultApproved || JSON.stringify(op.vaultMoves) !== JSON.stringify(entry.vaultMoves)))
     return stopBatch(b, 'blocked', 'The vault moves are unapproved or changed. Review a new preview.');
-  if (b.index && !op.earliestMint) {
-    const prior = b.entries[b.index - 1];
-    op.earliestMint = prior.confirmedMint ?? prior.check?.observed?.mintedAt;
+  // A readback can be considerably newer than the separate inventory
+  // endpoint. Only the actual submission is a lower bound for the next slot.
+  if (b.index) {
+    const submitted = b.entries[b.index - 1].submittedAt;
+    op.earliestMint = submitted ? new Date(submitted).toISOString() : undefined;
   }
-  const client = timedClient(base, entry.timing);
+  const client = timedClient(base, entry.timing, (components,mintedAt)=>{
+    if (entry.profileFailure?.components === components) delete entry.profileFailure;
+    entry.lastProfile = {components,mintedAt,readAt:Date.now()};
+  });
   entry.started ??= Date.now();
   entry.attempts++;
   entry.status = 'running';
@@ -259,6 +272,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
         entry.verifiedPlugs = result.readback.confirmedPlugs;
         entry.unreportedPlugs = result.readback.unreportedPlugs;
       }
+      entry.submittedAt = op.submittedAt;
       if ('profileMintedAt' in result) entry.confirmedMint = result.profileMintedAt;
       entry.stage = 'confirmed';
       entry.status = 'confirmed';
@@ -289,6 +303,17 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     if (op.writes.save) entry.stage = 'readback';
     entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,
       snapshotSent:!!(op.submittedAt || op.writes.save), kind:error instanceof BungieRejection?'rejected':'readback' };
+    if (error instanceof ProfileReadError) {
+      const consecutive = (entry.profileFailure?.components===error.components ? entry.profileFailure.consecutive : 0)+1;
+      entry.profileFailure={components:error.components,message:error.message,consecutive};
+      entry.freshness=undefined;
+      const reason='Profile request failed ('+consecutive+'/3). '+error.message;
+      if (consecutive < 3) return wait(reason,2000*consecutive);
+      entry.status='blocked';
+      entry.check.kind='blocked';
+      entry.reason=reason;
+      return stopBatch(b,'blocked',reason);
+    }
     if (error instanceof PendingProfile) {
       entry.freshness = error.details;
       return wait(error.message,2000);

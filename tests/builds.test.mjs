@@ -298,6 +298,19 @@ test('accepted snapshots survive a stale read and are verified later without any
   assert.equal(requests, 1);
 });
 
+test('Prismatic Hunter replaces Alpha on overwrite even if another slot is Prismatic', async () => {
+  const { describeStyle, saveStyle } = await import('../src/application/execution/loadouts.ts');
+  const { client, profile, equipped, add, loadouts } = account();
+  profile.characters.data[100].classType=1;
+  client.loadoutPresets=async () => ({loadoutNameHashes:[752612103,2738852079],
+    loadoutIconHashes:[814121290],loadoutColorHashes:[1677044031]});
+  add(4282591831, equipped);
+  loadouts[0]={nameHash:2738852079,items:[{itemInstanceId:'77'}]};
+  loadouts[2]={nameHash:752612103,iconHash:814121290,colorHash:1677044031,items:[{itemInstanceId:'88'}]};
+  assert.deepEqual(describeStyle(await saveStyle(client,profile,'100',3)),
+    {name:'Prismatic',color:'Pink',icon:'Prismatic'});
+});
+
 test('automatic Void styling allows duplicate names and manual changes preserve other fields', async () => {
   const { chooseStyle, describeStyle, saveStyle } = await import('../src/application/execution/loadouts.ts');
   const { client, profile, equipped, add, loadouts } = account();

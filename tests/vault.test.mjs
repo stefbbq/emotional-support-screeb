@@ -26,7 +26,7 @@ function fixture(capacity=2,maxVault=20) {
   const bucket=id=>Number(id)>=100?energy:kinetic;
   const client=new class extends BungieClient {
     async definition(type,hash) {
-      if(type==='DestinyInventoryBucketDefinition') return {itemCount:hash===vaultBucket?maxVault:capacity};
+      if(type==='DestinyInventoryBucketDefinition') return {itemCount:hash===vaultBucket?maxVault:capacity+1};
       return {itemType:3,inventory:{bucketTypeHash:bucket(hash)},displayProperties:{name:'Gear '+hash}};
     }
     async loadoutPresets(){return {loadoutNameHashes:[1,2,3],loadoutColorHashes:[4],loadoutIconHashes:[5]};}
@@ -339,4 +339,19 @@ test('a matching direct snapshot while paused is verified without a second save'
   assert.equal(done.status,'completed',done.reason);
   assert.deepEqual(done.outcome.confirmedSlots,[3]);
   assert.deepEqual(f.actions,[]);
+});
+
+test('ten total slots means one equipped and nine carried, before pulling Ace of Spades',async()=>{
+  for (const count of [8,9]) {
+    const f=fixture(9);
+    for(let n=1;n<count;n++) f.carried.push(f.item(30+n));
+    const {batch,previews}=await f.preview([build(4,10)]);
+    assert.equal(previews[0].vaultMoves.length,count===9?1:0);
+    assert.equal(previews[0].vaultMoves.some(m=>m.itemId==='1'),false);
+    batch.vaultApproved=true;
+    await f.step(batch);
+    assert.equal(batch.status,'completed',batch.reason);
+    assert.equal(f.actions.indexOf('pull 10'),count===9?1:0);
+    assert.equal(f.carried.length,9);
+  }
 });

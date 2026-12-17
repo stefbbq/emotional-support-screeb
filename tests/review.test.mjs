@@ -274,7 +274,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
     const version='2026-07-28';
     const _meta={'io.modelcontextprotocol/protocolVersion':version,
       'io.modelcontextprotocol/clientInfo':{name:'test',version:'1'},
-      'io.modelcontextprotocol/clientCapabilities':tasks?{extensions:{'io.modelcontextprotocol/tasks':{}}}:{}};
+      'io.modelcontextprotocol/clientCapabilities':tasks?{extensions:{'io.modelcontextprotocol/tasks':{}},...(tasks==='form'?{elicitation:{form:{}}}:{})}:{}};
     const name=params.name ?? params.taskId;
     const res=await request('/mcp',json({jsonrpc:'2.0',id:42,method,params:{...params,_meta}},{
       Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream',
@@ -321,16 +321,28 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const paused=(await modern(chat,'tools/call',start(next.batchId))).result;
   await call(chat,'control_build_queue',{batchId:next.batchId,action:'pause'});
   const earlier={taskId:paused.taskId};
+  const prompt=(await modern(chat,'tasks/get',earlier,'form')).result;
+  assert.equal(prompt.status,'input_required');
+  const key='queue-'+earlier.taskId;
+  assert.ok(prompt.inputRequests[key].params.requestedSchema.properties.next.enum.includes('resume'));
+  const answer={...earlier,inputResponses:{[key]:{action:'accept',content:{next:'resume'}}}};
+  assert.equal((await modern(chat,'tasks/update',answer,'form')).result.resultType,'complete');
+  const recorded=(await modern(chat,'tasks/get',earlier,'form')).result;
+  assert.equal(JSON.parse(recorded.result.content[0].text).requestedAction,'resume');
+  assert.equal((await call(chat,'get_build_queue',{batchId:next.batchId})).status,'paused');
   const pauseResult=(await modern(chat,'tasks/get',earlier)).result;
   assert.equal(pauseResult.status,'completed');
   assert.equal(pauseResult.result.isError,false);
   assert.equal(JSON.parse(pauseResult.result.content[0].text).status,'paused');
   const resumed=(await modern(chat,'tools/call',start(next.batchId,'resume'))).result;
   assert.notEqual(paused.taskId,resumed.taskId);
+  assert.equal((await modern(chat,'tasks/update',answer,'form')).error.code,-32602);
   await modern(chat,'tasks/cancel',earlier);
   const latest={taskId:resumed.taskId};
   assert.equal((await modern(chat,'tasks/get',latest)).result.status,'working');
-  assert.equal((await modern(chat,'tasks/cancel',latest)).result.resultType,'complete');
+  await call(chat,'control_build_queue',{batchId:next.batchId,action:'pause'});
+  assert.equal((await modern(chat,'tasks/get',latest,'form')).result.status,'input_required');
+  assert.equal((await modern(chat,'tasks/cancel',latest,'form')).result.resultType,'complete');
   assert.equal((await modern(chat,'tasks/get',latest)).result.status,'cancelled');
   assert.deepEqual((await modern(chat,'tasks/get',handle)).result,finished);
   assert.deepEqual(tested, new Set((await rpc(renewed, 'tools/list')).tools.map(tool => tool.name)));

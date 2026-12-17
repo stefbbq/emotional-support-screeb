@@ -1,4 +1,4 @@
-import { BungieThrottle, PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
+import { BungieThrottle, PendingProfile, ProfileReadError, type BungieClient, type Membership } from '../../domain/game.ts';
 import { itemDefinition, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { dispatch, type Journal, type Operation } from './operations.ts';
 import { catalogName } from '../planning/search.ts';
@@ -28,6 +28,8 @@ export async function saveStyle(client: BungieClient, profile: GearProfile, char
   const subclass = sub && (catalogName(sub.itemHash) ??
     (await client.definition(itemDefinition, sub.itemHash))?.displayProperties?.name);
   const theme = elementOf(subclass);
+  if (sub && !subclass && !data?.selection.appearance?.name && !data?.selection.appearance?.preserve)
+    throw new Error('Subclass data unavailable. Preview again or choose an explicit name.');
   const requested = data?.selection.expectedSubclass;
   if (requested && ![subclass, theme].some(s => s?.toLowerCase() === requested.toLowerCase()))
     throw new Error('Expected ' + requested + ' but found ' + (subclass ?? 'an unverified subclass') + '. No snapshot was sent.');
@@ -75,7 +77,7 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
       return { ...base, ...observed, outcome: 'confirmed' as const, saved: true, savedSlot: slot,
         readback: { itemIds: op.savedItems, confirmedPlugs: reported.length, unreportedPlugs: sockets.length - reported.length } };
     } catch (error) {
-      if (op.batchId && (error instanceof PendingProfile || error instanceof BungieThrottle)) throw error;
+      if (op.batchId && (error instanceof ProfileReadError || error instanceof PendingProfile || error instanceof BungieThrottle)) throw error;
       reason = error instanceof Error ? error.message : 'Verification unavailable.'; break; }
   }
   const acknowledged = op.writes.save === 'accepted';

@@ -13,7 +13,7 @@ type Target = {membershipId?:string; characterId:string};
 export async function transferOne(client:BungieClient, state:OperationStorage,
   args: Target & { itemId:string; toVault:boolean }) {
   const membership = await client.membership(args.membershipId);
-  const profile = await client.profile<GearProfile>(membership, inventoryComponents);
+  const profile = await client.profile<GearProfile>(membership, inventoryComponents,'approval');
   requireCharacter(profile, args.characterId);
   const items = args.toVault ? profile.characterInventories?.data?.[args.characterId]?.items : profile.profileInventory?.data?.items;
   const item = items?.find((item) => item.itemInstanceId === args.itemId);
@@ -44,7 +44,7 @@ export async function transferOne(client:BungieClient, state:OperationStorage,
 export async function equipCarried(client:BungieClient, state:OperationStorage,
   args: Target & { itemIds:string[] }) {
   const membership = await client.membership(args.membershipId);
-  const profile = await client.profile<GearProfile>(membership, inventoryComponents);
+  const profile = await client.profile<GearProfile>(membership, inventoryComponents,'approval');
   requireCharacter(profile, args.characterId);
   const equipped = new Set((profile.characterEquipment?.data?.[args.characterId]?.items ?? []).map((item) => item.itemInstanceId));
   const inventory = new Set((profile.characterInventories?.data?.[args.characterId]?.items ?? []).map((item) => item.itemInstanceId));

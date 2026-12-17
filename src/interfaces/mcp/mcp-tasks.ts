@@ -6,13 +6,13 @@ export const revision = '2026-07-28';
 const prefix = 'io.modelcontextprotocol/';
 const extension = prefix+'tasks';
 const versions = [revision,'2025-11-25','2025-06-18','2025-03-26'];
-type Receipt = ReturnType<typeof receipt>;
+type Receipt = ReturnType<typeof receipt> & {awaitingChoice?:boolean;requestedAction?:string};
 type Rpc = {
   jsonrpc:string; id:number|string; method:string;
-  params?: { name?:string; taskId?:string; arguments?:{action?:string}; _meta?:Record<string,unknown> };
+  params?: { inputResponses?:Record<string,{action?:string;content?:{next?:string}}>; name?:string; taskId?:string; arguments?:{action?:string}; _meta?:Record<string,unknown> };
 };
 
-function taskResult(outcome:Receipt, review:boolean, initial=false) {
+function taskResult(outcome:Receipt, review:boolean, initial=false, forms=false) {
   const run = outcome.run!;
   const statusMessage = (review?'Sandbox simulation. ':'') + outcome.message;
   const fields = {
@@ -22,7 +22,22 @@ function taskResult(outcome:Receipt, review:boolean, initial=false) {
   };
   if (outcome.status==='running') return {...fields,status:'working',pollIntervalMs:Date.now()-run.created<60000?2000:10000};
   if (outcome.status==='cancelled') return {...fields,status:'cancelled'};
-  const content = [{type:'text',text:JSON.stringify(outcome)}];
+  if (forms && outcome.awaitingChoice && outcome.decision) {
+    const decision = outcome.decision;
+    return {...fields,status:'input_required',pollIntervalMs:5000,inputRequests:{
+      ['queue-'+run.id]:{method:'elicitation/create',params:{
+        mode:'form',message:statusMessage+' '+decision.question+' Your answer goes back to the assistant. This form makes no gear changes.',
+        requestedSchema:{type:'object',properties:{next:{type:'string',title:'Next step',
+          enum:[...decision.choices,'defer']}},required:['next']},
+      }},
+    }};
+  }
+  const {awaitingChoice, ...result} = outcome;
+  const nextStep = outcome.requestedAction
+    ? outcome.requestedAction==='defer' ? 'Leave the queue stopped.' :
+      'The player selected '+outcome.requestedAction+'. Use control_build_queue with this batch ID and decision revision. Get approval before starting any revised preview.'
+    : outcome.decision?.question;
+  const content = [{type:'text',text:JSON.stringify({...result,nextStep})}];
   if (review) content.push({type:'text',text:'Sandbox simulation. No live gear was changed.'});
   return {...fields,status:'completed',result:{content,isError:false}};
 }
@@ -55,16 +70,26 @@ export async function handleMcp(request:Request, batch:BatchTools, canWrite:bool
     return fail(-32020,'Missing or inconsistent MCP request headers');
   if (version!==revision) return fail(-32022,'Unsupported protocol version',400,{supported:versions,requested:version});
   if (!headers.get('content-type')?.toLowerCase().startsWith('application/json')) return fail(-32600,'Expected JSON',415);
-  const capabilities = meta[prefix+'clientCapabilities'] as {extensions?:Record<string,unknown>}|undefined;
+  const capabilities = meta[prefix+'clientCapabilities'] as {extensions?:Record<string,unknown>;elicitation?:{form?:unknown}}|undefined;
+  const forms = !!capabilities?.elicitation?.form;
   const support = capabilities?.extensions?.[extension];
   const native = !!support && typeof support==='object' && !Array.isArray(support);
   if (taskMethod) {
     if (!native) return fail(-32021,'Missing required client capability',400,{required:extension});
     if (!canWrite || typeof name!=='string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(-32602,'Unknown task');
-    if (method==='tasks/update') return fail(-32602,'This task does not accept input');
+    if (method==='tasks/update') {
+      const response = params?.inputResponses?.['queue-'+name];
+      if (!forms || !response) return fail(-32602,'No matching queue decision.');
+      const next = response.action==='accept' ? response.content?.next :
+        response.action==='decline'||response.action==='cancel' ? 'defer' : undefined;
+      if (!next || !['resume','skip','revise','cancel','defer'].includes(next)) return fail(-32602,'Invalid decision.');
+      const saved = await batch.task(name,false,next).catch(()=>undefined);
+      if (!saved) return fail(-32602,'Unknown or expired decision.');
+      return json({result:{resultType:'complete'}});
+    }
     const outcome=await batch.task(name,method==='tasks/cancel').catch(()=>undefined);
     if (!outcome) return fail(-32602,'Unknown or expired task');
-    return json({result:method==='tasks/cancel'?{resultType:'complete'}:taskResult(outcome,review)});
+    return json({result:method==='tasks/cancel'?{resultType:'complete'}:taskResult(outcome,review,false,forms)});
   }
   if (!['server/discover','ping','tools/call','tools/list'].includes(method)) return fail(-32601,'Method not found',404);
   const discover = method==='server/discover';

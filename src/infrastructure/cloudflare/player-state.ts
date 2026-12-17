@@ -25,7 +25,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         if (cutoff !== undefined && since <= cutoff) throw new Error('Connection revoked.');
         const previous = await tx.get<Parameters<typeof reduce>[0]>(key);
         const value = reduce(previous);
-        if (previous !== value && (value.mint || value.lastWrite)) {
+        if (previous !== value && (value.changedAt || value.expected || previous?.expected)) {
           if (previous && previous.expiresAt > Date.now()+1800000) value.expiresAt = previous.expiresAt;
           await indexExpiry(tx,key,value,previous);
           await tx.put(key,value);

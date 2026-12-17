@@ -40,7 +40,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.8.0',
+    name: 'emotional-support-screeb', version: '0.8.1',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -116,7 +116,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     const reader = args.location === 'equipped' ? client : browse;
     const component = { vault: 102, inventory: 201, equipped: 205 }[args.location];
     const profile = await reader.profile<Profile>(await client.membership(args.membershipId),
-      args.location === 'vault' && args.slot ? inventoryComponents : [200, component]);
+      args.location === 'vault' && args.slot ? inventoryComponents : [200, component],'observe');
     if (args.characterId) requireCharacter(profile, args.characterId);
     if (args.location === 'vault' && args.slot) {
       const { rows, coverage } = await inventory(client, profile, { slot: args.slot, location: 'vault' });
@@ -131,7 +131,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       (args.location === 'vault' || !args.slot || gearSlots[item.bucketHash] === args.slot));
     const rows = await Promise.all(candidates.slice(args.offset, args.offset + args.limit).map((item) =>
       describeItem(client, item, args.location)));
-    return { ...(args.location === 'equipped' && { observed: observation(profile, args.characterId!) }),
+    return {profileMintedAt:profile.responseMintedTimestamp, ...(args.location === 'equipped' && { observed: observation(profile, args.characterId!) }),
       items: args.slot ? rows.filter((row) => row.slot === args.slot) : rows,
       nextOffset: args.offset + args.limit < candidates.length ? args.offset + args.limit : null };
   }));
@@ -225,6 +225,8 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       reserved: !occupied(slot) && reserved.some(op => op.selection.slot === index + 1),
       profileMintedAt: profile.responseMintedTimestamp,
       appearance: occupied(slot) ? describeStyle(slot) : undefined,
+      ...(occupied(slot) && describeStyle(slot).name==='Alpha' && describeStyle(slot).icon==='Prismatic' &&
+        {styleNote:'Saved as Alpha with a Prismatic icon. Offer to preview customize_loadout for the name only. Do not replace the saved gear.'}),
       nameHash: slot.nameHash, name: occupied(slot) ? (await client.definition('DestinyLoadoutNameDefinition', slot.nameHash))?.name : undefined,
       itemIds: slot.items.map((item) => item.itemInstanceId).filter(usableId) })));
   }));

@@ -72,8 +72,9 @@ export interface BungieClient {
   loadoutPresets(): Promise<LoadoutPresets>;
   account(): Promise<BungieAccount>;
   membership(id?: string): Promise<Membership>;
-  profile<T>(membership: Membership, components: number[], intent?: 'approval'): Promise<T>;
+  profile<T>(membership: Membership, components: number[], intent?: 'approval' | 'observe'): Promise<T>;
   item<T>(membership: Membership, id: string, components: number[]): Promise<T>;
+  transferDefinition?(hash: number): Promise<Definition | undefined>;
   definition(type: string, hash: number): Promise<Definition | undefined>;
 }
 
@@ -85,8 +86,15 @@ export function composeClient(base: BungieClient, overrides: Partial<BungieClien
     membership: id => base.membership(id), definition: (type,hash) => base.definition(type,hash),
     profile: (m,c,intent) => base.profile(m,c,intent),
     item: (m,id,c) => base.item(m,id,c),
+    ...(base.transferDefinition && {transferDefinition: (hash:number) => base.transferDefinition!(hash)}),
     ...overrides,
   };
+}
+
+export class ProfileReadError extends Error {
+  constructor(readonly components: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'Profile request failed.');
+  }
 }
 
 export class PendingProfile extends Error {

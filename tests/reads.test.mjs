@@ -82,11 +82,11 @@ test('direct save or lost transfer invalidates all grants and blocks pre-write p
     base.lost=lost;
     await a.fresh.request(lost?'TransferItem':'SnapshotLoadout',{}).catch(()=>{});
     base.old=100000;
-    await assert.rejects(readers().fresh.profile(member,[200,201,205,305]),PendingProfile);
-    await assert.rejects(b.browse.profile(member,[200,201]),PendingProfile);
+    await assert.rejects(readers().fresh.profile(member,[200,201,205,206,305]),PendingProfile);
+    assert.ok(await b.browse.profile(member,[200,201]));
     advance(1);
     base.old=100501;
-    await b.browse.profile(member,[200,201]);
+    await readers().fresh.profile(member,[200,201]);
     assert.equal(requests.filter(p=>p.endsWith('components=200,201')).length,3);
   }
 });
@@ -163,4 +163,50 @@ test('a newer timestamp alone cannot authorize moves while an equipment change i
     characterEquipment:{data:{'1':{items:[{bucketHash:1498876634,itemInstanceId:'2'}]}}}});
   advance(300);
   await readers('other').fresh.profile(member,[102,200,201,205,206,305],'approval');
+});
+
+test('Hunter read order, waiting, rejection and throttling cannot advance a write threshold',async()=>{
+  const { BungieRejection,BungieThrottle }=await import('../src/domain/game.ts');
+  const {base,readers,advance}=readerFixture();
+  const {fresh,browse}=readers();
+  base.old=Date.parse('2026-12-16T23:53:58.937Z');
+  base.newest=Date.parse('2026-12-16T23:54:05.175Z');
+  for (let pass=0;pass<3;pass++) {
+    await fresh.profile(member,[200,205]);
+    await fresh.profile(member,[200,206]);
+    assert.equal((await browse.profile(member,[200,201])).responseMintedTimestamp,'2026-12-16T23:53:58.937Z');
+    await fresh.profile(member,[102,200,201,205]);
+    await assert.rejects(fresh.profile(member,[102,200,201,205,206],'approval'),
+      e=>e instanceof PendingProfile && !e.details.lastWrite);
+    advance(9000);
+  }
+  base.old=99999;
+  const read=base.request.bind(base);
+  for(const error of [new BungieRejection('refused',1642),new BungieThrottle('throttle',3000)]){
+    base.request=async(p,b)=>{if(b)throw error;return read(p,b)};
+    await assert.rejects(fresh.request('/TransferItem/',{itemId:'1',characterId:'1'}));
+    await fresh.profile(member,[102,200,201,205]);
+  }
+  base.request=async(p,b)=>b?{equipResults:[{itemInstanceId:'1',equipStatus:1641}]}:read(p,b);
+  await fresh.request('/EquipItems/',{itemIds:['1'],characterId:'1'});
+  await fresh.profile(member,[102,200,201,205]);
+});
+
+test('legacy future timestamps cannot poison current read paths',async()=>{
+  const {base}=readerFixture();
+  const old={mint:200000,before:199999,lastWrite:180000,equipment:'old',expiresAt:300000};
+  const {fresh}=profileReaders(base,playerReads(),{update:async(k,reduce)=>reduce(old)},'old',()=>100000);
+  await fresh.profile(member,[102,200,201,205,206,305],'approval');
+});
+
+test('a matching manifest resolves Gjallarhorn without the remote lookup and keeps socket definitions complete',async()=>{
+  const {catalogVersion}=await import('../src/application/planning/search.ts');
+  let calls=0;
+  const client={catalogVersion:async()=>catalogVersion,definition:async()=>{calls++;return {sockets:{socketEntries:[]}}}};
+  const gear=await requiredDefinitions(client,[1363886209]);
+  assert.equal(gear.get(1363886209).displayProperties.name,'Gjallarhorn');
+  assert.equal(calls,0);
+  const full=await requiredDefinitions(client,[1363886209],new Set([1363886209]));
+  assert.ok(full.get(1363886209).sockets);
+  assert.equal(calls,1);
 });

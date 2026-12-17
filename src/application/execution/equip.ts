@@ -1,7 +1,7 @@
 import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts';
-import { type BungieClient, BungieThrottle, PendingProfile, BungieRejection, type Membership } from '../../domain/game.ts';
+import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, itemDefinition, listOwned, requireCharacter, requireLoadout, type GearProfile, type OwnedItem } from '../../domain/inventory/inventory.ts';
-import { catalogDefinition } from '../planning/search.ts';
+import { catalogDefinition, catalogVersion } from '../planning/search.ts';
 import { planTransfers, type SpacePreferences, type VaultMove } from '../planning/vault.ts';
 import { observation, sendEquipment } from './equipment.ts';
 import { dispatch, Journal } from './operations.ts';
@@ -19,14 +19,16 @@ interface EquipmentResult {
 }
 export async function equipBuild(client: BungieClient, membership: Membership, characterId: string,
   itemIds: string[], preview: boolean, snapshot?: GearProfile, journal?: Journal, planning?: SpacePreferences): Promise<EquipmentResult> {
-  const profile = snapshot ?? await client.profile<GearProfile>(membership, inventoryComponents);
+  const profile = snapshot ?? await client.profile<GearProfile>(membership, inventoryComponents, 'approval');
   const character = requireCharacter(profile, characterId);
   const owned = listOwned(profile);
+  const bundled = await client.catalogVersion?.() === catalogVersion;
+  const gearDefinition = (hash:number) => (bundled && catalogDefinition(hash)) || client.definition(itemDefinition,hash);
   const problems: Array<{ itemId: string; reason: string }> = [];
   const chosen = await Promise.all([...new Set(itemIds)].map(async (id) => {
     const item = owned.get(id);
     if (!item) { problems.push({ itemId: id, reason: 'Not in this membership’s inventory.' }); return; }
-    const definition = await client.definition(itemDefinition, item.itemHash);
+    const definition = await gearDefinition(item.itemHash);
     const slot = gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash];
     if (!definition || !slot) { problems.push({ itemId: id, reason: 'Bungie did not identify an equippable build slot.' }); return; }
     if (definition.classType !== undefined && definition.classType < 3 && definition.classType !== character.classType) {
@@ -49,7 +51,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
   const currentGear = await Promise.all((profile.characterEquipment?.data?.[characterId]?.items ?? []).filter((item) => {
     const slot = gearSlots[item.bucketHash];
     return !!slot;
-  }).map(async (item) => ({ item, definition: await client.definition(itemDefinition, item.itemHash) })));
+  }).map(async (item) => ({ item, definition: await gearDefinition(item.itemHash) })));
   const retained = currentGear.filter(r => !buildSlots.has(gearSlots[r.item.bucketHash]));
   const release = releaseOrder(currentGear,selection);
   for (const { item, definition } of currentGear) {
@@ -144,7 +146,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     const rest = await equipBuild(client, membership, characterId, itemIds, false, after, log);
     return { ...rest, transfers: [...transfers, ...(rest.transfers ?? [])], results: [...result.results, ...(rest.results ?? [])] };
   } catch (error) {
-    if (error instanceof PendingProfile || (error instanceof BungieThrottle && journal?.data.batchId) ||
+    if (error instanceof ProfileReadError || error instanceof PendingProfile || (error instanceof BungieThrottle && journal?.data.batchId) ||
         (error instanceof BungieRejection && error.code === 1642 && journal?.data.batchId)) throw error;
     const uncertainTransfer = Object.entries(log.data.writes).find(([key,status]) =>
       status==='sent' && (key.startsWith('vault:') || key.startsWith('transfer:')));

@@ -152,3 +152,37 @@ test('native tasks preserve blocked, paused and cancelled queue outcomes',async(
     }
   }
 });
+
+test('stale profile results and transport failures have separate counters and a finite retry budget',async()=>{
+  const {PendingProfile}=await import('../src/domain/game.ts');
+  const {client,store,actions,preview}=fixture();
+  const {batch}=await preview();
+  batch.status='running';
+  client.profile=async()=>{throw new PendingProfile('Old gear',{observed:'2026-12-16T23:46:51Z'})};
+  await stepBatch(batch,client,store);
+  let entry=batch.entries[0];
+  assert.equal(entry.timing.profile.errors,0);
+  assert.equal(entry.timing.profile.staleReads,1);
+  assert.equal(entry.lastProfile.mintedAt,'2026-12-16T23:46:51Z');
+  client.profile=async()=>{throw Error('Bungie returned 503')};
+  for (let n=1;n<=3;n++){
+    await stepBatch(batch,client,store);
+    assert.equal(entry.profileFailure.consecutive,n);
+    assert.equal(entry.timing.profile.errors,n);
+    assert.equal(batch.status,n<3?'running':'blocked');
+  }
+  assert.match(batch.reason,/503/);
+  assert.deepEqual(actions,[]);
+});
+
+test('incomplete Bungie responses do not advance the equipment check',async()=>{
+  const {client,store,actions,preview}=fixture();
+  const {batch}=await preview();
+  batch.status='running';
+  client.profile=async()=>({characterEquipment:{data:{}}});
+  for (let n=0;n<3;n++) await stepBatch(batch,client,store);
+  assert.equal(batch.status,'blocked');
+  assert.match(batch.reason,/omitted profile components 102, 201, 206/);
+  assert.equal(batch.entries[0].lastProfile,undefined);
+  assert.deepEqual(actions,[]);
+});

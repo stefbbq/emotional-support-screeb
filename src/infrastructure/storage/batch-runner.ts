@@ -112,15 +112,35 @@ export class BatchRunner {
         const op = entry && await this.plans(since).getPlan(entry.id);
         return { ...summary(b), currentWrites: op?.writes, equipmentAttempts: op?.equips };
       },
-      task: async (id, cancel) => {
+      task: async (id, cancel, choice) => {
         await check();
         const b = await this.storage.get<Batch>(key);
         if (b?.since===since && b.run?.id===id && b.expires>Date.now() && b.status==='running') {
+          if (choice) return;
           if (!cancel) return receipt(b);
           return (await tools.control(b.id,'cancel',id)).outcome;
         }
-        const saved = await this.storage.get<ReturnType<typeof receipt>>('receipt:'+since+':'+id);
-        return saved && saved.expiresAt>Date.now() ? saved : undefined;
+        const archive = 'receipt:'+since+':'+id;
+        type Saved = ReturnType<typeof receipt> & {requestedAction?: string};
+        const saved = await this.storage.get<Saved>(archive);
+        if (!saved || saved.expiresAt<=Date.now()) return;
+        const active = b?.since===since && b.run?.id===id && b.expires>Date.now() &&
+          (b.status==='paused' || b.status==='blocked') && saved.decision?.revision===id;
+        if (!active || saved.requestedAction) return choice ? undefined : saved;
+        if (cancel) return (await tools.control(b.id,'cancel',id)).outcome;
+        if (!choice) return {...saved,awaitingChoice:true};
+        // Form replies record a preference only. A revised plan must still
+        // be previewed and approved through the normal tool controls.
+        return this.storage.transaction(async tx=>{
+          const live=await tx.get<Batch>(key);
+          const current=await tx.get<Saved>(archive);
+          if (!current || current.requestedAction || live?.run?.id!==id ||
+              live.since!==since || live.status!==b.status || live.expires<=Date.now()) return;
+          if (choice!=='defer' && !current.decision?.choices.includes(choice)) throw Error('Invalid recovery choice.');
+          const answered = {...current,requestedAction:choice};
+          await tx.put(archive,answered);
+          return answered;
+        });
       },
       preview: async (member, characterId, builds, keep) => this.serialize(async () => {
         await check();
@@ -257,7 +277,7 @@ export class BatchRunner {
       if (op?.batchId === b.id) {
         current.writes = {...op.writes};
         current.vaulted = op.vaulted;
-        current.check = {...current.check, observed:op.latestGear, equips:op.equips,
+        current.check = {...current.check, observed:current.check?.observed ?? op.latestGear, equips:op.equips,
           kind:current.check?.kind ?? 'continuing', expectedIds:op.selection.itemIds,
           snapshotSent:!!(op.writes.save || op.submittedAt)};
       }
@@ -267,7 +287,8 @@ export class BatchRunner {
         b.run.updated = b.finished ?? Date.now();
         const outcome = receipt(b);
         const archive = 'receipt:'+b.since+':'+b.run.id;
-        if (!await tx.get(archive)) {
+        const prior = await tx.get<ReturnType<typeof receipt>>(archive);
+        if (!prior || (b.status==='cancelled' && prior.decision)) {
           await indexExpiry(tx,archive,outcome);
           await tx.put(archive, outcome);
         }

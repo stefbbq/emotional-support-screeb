@@ -86,6 +86,22 @@ test('Hunter releases each Exotic first, restyles an overwrite and confirms once
   assert.equal(batch.entries[0].timing.backoff,undefined);
 });
 
+test('readback skew cannot set a moving target for the next inventory or a corroborating guard', async () => {
+  const { client, calls, build, preview, step } = fixture();
+  const read=client.profile.bind(client);
+  const now=Date.now();
+  client.profile=async (member,c)=>{
+    const data=await read(member,c);
+    const delta=c.join(',')==='200,206'?18000:c.join(',')==='200,205,206'?3000:9000;
+    return {...data,responseMintedTimestamp:new Date(now+delta).toISOString()};
+  };
+  const {batch}=await preview([build(['1','2'],3),build(['1','2'],4)]);
+  for (let i=0;i<4 && batch.index<2;i++) await step(batch);
+  assert.deepEqual(receipt(batch).confirmedSlots,[3,4]);
+  assert.deepEqual(calls,['save 3','save 4']);
+  assert.equal(batch.entries[0].check.observed.mintedAt,new Date(now+9000).toISOString());
+});
+
 test('restart after partial refusal retries only the refused item once', async () => {
   const { client, calls, build, preview, step } = fixture();
   client.refuse={'3':[1641]};

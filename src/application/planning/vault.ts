@@ -45,7 +45,7 @@ async function candidate(client: BungieClient, profile: GearProfile, characterId
     return [{ item, savedSlots, locked, usedAgain, displaced, score }];
   }).sort((a,b) => a.score-b.score || a.item.itemInstanceId.localeCompare(b.item.itemInstanceId));
   for (const {item, savedSlots, locked, usedAgain, displaced} of choices) {
-    const def = await client.definition(itemDefinition, item.itemHash);
+    const def = await (client.transferDefinition?.(item.itemHash) ?? client.definition(itemDefinition, item.itemHash));
     if (!def || def.nonTransferrable || ![2,3].includes(def.itemType ?? 0) ||
         def.inventory?.bucketTypeHash !== bucket) continue;
     return { itemId:item.itemInstanceId, itemHash:item.itemHash, name:def.displayProperties?.name ?? item.itemInstanceId,
@@ -67,8 +67,12 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
   const selectedIds = new Set(selected.map(s => s.item.itemInstanceId));
   const rows = await Promise.all(moving.map(async incoming => {
     const bucket = incoming.definition.inventory?.bucketTypeHash ?? 0;
-    const capacity = bucket ? (await client.definition('DestinyInventoryBucketDefinition', bucket))?.itemCount : undefined;
-    return {incoming,...destinationSpace(carried,bucket,capacity,incoming.item.location==='vault')};
+    const gear = gearSlots[bucket] && incoming.slot !== 'subclass';
+    const reported = bucket ? (await client.definition('DestinyInventoryBucketDefinition', bucket))?.itemCount : undefined;
+    // The standard Destiny weapon and armor buckets have ten total slots.
+    const total = reported || (gear ? 10 : undefined);
+    const equipped = profile.characterEquipment?.data?.[characterId]?.items ?? [];
+    return {incoming,...destinationSpace(carried,bucket,total,incoming.item.location==='vault',equipped)};
   }));
   let occupied = vaultCount(profile);
   const maximum = rows.some(r => r.full || r.incoming.item.location === 'inventory')
@@ -89,6 +93,7 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
       if (actual.location !== 'vault') return problem(approved.name + ' changed location. Preview again.');
     }
     let move: VaultMove | undefined;
+    if (!capacity) return problem('Cannot confirm space for the selected item. Check inventory capacity.');
     if (full) {
       if (used !== capacity || !gearSlots[bucket] || slot === 'subclass')
         return problem('Check the ' + slot + ' inventory capacity and preview again.');

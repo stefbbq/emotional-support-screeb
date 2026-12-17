@@ -1,26 +1,48 @@
-import { composeClient, BungieThrottle, type Definition, type BungieClient, type Membership } from '../../domain/game.ts';
+import { composeClient, BungieThrottle, PendingProfile, ProfileReadError, type Definition, type BungieClient, type Membership } from '../../domain/game.ts';
 import { itemDefinition, listOwned, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { Operation } from '../execution/operations.ts';
+import { catalogDefinition,catalogVersion } from '../planning/search.ts';
 import { armorMod } from '../planning/armor.ts';
 import { vaultBucket } from '../planning/vault.ts';
 import type { Timings } from './batch.ts';
 
 export async function measure<T>(timing: Timings, stage: string, run: () => Promise<T>) {
   const start = Date.now();
-  const metric = timing[stage] ??= { calls: 0, ms: 0, errors: 0 };
+  const metric:Timings[string] = timing[stage] ??= { calls: 0, ms: 0, errors: 0 };
   metric.calls++;
   try { return await run(); }
-  catch (error) { metric.errors++; throw error; }
+  catch (error) {
+    if (error instanceof PendingProfile) metric.staleReads = (metric.staleReads ?? 0)+1;
+    else metric.errors++;
+    throw error;
+  }
   finally { metric.ms += Date.now() - start; }
 }
 
 // Time actual requests without recording credentials, paths, item IDs or payloads.
-export function timedClient(base: BungieClient, timing: Timings) {
+export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string)=>void) {
   return composeClient(base,{
     definition: (type,hash) => measure(timing,'definition',() => base.definition(type,hash)),
     loadoutPresets: () => measure(timing,'presets',() => base.loadoutPresets()),
-    profile<T>(m: Membership, c: number[], intent?: 'approval') {
-      return measure(timing,c.join(',')==='200,206'?'readback':'profile',() => base.profile<T>(m,c,intent));
+    profile<T>(m: Membership, c: number[], intent?: 'approval' | 'observe') {
+      const key = c.join(',');
+      return measure(timing,key==='200,206'?'readback':'profile',async () => {
+        try {
+          const value = await base.profile<T>(m,c,intent);
+          if (!value || typeof value!=='object') throw new Error('Bungie returned an empty profile.');
+          const profile = value as GearProfile;
+          const required: Record<number,unknown> = {102:profile.profileInventory?.data?.items,
+            201:profile.characterInventories?.data, 205:profile.characterEquipment?.data, 206:profile.characterLoadouts?.data};
+          const missing = c.filter(component => component in required && required[component] == null);
+          if (missing.length) throw new Error('Bungie omitted profile components '+missing.join(', ')+'.');
+          success?.(key,profile.responseMintedTimestamp);
+          return value;
+        } catch (e) {
+          if (e instanceof PendingProfile) success?.(key,e.details.observed);
+          if (e instanceof PendingProfile || e instanceof BungieThrottle) throw e;
+          throw new ProfileReadError(key,e);
+        }
+      });
     },
     item<T>(m: Membership, id: string, c: number[]) {
       return measure(timing,'item',() => base.item<T>(m,id,c));
@@ -31,24 +53,29 @@ export function timedClient(base: BungieClient, timing: Timings) {
   });
 }
 
-export async function requiredDefinitions(client: BungieClient, hashes: number[]) {
+export async function requiredDefinitions(client: BungieClient, hashes: number[], full = new Set<number>()) {
+  // Compact gear rows prove slot, class and equip limit only. Never use a
+  // compact row to infer socket choices, unlocks or transfer eligibility.
+  const bundled = await client.catalogVersion?.() === catalogVersion;
   const pending = [...new Set(hashes)];
   const definitions = new Map<number, Definition>();
   async function worker() {
     while (pending.length) {
       const hash = pending.pop()!;
-      for (let attempt=0; attempt<3; attempt++) {
-        let delay = 100 * (attempt+1);
+      const local = bundled && !full.has(hash) && catalogDefinition(hash);
+      if (local) { definitions.set(hash,local); continue; }
+      for (let attempt=0; attempt<4; attempt++) {
+        let delay = 250 * 3**attempt;
         try {
           const def = await client.definition(itemDefinition,hash);
           if (def) { definitions.set(hash,def); break; }
         } catch (error) {
           if (error instanceof BungieThrottle) {
-            if (error.retryAfterMs > 2000 || attempt === 2) throw error;
+            if (error.retryAfterMs > 3000 || attempt === 3) throw error;
             delay = error.retryAfterMs;
           }
         }
-        if (attempt === 2) throw new Error('Definition ' + hash + ' unavailable after three attempts. Retry the preview.');
+        if (attempt === 3) throw new Error('Equipment data unavailable for '+hash+' after four attempts. No changes made.');
         await new Promise(resolve => setTimeout(resolve,delay));
       }
     }
@@ -61,6 +88,7 @@ export async function requiredDefinitions(client: BungieClient, hashes: number[]
 export function simulation(base: BungieClient, snapshot: GearProfile, definitions: Map<number,Definition>) {
   const items = new Map<string, Promise<ItemDetails>>();
   const client = composeClient(base,{
+    transferDefinition: hash => base.definition(itemDefinition,hash),
     definition: async (type,hash) => (type === itemDefinition ? definitions.get(hash) : undefined) ?? base.definition(type,hash),
     async profile<T>() { return snapshot as T; },
     async item<T>(member: Membership, id: string) {

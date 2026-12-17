@@ -2,7 +2,13 @@ import { BungieRejection, BungieThrottle, composeClient, PendingProfile, type Bu
 import { gearSlots, listOwned, type GearProfile } from '../../domain/inventory/inventory.ts';
 
 type ExpectedLocation = { character?: string; equipped?: boolean; until: number };
-type Evidence = { expected?: Record<string,ExpectedLocation>; mint?: number; equipment?: string; lastWrite?: number; before?: number; expiresAt: number };
+type Evidence = {
+  expected?: Record<string,ExpectedLocation>;
+  // Version 1 mixed timestamps from independent endpoints. Never import its
+  // read high-water mark or pre-dispatch timestamp as evidence of a write.
+  changedAt?: Partial<Record<'inventory'|'equipment'|'loadouts'|'sockets',number>>;
+  expiresAt: number;
+};
 export interface EvidenceStore {
   update(key: string, reduce: (old?: Evidence) => Evidence): Promise<Evidence>;
 }
@@ -94,45 +100,43 @@ export function profileReaders(base: BungieClient, cache: ReturnType<typeof play
   const update = (m: Membership, reduce: (old: Evidence) => Evidence) => store.update(key(m), old =>
     reduce(old && old.expiresAt > now() ? old : {expiresAt: now() + 3600000}));
 
-  async function profile<T>(m: Membership, components: number[], intent?: 'approval'): Promise<T> {
+  async function profile<T>(m: Membership, components: number[], intent?: 'approval' | 'observe'): Promise<T> {
     member = m;
     const [read, probe] = await Promise.all([
       base.profile<GearProfile>(m, components),
       intent==='approval' && components.includes(205) ? base.profile<GearProfile>(m,[200,205]) : undefined,
     ]);
-    if (!components.some(c => [102,201,205,206].includes(c))) return read as T;
+    if (intent==='observe' || !components.some(c => [102,201,205,206].includes(c))) return read as T;
     const time = Date.parse(read.responseMintedTimestamp ?? '');
     const gear = components.includes(205) ? equipped(read) : undefined;
-    // Approval snapshots must agree with the narrower equipment endpoint.
+    // Different component sets are cached independently upstream. Compare
+    // gear when the snapshots disagree, never advance a global floor on GET.
+    const old = await update(m, prior => {
+      if (!prior.expected || !gear || !components.includes(201) || !components.includes(102)) return prior;
+      const expected = reconcile(prior.expected,read,now());
+      if (expected && Object.keys(expected).length === Object.keys(prior.expected).length) return prior;
+      return {...prior, expected};
+    });
+    const inventory = components.includes(102) || components.includes(201);
+    const writes = old.changedAt ?? {};
+    const lastWrite = Math.max(inventory ? writes.inventory ?? 0 : 0,
+      components.includes(205) || inventory ? writes.equipment ?? 0 : 0,
+      components.includes(206) ? writes.loadouts ?? 0 : 0,
+      components.includes(305) ? writes.sockets ?? 0 : 0);
+    const details = { observed:read.responseMintedTimestamp, lastWrite:lastWrite || undefined,
+      ageMs:Number.isFinite(time) ? Math.max(0,now()-time) : undefined };
     if (gear && probe) {
       const probeTime = Date.parse(probe.responseMintedTimestamp ?? '');
-      if ((!Number.isFinite(time) || !Number.isFinite(probeTime) || probeTime >= time) && equipped(probe) !== gear) {
-        await update(m,prior=>probeTime>(prior.mint ?? 0) ? {...prior,mint:probeTime,equipment:equipped(probe)} : prior);
-        throw new PendingProfile('Inventory still shows earlier equipment. Waiting for the locations to agree.',{
-          observed:read.responseMintedTimestamp,latest:probe.responseMintedTimestamp,ageMs:Math.max(0,now()-time)
-        });
-      }
+      if ((!Number.isFinite(time) || !Number.isFinite(probeTime) || probeTime >= time) && equipped(probe) !== gear)
+        throw new PendingProfile('Inventory and equipment disagree. Refresh before planning moves.',
+          {...details,latest:probe.responseMintedTimestamp});
     }
-    const old = await update(m, prior => {
-      if (!Number.isFinite(time) && !prior.mint && prior.expected && gear &&
-          components.includes(201) && components.includes(102))
-        return {...prior,expected:reconcile(prior.expected,read,now())};
-      if (!Number.isFinite(time) || time < (prior.mint ?? 0) || time < (prior.lastWrite ?? 0) ||
-          time <= (prior.before ?? 0) || (time === prior.mint && prior.equipment && gear && gear !== prior.equipment))
-        return prior;
-      const expected = prior.expected && components.includes(201) && components.includes(102) && gear
-        ? reconcile(prior.expected,read,now()) : prior.expected;
-      if (prior.mint === time && (!gear || prior.equipment) && prior.expected===expected) return prior;
-      return { ...prior, expected, mint: time, equipment: gear ?? (prior.mint === time ? prior.equipment : undefined),
-        expiresAt: now()+3600000 };
-    });
-    const details = { observed:read.responseMintedTimestamp, latest:old.mint ? new Date(old.mint).toISOString() : undefined,
-      lastWrite:old.lastWrite, ageMs:Number.isFinite(time) ? Math.max(0,now()-time) : undefined };
     if (intent==='approval' && old.expected && Object.values(old.expected).some(e=>e.until>now()))
       throw new PendingProfile('Waiting for recent transfers or equipment to appear before planning moves.',details);
-    if ((old.mint && (!Number.isFinite(time) || time < old.mint)) || time < (old.lastWrite ?? 0) ||
-        time <= (old.before ?? 0) || (gear && old.equipment && old.equipment !== gear))
-      throw new PendingProfile('Waiting for a consistent Bungie profile newer than the last change.',details);
+    // Slot readback and per-operation equipment checks have their own
+    // expected contents. Only preflight and inventory moves need this fence.
+    if ((inventory || intent==='approval') && lastWrite && time < lastWrite && now()-lastWrite < 90000)
+      throw new PendingProfile('The inventory snapshot predates a submitted change.',details);
     return read as T;
   }
 
@@ -145,31 +149,40 @@ export function profileReaders(base: BungieClient, cache: ReturnType<typeof play
       const target = member;
       const at = now();
       const changes = predict(path,body,at+90000);
-      const forget = async (ids:string[]) => {
-        if (!target || !ids.length) return;
-        await update(target,prior=>{
-          const expected = {...prior.expected};
-          for (const id of ids) delete expected[id];
-          return {...prior,expected:Object.keys(expected).length ? expected : undefined};
-        });
+      const record = async () => {
+        if (!target) return;
+        const kind = path.includes('TransferItem') ? 'inventory' : path.includes('Equip') ? 'equipment' :
+          path.includes('Socket') ? 'sockets' : 'loadouts';
+        await update(target,prior=>({
+          expiresAt:at+3600000,
+          changedAt:{...prior.changedAt,[kind]:at},
+          expected:Object.keys(changes).length ? {...prior.expected,...changes} : prior.expected,
+        }));
       };
       try {
-        if (target) await update(target,prior=>({...prior,before:prior.mint,lastWrite:at,expiresAt:at+3600000,
-          expected:Object.keys(changes).length ? {...prior.expected,...changes} : prior.expected}));
-        const result = await base.request<T>(path,body,auth);
+        let result:T;
+        try {
+          result = await base.request<T>(path,body,auth);
+        } catch (error) {
+          // A lost response may have committed. The pre-dispatch journal
+          // remains authoritative for replay safety, even after a restart.
+          if (!(error instanceof BungieRejection || error instanceof BungieThrottle)) await record();
+          throw error;
+        }
         const rows = (result as {equipResults?:{itemInstanceId:string;equipStatus:number}[]})?.equipResults;
-        if (Array.isArray(rows)) await forget(rows.filter(r=>r?.equipStatus>1).map(r=>r.itemInstanceId));
+        if (Array.isArray(rows)) {
+          for (const row of rows) if (row?.equipStatus>1) delete changes[row.itemInstanceId];
+          if (path.endsWith('/EquipItems/') && !Object.keys(changes).length) return result;
+        }
+        await record();
         return result;
-      } catch (error) {
-        if (error instanceof BungieRejection || error instanceof BungieThrottle) await forget(Object.keys(changes));
-        throw error;
       } finally { cache.end(); }
     },
   });
   const browse = composeClient(fresh, {
     profile<T>(m: Membership, components: number[]) {
       const canonical = [...new Set(components)].sort((a,b)=>a-b);
-      return cached(key(m)+'/'+canonical.join(','), () => profile<T>(m,components), value => complete(value as GearProfile,components));
+      return cached(key(m)+'/'+canonical.join(','), () => profile<T>(m,components,'observe'), value => complete(value as GearProfile,components));
     },
     async request<T>(path: string, body?: object, auth?: boolean) {
       if (body) throw new Error('Read-only inventory request.');
