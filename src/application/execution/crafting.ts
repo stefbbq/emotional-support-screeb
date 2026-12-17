@@ -188,9 +188,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
   if (!prepared.ready) return { status: 'blocked', stage: 'sockets', reason: socketProblem(prepared), armor: prepared.armor, problems: prepared.problems };
-  const previous = journal.data.previousPlugs;
-  if (previous && prepared.plan.some(p => !p.alreadyInstalled && !writes[socketKey(p)] && previous[socketKey(p)] !== p.previousPlug))
-    return blocked('sockets', 'A selected socket changed since preview. Inspect the item and preview again.');
+  const conflict = checkSocketSources(prepared,profile);
+  if (conflict) return conflict;
   journal.data.previousPlugs ??= Object.fromEntries(prepared.plan.map(p => [socketKey(p), p.previousPlug]));
   const unavailable = prepared.plan.filter(p => p.canInsert === false && !p.alreadyInstalled);
   if (unavailable.length) return { status: 'blocked', stage: 'sockets', unavailable,
@@ -244,6 +243,24 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   return finishSockets(prepared,profile,needsEquip);
 
+  function checkSocketSources(prepared:Awaited<ReturnType<typeof planBuildSockets>>, live:GearProfile) {
+    const previous = journal.data.previousPlugs;
+    if (!previous) return;
+    for (const p of prepared.plan) {
+      const key = socketKey(p);
+      if (p.alreadyInstalled || writes[key] || previous[key]===p.previousPlug) continue;
+      const label = (p.name ?? 'Item '+p.itemId) + ' socket ' + p.socketIndex;
+      const reported = live.itemComponents?.sockets?.data?.[p.itemId]?.sockets[p.socketIndex];
+      // A previous slot can be confirmed before GetItem catches up. Require
+      // agreement on a later pass, never authorize a change from a conflict.
+      if (journal.data.batchId && reported && (reported.plugHash ?? null)!==p.previousPlug)
+        return waiting('sockets', 0, label + ' has conflicting readings. Checking again before changing it.');
+      const describe = (hash?:number|null) => armorMod(hash)?.name ?? (hash ? String(hash) : 'empty');
+      return blocked('sockets', label + ' changed since preview. Expected ' + describe(previous[key]) +
+        ', found ' + describe(p.previousPlug) + '. Preview again before applying ' + describe(p.plugHash) + '.');
+    }
+  }
+
   function socketProblem(prepared:Awaited<ReturnType<typeof planBuildSockets>>) {
     const p = prepared.problems[0];
     const denied = prepared.plan.find(c=>!c.alreadyInstalled && c.canInsert===false);
@@ -258,8 +275,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   async function finishSockets(prepared:Awaited<ReturnType<typeof planBuildSockets>>, profile:GearProfile, needsEquip:boolean) {
     if (!prepared.ready || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false))
       return { ...blocked('sockets', socketProblem(prepared)), problems: prepared.problems };
-    if (prepared.plan.some(p => !p.alreadyInstalled && journal.data.previousPlugs?.[socketKey(p)] !== p.previousPlug))
-      return blocked('sockets', 'A selected socket changed after preview. Preview again.');
+    const conflict = checkSocketSources(prepared,profile);
+    if (conflict) return conflict;
     if (prepared.pending.some(p => p.sent === 'sent')) return waiting('sockets', prepared.pending.length);
     const changed = await writeBuildSockets(client, membership, characterId, prepared.plan, byId ? 20 : 3, deadline, journal);
     if (changed.failed && writes[socketKey(changed.failed)] === 'sent')

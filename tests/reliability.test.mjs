@@ -546,3 +546,45 @@ test('an item read timeout after equip retries only the read and preserves the a
   assert.equal(batch.entries[0].timing.item.errors,1);
   assert.deepEqual(calls,[['8'],'mod','save 8']);
 });
+
+test('slot 9 waits for conflicting socket reads but blocks a real change and identifies it',async()=>{
+  const {client,preview,step,calls,build,state}=fixture();
+  const itemId='2',plugHash=644105;
+  let current=787139317;
+  const live={plugHash:current,isEnabled:true};
+  state.itemComponents={sockets:{data:{2:{sockets:[live]}}}};
+  client.item=async()=>({item:{data:{itemHash:2}},instance:{data:{energy:{energyUsed:3,energyCapacity:10}}},
+    sockets:{data:{sockets:[{plugHash:current}]}},
+    reusablePlugs:{data:{plugs:{0:[{plugItemHash:plugHash,canInsert:true}]}}}});
+  const {batch}=await preview([{...build(['2'],9),sockets:[{itemId,socketIndex:0,plugHash}]}]);
+  current=1388734897;
+  await step(batch);
+  assert.equal(batch.entries[0].status,'waiting',batch.reason);
+  assert.match(batch.entries[0].reason,/Old helmet.*socket 0/i);
+  live.plugHash=current;
+  await step(batch);
+  assert.equal(batch.status,'blocked');
+  assert.match(batch.reason,/Old helmet.*socket 0.*Kinetic Siphon/);
+  assert.deepEqual(calls,[]);
+});
+
+test('accepted mod count survives a stale first save readback',async()=>{
+  const {client,preview,step,calls,build}=fixture();
+  const itemId='2',plugHash=644105;
+  let current=787139317;
+  const request=client.request.bind(client);
+  client.request=async(path,body)=>{
+    if(body?.plug){current=body.plug.plugItemHash;calls.push('mod');return;}
+    const response=await request(path,body);
+    if(!body && path.endsWith('components=200,206'))response.responseMintedTimestamp=new Date(1000).toISOString();
+    return response;
+  };
+  client.item=async()=>({item:{data:{itemHash:2}},instance:{data:{energy:{energyUsed:0,energyCapacity:10}}},
+    sockets:{data:{sockets:[{plugHash:current}]}},
+    reusablePlugs:{data:{plugs:{0:[{plugItemHash:plugHash,canInsert:true}]}}}});
+  const {batch}=await preview([{...build(['2'],8),sockets:[{itemId,socketIndex:0,plugHash}]}]);
+  await step(batch);
+  assert.equal(receipt(batch).current.acceptedSockets,1);
+  assert.equal(receipt(batch).current.check.snapshotSent,true);
+  assert.deepEqual(calls,['mod','save 8']);
+});

@@ -236,6 +236,11 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   const prior = b.entries[b.index-1];
   const latest = () => Math.max(0, ...[op.profileMint, op.latestGear?.mintedAt, entry.lastProfile?.mintedAt,
     prior?.lastProfile?.mintedAt, prior?.confirmedMint].map(t=>Date.parse(t ?? '')).filter(Number.isFinite));
+  const recordWrites = () => {
+    entry.writes = {...op.writes};
+    entry.vaulted = op.vaulted;
+    entry.changed = Object.entries(op.writes).filter(([key,value])=>key.startsWith('socket:') && value==='accepted').length;
+  };
   const previousMint = op.profileMint;
   const verifying = op.verifyOnly;
   const client = timedClient(base, entry.timing, (components,mintedAt,stale)=>{
@@ -267,8 +272,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     entry.stage = op.writes.save ? 'readback' : op.verifyOnly ? 'verify' : 'preparing';
     const result = await measure(entry.timing, 'execution', () =>
       applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
-    entry.writes = {...op.writes};
-    entry.vaulted = op.vaulted;
+    recordWrites();
     entry.freshness = undefined;
     if (result.status==='saved') delete entry.recovery;
     delete entry.vaultReview;
@@ -280,7 +284,6 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       entry.proposedMoves = result.problems.flatMap(p => 'suggestion' in p && p.suggestion ? [p.suggestion as VaultMove] : []);
     }
     entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
-    entry.changed = Object.keys(op.writes).filter(k => k.startsWith('socket:') && op.writes[k] === 'accepted').length;
     entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;
     const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
       ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
@@ -321,8 +324,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       stopBatch(b, 'blocked', reason);
     }
   } catch (error) {
-    entry.writes = {...op.writes};
-    entry.vaulted = op.vaulted;
+    recordWrites();
     if (op.writes.save) entry.stage = 'readback';
     else if (op.verifyOnly) entry.stage = 'verify';
     entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,
