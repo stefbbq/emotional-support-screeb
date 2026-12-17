@@ -57,7 +57,7 @@ try {
   const initialize=()=>rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Screeb smoke test',version:'1'}});
   let init=await initialize();
   // A freshly published Worker can take a few seconds to reach this edge.
-  for (const delay of [1000,2000,4000,8000]) {
+  for (const delay of [1000,2000,4000,8000,15000,15000]) {
     if (init.serverInfo.version===expectedVersion) break;
     await new Promise(resolve=>setTimeout(resolve,delay));
     init=await initialize();

@@ -22,19 +22,22 @@ export async function measure<T>(timing: Timings, stage: string, run: () => Prom
 
 // Time actual requests without recording credentials, paths, item IDs or payloads.
 export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string,stale?:boolean)=>void,
-  includeInstances = false) {
+  staleAttempt = 0) {
   return composeClient(base,{
     definition: (type,hash) => measure(timing,'definition',() => base.definition(type,hash)),
     loadoutPresets: () => measure(timing,'presets',() => base.loadoutPresets()),
     profile<T>(m: Membership, c: number[], intent?: 'approval' | 'observe') {
-      // Keep the same three-failure budget across both inventory shapes.
+      // Preserve the original request and error budget. Replace a scheduled
+      // stale retry with another complete profile, never merge snapshots or
+      // retry the mutation. Both inventory and instance views can lag.
       const requiredKey = c.join(',');
-      // Bungie caches component sets independently. On a stale inventory
-      // retry, request the instance data alongside the same full inventory.
-      // This replaces the scheduled read and uses the same timestamp checks.
-      if (includeInstances && c.includes(201) && !c.includes(300)) c = [...c,300];
+      if (staleAttempt && c.includes(206)) {
+        const views = c.includes(201) ? [[],[300],[304],[300,304]] :
+          c.includes(205) ? [[],[300],[305],[300,305]] : [[],[205],[205,300],[205,305]];
+        c = [...new Set([...c,...views[staleAttempt % views.length]])];
+      }
       const key = c.join(',');
-      return measure(timing,key==='200,206'?'readback':'profile',async () => {
+      return measure(timing,requiredKey==='200,206'?'readback':'profile',async () => {
         try {
           const value = await base.profile<T>(m,c,intent);
           if (!value || typeof value!=='object') throw new Error('Bungie returned an empty profile.');
@@ -44,6 +47,7 @@ export function timedClient(base: BungieClient, timing: Timings, success?: (key:
           const missing = c.filter(component => component in required && required[component] == null);
           if (missing.length) throw new Error('Bungie omitted profile components '+missing.join(', ')+'.');
           success?.(key,profile.responseMintedTimestamp);
+          staleAttempt = 0;
           return value;
         } catch (e) {
           if (e instanceof PendingProfile) success?.(key,e.details.observed,true);

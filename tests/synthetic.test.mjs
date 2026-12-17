@@ -114,7 +114,9 @@ test('a locked subclass choice is rejected during preview without mutating equip
 test('a 140-second save replica lag pauses, then reconciles on resume without repeating the save',async t=>{
   const tick=fakeTime(t), data=account();
   const {run,sim,store}=scenario(tick,data,3001,{maxLag:0});
-  sim.replicas.set('profile:200,206',140000);
+  // All complete readback views lag, including the equipment cross-checks.
+  for(const key of ['200,206','200,206,205','200,206,205,300','200,206,205,305'])
+    sim.replicas.set('profile:'+key,140000);
   const batch=await run(1,1,()=>{});
   assert.equal(batch.status,'paused');
   assert.ok(batch.entries[0].writes.save);

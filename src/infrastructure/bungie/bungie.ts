@@ -159,6 +159,7 @@ export class LiveBungieClient extends BungieClient {
   private async fetchBungie<T>(path: string, body: object | undefined, authenticated: boolean): Promise<T> {
     const response = await fetch(`${BUNGIE_ORIGIN}/Platform${path}`, {
       method: body ? 'POST' : 'GET',
+      ...(authenticated && !body && { cache: 'no-store' as const }),
       redirect: 'error',
       headers: {
         'X-API-Key': this.apiKey,

@@ -45,7 +45,7 @@ function fixture() {
     async request(path,body) {
       if (!body) {
         stamp = Math.max(stamp, Date.now());
-        const stale = this.lag && path.endsWith('components=200,205,206') && ++this.guards%2 === 0;
+        const stale = this.lag && path.includes('components=200,205,206') && ++this.guards%2 === 0;
         return { ...structuredClone(stale ? start : state), responseMintedTimestamp:new Date(stale ? stamp-5000 : ++stamp).toISOString() };
       }
       if (path.endsWith('EquipItems/')) {
@@ -398,4 +398,45 @@ test('Hunter preview restores the original aspect after Gyrfalcon without unlock
   shared[0].insertFailIndexes=[0,1];
   await assert.rejects(preview([aspect(stylish,9),build(['7'],10)]),PreviewBlocked);
   assert.deepEqual(calls,[]);
+});
+
+test('two old inventory views after Exotic release recover using a fresh complete view without replay',async()=>{
+  const {client,calls,preview,step}=fixture();
+  const {batch}=await preview();
+  const profile=client.profile.bind(client);
+  const seen=[];
+  client.profile=async(m,c)=>{
+    const v=await profile(m,c);
+    if(c.includes(201) && calls.length===1){
+      seen.push(c.join(','));
+      if(!c.includes(304))v.responseMintedTimestamp=new Date(Date.now()-120000).toISOString();
+    }
+    return v;
+  };
+  await step(batch);
+  await step(batch);
+  assert.deepEqual(calls,[['4']]);
+  assert.equal(batch.entries[0].timing.profile.staleReads,2);
+  const resumed=structuredClone(batch);
+  await step(resumed);
+  assert.equal(resumed.status,'completed');
+  assert.equal(new Set(seen).size,3);
+  assert.deepEqual(calls,[['4'],['3'],'save 1']);
+});
+
+test('a stale loadout readback switches to a newer profile without submitting another save',async()=>{
+  const {client,calls,preview,step}=fixture();
+  const {batch}=await preview();
+  const profile=client.profile.bind(client);
+  client.profile=async(m,c)=>{
+    const v=await profile(m,c);
+    if(c.join(',')==='200,206')v.responseMintedTimestamp=new Date(Date.now()-120000).toISOString();
+    return v;
+  };
+  await step(batch);
+  assert.equal(batch.entries[0].check.snapshotSent,true);
+  assert.equal(batch.index,0);
+  await step(batch);
+  assert.equal(batch.status,'completed');
+  assert.deepEqual(calls,[['4'],['3'],'save 1']);
 });

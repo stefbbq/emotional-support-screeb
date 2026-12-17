@@ -239,7 +239,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   const verifying = op.verifyOnly;
   const client = timedClient(base, entry.timing, (components,mintedAt,stale)=>{
     const failed = entry.profileFailure?.components;
-    if (failed && (failed===components || failed+',300'===components)) delete entry.profileFailure;
+    if (failed && (failed===components || components.startsWith(failed+','))) delete entry.profileFailure;
     const stamp = Date.parse(mintedAt ?? '');
     const floor = latest();
     if (floor && (!Number.isFinite(stamp) || stamp < floor)) {
@@ -251,7 +251,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     }
     if (Number.isFinite(stamp)) op.profileMint = mintedAt;
     entry.lastProfile = {components,mintedAt,readAt:Date.now()};
-  }, !!entry.freshness && entry.waits%2===1);
+  }, entry.freshness ? entry.waits : 0);
   entry.started ??= Date.now();
   entry.attempts++;
   entry.status = 'running';
