@@ -12,7 +12,9 @@ import { planBuildSockets, writeBuildSockets, socketKey } from './change-sockets
 
 export async function applyBuild(client: BungieClient, membership: Membership, args: Selection & { preview: boolean },
   journal: Journal, byId: boolean, planning?: SpacePreferences) {
-  const deadline = Date.now() + 12_000;
+  // Background slices are independent of the MCP request timeout. Keep
+  // checking cancellation and approval at each journaled mutation.
+  const deadline = Date.now() + (journal.data.batchId && !args.preview ? 24_000 : 12_000);
   const { characterId, itemIds, sockets, slot, overwrite, preview, replacements = [] } = args;
   const writes = journal.data.writes;
   const expected = { itemIds, sockets };
@@ -21,7 +23,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     status: 'continue', stage, slot, waitingForReadback: true, retryAfterMs: 2000, pendingSockets,
     remainingSockets: sockets.filter(s => !writes[socketKey(s)] &&
       journal.data.previousPlugs?.[socketKey(s)] !== s.plugHash).length,
-    reason: detail ?? (pendingSockets ? 'Checking ' + pendingSockets + ' socket changes. No snapshot sent.' :
+    reason: detail ?? (pendingSockets ? 'Checking ' + pendingSockets + (pendingSockets===1 ? ' pending socket change.' : ' pending socket changes.') :
       'Waiting for equipped gear to match the requested items. No snapshot sent.'),
     snapshotSent: false,
     next: 'Continue this same plan after the indicated delay. Do not repeat writes or start a new plan.',
@@ -76,7 +78,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   // the timestamp ahead of the inventory we need in order to make progress.
   // Character/profile plug sets come back with ItemSockets (305).
   // Gear-only checks omit them, but both socket execution paths need them.
-  const equipComponents = sockets.length ? [200,205,206,305,300] : [200,205,206];
+  const equipComponents = sockets.length ? [200,205,206,305,300,310] : [200,205,206];
   const submitted = new Set([
     ...Object.values(journal.data.startGear ?? {}),
     ...(journal.data.equips ?? []).filter(a=>a.characterId===characterId)

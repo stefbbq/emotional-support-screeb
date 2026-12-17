@@ -111,22 +111,33 @@ test('a locked subclass choice is rejected during preview without mutating equip
   assert.equal(sim.commits.length,0);
 });
 
-test('a 140-second save replica lag pauses, then reconciles on resume without repeating the save',async t=>{
+test('extended save replica lag pauses, then reconciles on resume without repeating the save',async t=>{
   const tick=fakeTime(t), data=account();
   const {run,sim,store}=scenario(tick,data,3001,{maxLag:0});
   // All complete readback views lag, including the equipment cross-checks.
   for(const key of ['200,206','200,206,205','200,206,205,300','200,206,205,305'])
-    sim.replicas.set('profile:'+key,140000);
+    sim.replicas.set('profile:'+key,360000);
   const batch=await run(1,1,()=>{});
   assert.equal(batch.status,'paused');
   assert.ok(batch.entries[0].writes.save);
   assert.equal(batch.index,0);
-  tick(150000);
+  tick(370000);
   batch.status='running';
   const op=await store.getPlan(batch.entries[0].id);
   op.reconcileDirect=true;
   await store.storePlan(batch.entries[0].id,op);
   await stepBatch(batch,sim.connect(),store);
   assert.equal(batch.status,'completed');
+  assert.equal(sim.commits.filter(c=>c.action==='SnapshotLoadout').length,1);
+});
+
+test('a 140-second old readback recovers automatically without repeating the snapshot',async t=>{
+  const tick=fakeTime(t), data=account();
+  const {run,sim}=scenario(tick,data,3001,{maxLag:0});
+  for(const key of ['200,206','200,206,205','200,206,205,300','200,206,205,305'])
+    sim.replicas.set('profile:'+key,140000);
+  const batch=await run(1,1,()=>{});
+  assert.equal(batch.status,'completed',batch.reason);
+  assert.equal(batch.index,1);
   assert.equal(sim.commits.filter(c=>c.action==='SnapshotLoadout').length,1);
 });

@@ -1,6 +1,21 @@
 import type { Operation } from '../execution/operations.ts';
 import type { BatchEntry } from './batch.ts';
 
+// Only extend observation when a timestamp proves we are looking at old
+// data. A missing acknowledgement or a genuine conflict keeps the usual
+// no-progress budget. The next tick still runs all normal guards.
+export function staleReadBudget(entry: BatchEntry, op: Operation) {
+  const observed = Date.parse(entry.freshness?.observed ?? '');
+  const prior = Date.parse(entry.freshness?.latest ?? '');
+  const write = entry.freshness?.lastWrite ?? op.submittedAt ?? op.lastWriteAt ?? 0;
+  const stale = Number.isFinite(observed) && (observed < prior || observed < write);
+  if (!stale) return 90000;
+  // Once a snapshot was sent, only readback may run, even on lost replies.
+  if (op.writes.save) return 300000;
+  if (Object.values(op.writes).includes('sent') || op.equips?.some(a=>a.items.some(i=>i.code!==1))) return 90000;
+  return 300000;
+}
+
 // Transitions are deterministic for a given observation and clock reading.
 export function waiting(entry: BatchEntry, op:Operation, reason: string, ms: number, now: number) {
   entry = {...entry, reason, timing:structuredClone(entry.timing)};
@@ -14,7 +29,10 @@ export function waiting(entry: BatchEntry, op:Operation, reason: string, ms: num
   }
   entry.waits++;
   ms = Math.max(ms,Math.min(8000,2000 * 2**Math.floor((entry.waits-1)/3)));
-  if (now - entry.progressAt! >= 90000 || entry.waits > 60) {
+  const idle = now - entry.progressAt!;
+  const budget = staleReadBudget(entry,op);
+  if (idle >= 90000 && idle < budget) ms = Math.max(ms, 12000);
+  if (idle >= budget || entry.waits > 60) {
     entry.status = 'paused';
     entry.reason = reason + ' No further progress. Check current gear and slot before resuming this collection.';
     return {entry,paused:true as const};

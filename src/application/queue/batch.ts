@@ -273,7 +273,8 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     const result = await measure(entry.timing, 'execution', () =>
       applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
     recordWrites();
-    entry.freshness = undefined;
+    entry.freshness = op.writes.save && 'freshness' in result && result.freshness==='stale' ?
+      { observed:result.profileMintedAt, latest:op.profileMint, lastWrite:op.submittedAt } : undefined;
     if (result.status==='saved') delete entry.recovery;
     delete entry.vaultReview;
     delete entry.proposedMoves;

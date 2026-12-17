@@ -10,9 +10,45 @@ export function socketKey(change: SocketChange) {
   return 'socket:' + change.itemId + ':' + change.socketIndex;
 }
 
+// A single post-equip profile can contain every input for a piece. Use it
+// only when the exact instance, old plugs, previous writes and eligibility
+// agree. Otherwise leave the ordinary item lookup and conflict checks intact.
+function equippedDetails(profile:GearProfile, characterId:string, id:string, changes:SocketChange[], journal?:Journal):ItemDetails|undefined {
+  const op=journal?.data;
+  if (!op?.batchId || !op.lastWriteAt || !(Date.parse(profile.responseMintedTimestamp ?? '') > op.lastWriteAt)) return;
+  const row=profile.characterEquipment?.data?.[characterId]?.items.find(i=>i.itemInstanceId===id);
+  const sockets=profile.itemComponents?.sockets?.data?.[id];
+  const instance=profile.itemComponents?.instances?.data?.[id];
+  const reusable=profile.itemComponents?.reusablePlugs?.data?.[id];
+  if (!row || !sockets || !instance || !reusable) return;
+  for (const s of changes) {
+    if (s.itemId!==id) continue;
+    const key=socketKey(s), current=sockets.sockets[s.socketIndex];
+    if (!current || current.isEnabled!==true || current.isVisible===false || op.writes[key]==='sent') return;
+    if (current.plugHash===s.plugHash) continue;
+    if (op.writes[key] || current.plugHash!==op.previousPlugs?.[key]) return;
+    if (armorMod(s.plugHash) && !instance.energy) return;
+    const choice=reusable.plugs[s.socketIndex]?.find(p=>p.plugItemHash===s.plugHash);
+    if (choice?.canInsert!==true || choice.insertFailIndexes?.length) return;
+  }
+  return {item:{data:row},sockets:{data:sockets},instance:{data:instance},reusablePlugs:{data:reusable}};
+}
+
 export async function planBuildSockets(client: BungieClient, membership: Membership, characterId: string,
   changes: SocketChange[], profile: GearProfile, plannedItems: string[] = [], journal?: Journal) {
   const target = requireCharacter(profile, characterId);
+  // Use journaled acknowledgements only to prune scheduling work. Keep all
+  // sockets on a partially finished item together for energy and eligibility.
+  // The independent save guard always receives the complete selection.
+  if (journal?.data.batchId && journal.data.selection.slot && changes.length) {
+    const {writes,previousPlugs} = journal.data;
+    const unfinished = new Set(changes.filter(c=>{
+      const key = socketKey(c);
+      return writes[key]==='sent' || (!writes[key] && previousPlugs?.[key]!==c.plugHash);
+    }).map(c=>c.itemId));
+    const acknowledged = new Set(changes.filter(c=>writes[socketKey(c)]==='accepted').map(c=>c.itemId));
+    changes = changes.filter(c=>unfinished.has(c.itemId) || !acknowledged.has(c.itemId));
+  }
   // GetItem can retain the previous owner after a transfer. Use the character inventory for location.
   const carriedItems = new Set([
     ...(profile.characterEquipment?.data?.[characterId]?.items ?? []),
@@ -21,7 +57,8 @@ export async function planBuildSockets(client: BungieClient, membership: Members
   for (const id of plannedItems) carriedItems.add(id);
   const itemIds = [...new Set(changes.map(({ itemId }) => itemId))].filter((id) => carriedItems.has(id));
   const loaded = new Map(await Promise.all(itemIds.map(async (id) => {
-    const item = await client.item<ItemDetails>(membership, id, [300, 305, 307, 310]);
+    const item = equippedDetails(profile,characterId,id,changes,journal) ??
+      await client.item<ItemDetails>(membership, id, [300, 305, 307, 310]);
     const hash = item.item?.data?.itemHash;
     const definition = hash ? await client.definition(itemDefinition, hash) : undefined;
     return [id, { item, definition }] as const;

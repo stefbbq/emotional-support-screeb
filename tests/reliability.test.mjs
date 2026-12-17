@@ -588,3 +588,59 @@ test('accepted mod count survives a stale first save readback',async()=>{
   assert.equal(receipt(batch).current.check.snapshotSent,true);
   assert.deepEqual(calls,['mod','save 8']);
 });
+
+test('a restarted queue reads unfinished pieces only and verifies every socket before saving',async()=>{
+  const {client,build,preview,step,calls,db}=fixture();
+  const changes=[{itemId:'2',socketIndex:0,plugHash:644105},{itemId:'1',socketIndex:0,plugHash:95934356}];
+  const current={'2':787139317,'1':1285086138};
+  const reads=[];
+  const request=client.request.bind(client);
+  client.request=async(path,body)=>{
+    if(body?.plug){current[body.itemId]=body.plug.plugItemHash;calls.push('mod '+body.itemId);return;}
+    return request(path,body);
+  };
+  client.item=async(_,id,components)=>{
+    reads.push([id,components.join(',')]);
+    return {item:{data:{itemHash:+id}},instance:{data:{energy:{energyUsed:0,energyCapacity:10}}},
+      sockets:{data:{sockets:[{plugHash:current[id]}]}},
+      reusablePlugs:{data:{plugs:{0:[{plugItemHash:changes.find(c=>c.itemId===id).plugHash,canInsert:true}]}}}};
+  };
+  const {batch}=await preview([{...build(['1','2'],9),sockets:changes}]);
+  const op=db.get(batch.entries[0].id);
+  op.writes['socket:2:0']='accepted';
+  op.lastWriteAt=Date.now();
+  current['2']=644105;
+  reads.length=0;
+  await step(batch);
+  assert.equal(batch.status,'completed',batch.reason);
+  assert.deepEqual(calls,['mod 1','save 9']);
+  assert.deepEqual(reads.filter(([,k])=>k!=='305').map(([id])=>id),['1']);
+  assert.deepEqual(reads.filter(([,k])=>k==='305').map(([id])=>id).sort(),['1','2']);
+});
+
+test('a fresh complete equipped piece avoids another lookup, but a stale, partial or conflicting one does not',async()=>{
+  const {planBuildSockets}=await import('../src/application/execution/change-sockets.ts');
+  const {client,state}=fixture();
+  const change={itemId:'2',socketIndex:0,plugHash:644105};
+  const before=787139317;
+  const details={item:{data:{itemHash:2,itemInstanceId:'2'}},instance:{data:{energy:{energyUsed:0,energyCapacity:10}}},
+    sockets:{data:{sockets:[{plugHash:before,isEnabled:true}]}},
+    reusablePlugs:{data:{plugs:{0:[{plugItemHash:change.plugHash,canInsert:true}]}}}};
+  const journal={data:{batchId:'queue',lastWriteAt:1000,selection:{slot:9},writes:{},previousPlugs:{'socket:2:0':before}}};
+  let gets=0;
+  client.item=async()=>{gets++;return details;};
+  for(const variant of ['full','old','missing','changed','disabled','wrong copy']){
+    const p=structuredClone(state);
+    p.responseMintedTimestamp=new Date(variant==='old'?999:1010).toISOString();
+    p.itemComponents=structuredClone({instances:{data:{2:details.instance.data}},sockets:{data:{2:details.sockets.data}},
+      reusablePlugs:{data:{2:details.reusablePlugs.data}}});
+    if(variant==='missing')delete p.itemComponents.instances;
+    if(variant==='changed')p.itemComponents.sockets.data[2].sockets[0].plugHash=1388734897;
+    if(variant==='disabled')p.itemComponents.reusablePlugs.data[2].plugs[0][0].canInsert=false;
+    if(variant==='wrong copy')p.characterEquipment.data[1].items[1].itemInstanceId='22';
+    gets=0;
+    const r=await planBuildSockets(client,member,'1',[change],p,['2'],journal);
+    assert.equal(r.ready,true,variant);
+    assert.equal(gets,variant==='full'?0:1,variant);
+  }
+});
