@@ -323,6 +323,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     entry.writes = {...op.writes};
     entry.vaulted = op.vaulted;
     if (op.writes.save) entry.stage = 'readback';
+    else if (op.verifyOnly) entry.stage = 'verify';
     entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,
       snapshotSent:!!(op.submittedAt || op.writes.save), kind:error instanceof BungieRejection?'rejected':'readback' };
     if (error instanceof ProfileReadError) {

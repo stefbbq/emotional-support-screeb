@@ -56,6 +56,15 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   // A save guard already saw the approved set. During lag, re-read only
   // equipment, destination and requested plugs. Never re-plan a transfer.
+  // Acknowledgement ends dispatch, never verification. In particular, don't
+  // require seven independent GetItem caches to converge before running the
+  // actual save guard. Unknown writes still go through reconciliation.
+  if (!preview && slot && journal.data.batchId && !writes.save &&
+      sockets.some(s=>writes[socketKey(s)]==='accepted') &&
+      sockets.every(s=>writes[socketKey(s)]==='accepted' ||
+        (!writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)]===s.plugHash))) {
+    journal.data.verifyOnly = true;
+  }
   if (!preview && (writes.save || (journal.data.batchId && journal.data.verifyOnly))) return save();
   if (sockets.some(({ itemId }) => !itemIds.includes(itemId))) {
     return blocked('preview', 'Every socket change must target an item included in the build.');

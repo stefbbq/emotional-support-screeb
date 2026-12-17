@@ -8,7 +8,7 @@ import { delay, message } from '../../shared/runtime.ts';
 
 export interface BuildSelection { itemIds?: string[]; sockets?: SocketChange[] }
 export async function checkEquipped(client: BungieClient, membership: Membership, profile: GearProfile,
-  characterId: string, expected: BuildSelection) {
+  characterId: string, expected: BuildSelection, afterWrite?: number) {
   requireCharacter(profile, characterId);
   const items = profile.characterEquipment?.data?.[characterId]?.items;
   if (!items) throw new Error('Bungie did not report the equipped gear.');
@@ -16,8 +16,14 @@ export async function checkEquipped(client: BungieClient, membership: Membership
   const missingItems = (expected.itemIds ?? []).filter((id) => !equipped.has(id));
   const socketChanges = expected.sockets ?? [];
   const socketItemIds = new Set(socketChanges.map(({ itemId }) => itemId).filter((id) => equipped.has(id)));
-  // After socket writes, GetProfile can return an old socket snapshot even when GetItem is current.
+  // A newer, matching profile proves the exact installed sockets in one
+  // observation. Incomplete or lagging components still need GetItem.
+  const fresh = afterWrite !== undefined && Date.parse(profile.responseMintedTimestamp ?? '') > afterWrite;
   const currentSockets = new Map(await Promise.all([...socketItemIds].map(async (id) => {
+    const reported = fresh && profile.itemComponents?.sockets?.data?.[id]?.sockets;
+    if (reported && socketChanges.filter(s=>s.itemId===id).every(s=>
+      reported[s.socketIndex]?.plugHash===s.plugHash && reported[s.socketIndex]?.isEnabled===true))
+      return [id,reported] as const;
     const item = await client.item<ItemDetails>(membership, id, [305]);
     return [id, item.sockets?.data?.sockets] as const;
   })));
@@ -38,7 +44,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   // For a build already active, use the same component set for the
   // final guard. A separately cached, older response cannot authorize a save.
   const components = journal.data.batchId && initial?.characterInventories
-    ? [...inventoryComponents,206,305] : [200,205,206];
+    ? [...inventoryComponents,206,305] : journal.data.batchId && expected?.sockets?.length ? [200,205,206,305] : [200,205,206];
   const read = () => client.profile<GearProfile>(membership, components);
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot);
@@ -73,7 +79,8 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     }
     if (unexpected(profile)) return { saved: false, outcome: 'failed', verification,
       reason: 'Unexpected gear equipped. Preview again before saving.' };
-    verification = await checkEquipped(client, membership, profile, characterId, selection);
+    verification = await checkEquipped(client, membership, profile, characterId, selection,
+      journal.data.batchId ? journal.data.lastWriteAt : undefined);
     if (verification.matches && !verification.inactiveSockets.length) break;
   }
   if (verification?.missingItems.length && started(journal.data, characterId) &&
@@ -86,6 +93,10 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   profile = await read();
   if (!observeGear(journal.data, profile)) return pending('Final equipment read is inconsistent. No snapshot sent.', verification);
   const fresh = guard(profile);
+  if (journal.data.batchId && selection.sockets?.some(s=>{
+    const current = profile.itemComponents?.sockets?.data?.[s.itemId]?.sockets[s.socketIndex];
+    return current && (current.plugHash!==s.plugHash || current.isEnabled===false);
+  })) return pending('Final profile has conflicting socket data. No snapshot sent.', verification);
   if (started(journal.data, characterId) && selection.itemIds?.some(id => !gearIds(profile).includes(id)) &&
       Object.entries(observation(profile, characterId).slots).every(([slot, id]) =>
         journal.data.startGear?.[slot] === id || savedItems.includes(id)))

@@ -495,3 +495,32 @@ test('a matching socket response confirms freed energy, unrelated or incomplete 
     assert.equal(reads,mode==='match'?0:1);
   }
 });
+
+test('restart after all socket writes verifies one fresh equipment view without replaying mods',async()=>{
+  const {client,build,preview,calls,step,db}=fixture();
+  const itemId='2',plugHash=644105;
+  client.item=async()=>({item:{data:{itemHash:2}},instance:{data:{energy:{energyUsed:0,energyCapacity:10}}},
+    sockets:{data:{sockets:[{plugHash:787139317}]}},
+    reusablePlugs:{data:{plugs:{0:[{plugItemHash:plugHash,canInsert:true}]}}}});
+  const {batch}=await preview([{...build(['2'],7),sockets:[{itemId,socketIndex:0,plugHash}]}]);
+  const op=db.get(batch.entries[0].id);
+  op.writes['socket:2:0']='accepted';
+  op.lastWriteAt=Date.now();
+  const read=client.profile.bind(client);
+  let individual=0,active=false;
+  client.item=async()=>{individual++;return {sockets:{data:{sockets:[{plugHash:787139317}]}}};};
+  client.profile=async(m,c)=>{
+    const p=await read(m,c);
+    if(c.includes(305))p.itemComponents={sockets:{data:{2:{sockets:[{plugHash,isEnabled:active}]}}}};
+    return p;
+  };
+  await step(batch);
+  assert.deepEqual(calls,[]);
+  assert.equal(batch.entries[0].status,'waiting');
+  assert.equal(individual,1);
+  active=true;
+  await step(batch);
+  assert.equal(batch.status,'completed',batch.reason);
+  assert.equal(individual,1);
+  assert.deepEqual(calls,['save 7']);
+});
