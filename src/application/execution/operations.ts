@@ -32,6 +32,7 @@ export interface Operation {
   latestGear?: Observation;
   freshReads?: number;
   earliestMint?: string;
+  profileMint?: string;
   verifyOnly?: boolean;
   reconcileDirect?: boolean;
   gearConflict?: string;

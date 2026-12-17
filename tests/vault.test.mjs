@@ -23,7 +23,7 @@ function fixture(capacity=2,maxVault=20) {
     profileInventory:{data:{items:vault}},characterEquipment:{data:{1:{items:equipped},2:{items:[]}}},
     characterInventories:{data:{1:{items:carried},2:{items:other}}},characterLoadouts:{data:{1:{loadouts}}}};
   const actions=[];
-  const bucket=id=>Number(id)>=100?energy:kinetic;
+  const bucket=id=>[200,201].includes(+id)?953998645:[300,301].includes(+id)?14239492:Number(id)>=100?energy:kinetic;
   const client=new class extends BungieClient {
     async definition(type,hash) {
       if(type==='DestinyInventoryBucketDefinition') return {itemCount:hash===vaultBucket?maxVault:capacity+1};
@@ -354,4 +354,131 @@ test('ten total slots means one equipped and nine carried, before pulling Ace of
     assert.equal(f.actions.indexOf('pull 10'),count===9?1:0);
     assert.equal(f.carried.length,9);
   }
+});
+
+function duplicateCopies() {
+  const f=fixture(2);
+  const hash=2461640837;
+  const a='6917530000000000101', b='6917530000000000102', c='6917530000000000103';
+  const copy=(id,bucket)=>({...f.item(id,bucket),itemHash:hash});
+  f.vault.push(copy(a,vaultBucket),copy(c,vaultBucket));
+  f.carried.push(copy(b,energy),f.item(104,energy));
+  return {...f,a,b,c};
+}
+
+test('slot 7 pulls and saves instance A even when B is carried and C is vaulted with the same hash',async()=>{
+  const {a,b,c,preview,step,actions,carried,vault,loadouts}=duplicateCopies();
+  const {batch}=await preview([build(7,a)],[b]);
+  batch.vaultApproved=true;
+  await step(batch);
+  assert.deepEqual(actions,['vault 104','pull '+a,'save 7']);
+  assert.ok(loadouts[6].items.some(i=>i.itemInstanceId===a));
+  assert.ok(carried.some(i=>i.itemInstanceId===b));
+  assert.ok(vault.some(i=>i.itemInstanceId===c));
+  assert.deepEqual(receipt(batch).confirmedSlots,[7]);
+});
+
+test('slot 7 sends the exact approved group before waiting once for a slow inventory replica',async()=>{
+  const f=duplicateCopies();
+  const {a,b,c,client,preview,step,actions,carried,vault,loadouts}=f;
+  carried.push(f.item(3));
+  const {batch}=await preview([build(7,10,a)],[b,'2']);
+  batch.vaultApproved=true;
+  const request=client.request.bind(client);
+  const before=await request('profile');
+  const now=Date.now();
+  let lag=true,readsAfterWrite=0,stamp=now+60000;
+  client.request=async(path,body)=>{
+    if(body) return request(path,body);
+    if(lag && actions.length){
+      readsAfterWrite++;
+      return {...structuredClone(before),responseMintedTimestamp:new Date(now-24000).toISOString()};
+    }
+    return {...await request(path),responseMintedTimestamp:new Date(lag?now:++stamp).toISOString()};
+  };
+  await step(batch);
+  assert.deepEqual(actions,['vault 3','pull 10','vault 104','pull '+a]);
+  assert.equal(readsAfterWrite,1);
+  assert.equal(batch.index,0);
+  assert.equal(batch.entries[0].status,'waiting');
+  assert.equal(batch.entries[0].lastProfile.mintedAt,new Date(now).toISOString());
+  assert.equal(batch.entries[0].freshness.observed,new Date(now-24000).toISOString());
+  assert.equal(loadouts[6].items.length,0);
+  lag=false;
+  await step(batch);
+  assert.deepEqual(actions,['vault 3','pull 10','vault 104','pull '+a,'save 7']);
+  assert.ok(carried.some(i=>i.itemInstanceId===b));
+  assert.ok(vault.some(i=>i.itemInstanceId===c));
+  assert.deepEqual(receipt(batch).confirmedSlots,[7]);
+});
+
+test('a readback showing copy B rather than A never confirms or repeats the save',async()=>{
+  const {a,b,preview,client,step,actions,loadouts}=duplicateCopies();
+  const {batch}=await preview([build(7,a)],[b]);
+  batch.vaultApproved=true;
+  const request=client.request.bind(client);
+  let wrong=true;
+  client.request=async(path,body)=>{
+    const data=await request(path,body);
+    if(!body && wrong && path.endsWith('components=200,206')) {
+      const item=data.characterLoadouts.data[1].loadouts[6].items.find(i=>i.itemInstanceId===a);
+      if(item) item.itemInstanceId=b;
+    }
+    return data;
+  };
+  await step(batch);
+  assert.equal(batch.index,0);
+  assert.ok(loadouts[6].items.some(i=>i.itemInstanceId===a));
+  wrong=false;
+  await step(batch);
+  assert.deepEqual(receipt(batch).confirmedSlots,[7]);
+  assert.deepEqual(actions,['vault 104','pull '+a,'save 7']);
+});
+
+test('six moves with duplicate copies share a single replication wait across a restart',async t=>{
+  const {playerReads,profileReaders}=await import('../src/infrastructure/cache/player-reads.ts');
+  const f=duplicateCopies();
+  const {a,b,client,item,carried,equipped,vault,actions,store}=f;
+  carried.push(item(3));
+  equipped.push(item(200,953998645),item(300,14239492));
+  vault.push(item(201,vaultBucket),item(301,vaultBucket));
+  const request=client.request.bind(client);
+  const original=await request('profile');
+  let reads=0, expanded=0, stamp=Date.now(), evidence;
+  const newConnection=()=>profileReaders(client,playerReads(),{
+    update:async(_,fn)=>evidence=fn(evidence)
+  },'test').fresh;
+  client.request=async(path,body)=>{
+    if(body) return request(path,body);
+    if(path.endsWith(',300')) expanded++;
+    else if(actions.length && path.includes('components=102,200,201')) {
+      reads++;
+      return {...structuredClone(original),responseMintedTimestamp:new Date(stamp-75000).toISOString()};
+    }
+    stamp=Math.max(Date.now(),stamp+1);
+    return {...await request(path),responseMintedTimestamp:new Date(stamp).toISOString()};
+  };
+  const {batch}=await previewBatch(newConnection(),member,'1',[build(7,201,301,10,a)],1,store,[b,'2']);
+  batch.status='running';
+  batch.vaultApproved=true;
+  await stepBatch(batch,newConnection(),store);
+  const group=['pull 201','pull 301','vault 3','pull 10','vault 104','pull '+a];
+  assert.deepEqual(actions,group);
+  assert.equal(reads,1);
+  const entry=batch.entries[0];
+  assert.equal(entry.timing.TransferItem.calls,6);
+  assert.equal(entry.timing.profile.staleReads,1);
+  assert.equal(entry.check.snapshotSent,false);
+  assert.equal(Date.parse(entry.lastProfile.mintedAt),stamp);
+  assert.equal(Date.parse(entry.freshness.observed),stamp-75000);
+  assert.equal(entry.status,'waiting');
+  const restarted=structuredClone(batch);
+  await stepBatch(restarted,newConnection(),store);
+  assert.equal(expanded,1);
+  assert.equal(reads,1);
+  assert.equal(restarted.status,'completed',JSON.stringify(receipt(restarted)));
+  assert.deepEqual(actions,[...group,'save 7']);
+  assert.deepEqual(receipt(restarted).confirmedSlots,[7]);
+  assert.equal(receipt(restarted).vaulted.length,2);
+  t.diagnostic('6 acknowledged transfers, 1 stale verification, 0 repeated transfers, 1 confirmed save');
 });

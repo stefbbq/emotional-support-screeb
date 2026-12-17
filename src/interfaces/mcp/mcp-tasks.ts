@@ -26,15 +26,15 @@ function taskResult(outcome:Receipt, review:boolean, initial=false, forms=false)
     const decision = outcome.decision;
     return {...fields,status:'input_required',pollIntervalMs:5000,inputRequests:{
       ['queue-'+run.id]:{method:'elicitation/create',params:{
-        mode:'form',message:statusMessage+' '+decision.question+' Your answer goes back to the assistant. This form makes no gear changes.',
+        mode:'form',message:statusMessage+' '+decision.question,
         requestedSchema:{type:'object',properties:{next:{type:'string',title:'Next step',
-          enum:[...decision.choices,'defer']}},required:['next']},
+          enum:['Leave paused','Try again']}},required:['next']},
       }},
     }};
   }
   const {awaitingChoice, ...result} = outcome;
   const nextStep = outcome.requestedAction
-    ? outcome.requestedAction==='defer' ? 'Leave the queue stopped.' :
+    ? outcome.requestedAction==='defer' ? 'Leave this collection paused. Do not cancel or resume it.' :
       'The player selected '+outcome.requestedAction+'. Use control_build_queue with this batch ID and decision revision. Get approval before starting any revised preview.'
     : outcome.decision?.question;
   const content = [{type:'text',text:JSON.stringify({...result,nextStep})}];
@@ -80,9 +80,13 @@ export async function handleMcp(request:Request, batch:BatchTools, canWrite:bool
     if (method==='tasks/update') {
       const response = params?.inputResponses?.['queue-'+name];
       if (!forms || !response) return fail(-32602,'No matching queue decision.');
-      const next = response.action==='accept' ? response.content?.next :
+      const answer = response.action==='accept' ? response.content?.next :
         response.action==='decline'||response.action==='cancel' ? 'defer' : undefined;
-      if (!next || !['resume','skip','revise','cancel','defer'].includes(next)) return fail(-32602,'Invalid decision.');
+      // Older clients may still have the previous form open. Never turn a
+      // dismissal or a legacy cancel option into an instruction to cancel.
+      const next = answer==='Try again' || answer==='resume' ? 'resume' :
+        ['defer','Leave paused','cancel'].includes(answer ?? '') ? 'defer' : undefined;
+      if (!next) return fail(-32602,'Invalid decision.');
       const saved = await batch.task(name,false,next).catch(()=>undefined);
       if (!saved) return fail(-32602,'Unknown or expired decision.');
       return json({result:{resultType:'complete'}});

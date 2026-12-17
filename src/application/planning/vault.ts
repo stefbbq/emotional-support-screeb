@@ -22,8 +22,8 @@ export interface SpacePreferences {
   future: Set<string>;
   displaced: Set<string>;
 }
-type Incoming = { item: OwnedItem; definition: Definition; slot: string; moving: boolean };
-type Step = { item: OwnedItem; move?: VaultMove };
+export type Incoming = { item: OwnedItem; definition: Definition; slot: string; moving: boolean };
+export type Step = { item: OwnedItem; move?: VaultMove };
 type SpacePlan = { steps: Step[]; problem?: { itemId: string; reason: string; suggestion?: VaultMove }; waiting?: string };
 
 export function vaultCount(profile: GearProfile) {

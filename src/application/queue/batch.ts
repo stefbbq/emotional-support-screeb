@@ -1,4 +1,5 @@
 import { validateDestinations } from '../../domain/builds/validation.ts';
+import { progressMessage } from './progress.ts';
 import { waiting } from './transitions.ts';
 import { measure, requiredDefinitions, simulation, timedClient } from './simulation.ts';
 import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
@@ -116,7 +117,8 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     }
     if (sockets.length > 60) throw new Error('Build exceeds 60 socket changes including restorations.');
     const op: Operation = { membershipId: member.membershipId, selection: { characterId, itemIds: [...ids], sockets,
-      appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id };
+      appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id,
+      profileMint:profile.responseMintedTimestamp };
     const id = runtime.id();
     const journal = new Journal(id, op, { ...store, recentPlans: async () => recent, storePlan: async () => {} });
     const future = new Set(builds.slice(i + 1).flatMap(b => b.itemIds));
@@ -166,13 +168,8 @@ export function receipt(b: Batch) {
   const saved = b.entries.filter(e => e.status === 'confirmed');
   const confirmedSlots = [...(b.previousConfirmed ?? []), ...saved.map(e => e.slot)];
   const outstandingSlots = b.entries.filter(e => e.status !== 'confirmed').map(e => e.slot);
-  const confirmation = confirmedSlots.length ? 'Confirmed saved slots: ' + confirmedSlots.join(', ') + '.' : 'No saves confirmed.';
   const current = b.entries[b.index];
-  const message = b.status === 'completed' ? confirmation : b.status === 'running'
-    ? 'Working on slot ' + b.entries[b.index]?.slot + '. ' + (current?.reason ? current.reason + ' ' : '') + confirmation
-    : 'Queue ' + b.status + (current ? ' at slot '+current.slot : '') + '. ' + confirmation +
-      (current && !current.writes?.save && !current.check?.snapshotSent ? ' No save sent for slot '+current.slot+'.' : '') +
-      (b.reason ? ' ' + b.reason : '');
+  const message = progressMessage(b,confirmedSlots,current);
   const decision = current && (b.status === 'paused' || b.status === 'blocked') ? {
     revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
     snapshotSent:!!(current.writes?.save || current.check?.snapshotSent),
@@ -180,7 +177,8 @@ export function receipt(b: Batch) {
     writes:current.writes, equips:current.check?.equips, vaulted:current.vaulted, pendingSockets:current.pendingSockets,
     remainingSlots:outstandingSlots, proposedMoves:current.proposedMoves, freshness:current.freshness,
     choices:current.writes?.save ? ['resume','cancel'] : ['resume','skip','revise','cancel'],
-    question:current.writes?.save ? 'Resume read-only verification of this save, or stop?' : 'Retry slot '+current.slot+', skip it and preview the rest, revise the build, or stop? Approve changed moves before starting.',
+    question:current.writes?.save ? 'Should I check the save again or leave it paused for now?' :
+      'Should I try again or leave it paused for now?',
   } : undefined;
   return { batchId:b.id, characterId:b.characterId, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
     vaulted:b.entries.flatMap(e => (e.vaultMoves ?? []).filter(m => e.vaulted?.includes(m.itemId))
@@ -225,16 +223,28 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
   if ((op.vaultMoves?.length || entry.vaultMoves?.length) &&
       (!b.vaultApproved || JSON.stringify(op.vaultMoves) !== JSON.stringify(entry.vaultMoves)))
     return stopBatch(b, 'blocked', 'The vault moves are unapproved or changed. Review a new preview.');
-  // A readback can be considerably newer than the separate inventory
-  // endpoint. Only the actual submission is a lower bound for the next slot.
-  if (b.index) {
-    const submitted = b.entries[b.index - 1].submittedAt;
-    op.earliestMint = submitted ? new Date(submitted).toISOString() : undefined;
-  }
-  const client = timedClient(base, entry.timing, (components,mintedAt)=>{
-    if (entry.profileFailure?.components === components) delete entry.profileFailure;
+  // Keep one monotonic cursor for this collection, including reads made
+  // between journal writes. Unrelated browsing never moves this cursor.
+  const prior = b.entries[b.index-1];
+  const latest = () => Math.max(0, ...[op.profileMint, op.latestGear?.mintedAt, entry.lastProfile?.mintedAt,
+    prior?.lastProfile?.mintedAt, prior?.confirmedMint].map(t=>Date.parse(t ?? '')).filter(Number.isFinite));
+  const previousMint = op.profileMint;
+  const verifying = op.verifyOnly;
+  const client = timedClient(base, entry.timing, (components,mintedAt,stale)=>{
+    const failed = entry.profileFailure?.components;
+    if (failed && (failed===components || failed+',300'===components)) delete entry.profileFailure;
+    const stamp = Date.parse(mintedAt ?? '');
+    const floor = latest();
+    if (floor && (!Number.isFinite(stamp) || stamp < floor)) {
+      if (stale) return;
+      throw new PendingProfile('Bungie returned an older copy of your gear. Waiting for an update.', {
+        observed:mintedAt, latest:new Date(floor).toISOString(), lastWrite:op.lastWriteAt,
+        ageMs:Number.isFinite(stamp) ? Math.max(0,Date.now()-stamp) : undefined,
+      });
+    }
+    if (Number.isFinite(stamp)) op.profileMint = mintedAt;
     entry.lastProfile = {components,mintedAt,readAt:Date.now()};
-  });
+  }, !!entry.freshness && entry.waits%2===1);
   entry.started ??= Date.now();
   entry.attempts++;
   entry.status = 'running';
@@ -315,7 +325,8 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       return stopBatch(b,'blocked',reason);
     }
     if (error instanceof PendingProfile) {
-      entry.freshness = error.details;
+      if (op.profileMint!==previousMint || op.verifyOnly!==verifying) await journal.persist();
+      entry.freshness = {...error.details, latest:error.details.latest ?? op.profileMint};
       return wait(error.message,2000);
     }
     if (error instanceof BungieRejection && error.code===1642) {

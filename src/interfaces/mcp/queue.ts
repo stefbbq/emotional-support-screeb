@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { BungieClient } from '../../domain/game.ts';
 import type { BatchTools } from '../../application/queue/batch.ts';
 import { id, membershipId, characterId, textFilter, socketChange, appearance, slotNumber, readOnly, write } from './schemas.ts';
+import { progressView } from '../../application/queue/progress.ts';
 import { toolResult } from './result.ts';
 
 const selection = z.object({
@@ -25,18 +26,18 @@ export function registerQueue(server:McpServer, client:Pick<BungieClient,'member
   const waitSeconds = z.number().int().min(0).max(20).optional()
     .describe('Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.');
   server.registerTool('control_build_queue', {
-    description: 'Start, pause, resume or cancel an approved collection. Ask the player on blocked or paused. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
+    description: 'Start, pause, resume or cancel an approved collection. On pause or block, show outcome.message and ask decision.question. Dismissing a prompt leaves the queue paused. Cancel only on a clear request to abandon the remaining builds. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
     inputSchema: { batchId: z.string().uuid(), approveVaultMoves: z.boolean().optional()
       .describe('Only set true after the player approves the exact proposed vault moves in the collection preview.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
       revision:z.string().uuid().optional(), replacement:selection.optional(), waitSeconds }, annotations: { ...write, title: 'Control a background loadout batch' },
   }, args => respond(async () => {
     const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement);
-    if (result.status!=='running' || nativeTasks || args.waitSeconds===0) return result;
-    return batch.status(args.batchId,args.waitSeconds ?? 18);
+    if (result.status!=='running' || nativeTasks) return result;
+    return progressView(args.waitSeconds===0 ? result : await batch.status(args.batchId,args.waitSeconds ?? 18));
   }));
 
   server.registerTool('get_build_queue', {
-    description: 'Wait for a final loadout outcome or return progress after a bounded wait. Includes confirmed slots, outstanding changes and errors. Defaults to this connection’s latest batch. Read-only and safe to repeat while running.',
-    inputSchema: { batchId: z.string().uuid().optional(), waitSeconds }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
-  }, args => respond(() => batch.status(args.batchId,args.waitSeconds ?? 18)));
+    description: 'Wait for a final loadout outcome or return progress after a bounded wait. Running replies are brief. Use full=true to diagnose delays or inspect individual writes. Defaults to this connection’s latest batch. Read-only and safe to repeat while running.',
+    inputSchema: { batchId: z.string().uuid().optional(), waitSeconds, full:z.boolean().optional() }, annotations: { ...readOnly, title: 'Check loadout batch progress' },
+  }, args => respond(async () => progressView(await batch.status(args.batchId,args.waitSeconds ?? 18),args.full)));
 }

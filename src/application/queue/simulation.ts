@@ -20,11 +20,18 @@ export async function measure<T>(timing: Timings, stage: string, run: () => Prom
 }
 
 // Time actual requests without recording credentials, paths, item IDs or payloads.
-export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string)=>void) {
+export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string,stale?:boolean)=>void,
+  includeInstances = false) {
   return composeClient(base,{
     definition: (type,hash) => measure(timing,'definition',() => base.definition(type,hash)),
     loadoutPresets: () => measure(timing,'presets',() => base.loadoutPresets()),
     profile<T>(m: Membership, c: number[], intent?: 'approval' | 'observe') {
+      // Keep the same three-failure budget across both inventory shapes.
+      const requiredKey = c.join(',');
+      // Bungie caches component sets independently. On a stale inventory
+      // retry, request the instance data alongside the same full inventory.
+      // This replaces the scheduled read and uses the same timestamp checks.
+      if (includeInstances && c.includes(201) && !c.includes(300)) c = [...c,300];
       const key = c.join(',');
       return measure(timing,key==='200,206'?'readback':'profile',async () => {
         try {
@@ -38,9 +45,9 @@ export function timedClient(base: BungieClient, timing: Timings, success?: (key:
           success?.(key,profile.responseMintedTimestamp);
           return value;
         } catch (e) {
-          if (e instanceof PendingProfile) success?.(key,e.details.observed);
+          if (e instanceof PendingProfile) success?.(key,e.details.observed,true);
           if (e instanceof PendingProfile || e instanceof BungieThrottle) throw e;
-          throw new ProfileReadError(key,e);
+          throw new ProfileReadError(requiredKey,e);
         }
       });
     },

@@ -230,7 +230,12 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const progress = () => call(demo, 'get_build_queue', { batchId });
   assert.ok((await rpc(full, 'tools/call', { name: 'control_build_queue', arguments: { batchId, action: 'start' } })).isError);
   assert.deepEqual((await control('start')).monitoring,{batchId,waitSeconds:18});
-  assert.equal((await control('start')).status, 'running');
+  const brief=await control('start');
+  assert.equal(brief.status,'running');
+  assert.equal(brief.builds,undefined);
+  const detailed=await call(demo,'get_build_queue',{batchId,waitSeconds:0,full:true});
+  assert.equal(detailed.builds.length,2);
+  assert.ok(JSON.stringify(brief).length<JSON.stringify(detailed).length);
   assert.ok((await rpc(demo, 'tools/call', { name: 'equip_loadout', arguments: { ...target, slot: 1 } })).isError);
   assert.equal((await control('pause')).status, 'paused');
   assert.equal((await control('resume')).status, 'running');
@@ -324,8 +329,10 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const prompt=(await modern(chat,'tasks/get',earlier,'form')).result;
   assert.equal(prompt.status,'input_required');
   const key='queue-'+earlier.taskId;
-  assert.ok(prompt.inputRequests[key].params.requestedSchema.properties.next.enum.includes('resume'));
-  const answer={...earlier,inputResponses:{[key]:{action:'accept',content:{next:'resume'}}}};
+  const promptForm=prompt.inputRequests[key].params;
+  assert.deepEqual(promptForm.requestedSchema.properties.next.enum,['Leave paused','Try again']);
+  assert.match(promptForm.message,/Paused at slot .*try again or leave it paused/);
+  const answer={...earlier,inputResponses:{[key]:{action:'accept',content:{next:'Try again'}}}};
   assert.equal((await modern(chat,'tasks/update',answer,'form')).result.resultType,'complete');
   const recorded=(await modern(chat,'tasks/get',earlier,'form')).result;
   assert.equal(JSON.parse(recorded.result.content[0].text).requestedAction,'resume');
@@ -345,6 +352,17 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.equal((await modern(chat,'tasks/cancel',latest,'form')).result.resultType,'complete');
   assert.equal((await modern(chat,'tasks/get',latest)).result.status,'cancelled');
   assert.deepEqual((await modern(chat,'tasks/get',handle)).result,finished);
+  // Closing a prompt must never tell a client to discard the paused batch.
+  const deferred=await call(chat,'preview_build_queue',{...target,builds:[setsToSave[1]]});
+  const active=(await modern(chat,'tools/call',start(deferred.batchId),'form')).result;
+  await call(chat,'control_build_queue',{batchId:deferred.batchId,action:'pause'});
+  const dismissed={taskId:active.taskId,inputResponses:{['queue-'+active.taskId]:{action:'cancel'}}};
+  assert.equal((await modern(chat,'tasks/update',dismissed,'form')).result.resultType,'complete');
+  const leave=(await modern(chat,'tasks/get',{taskId:active.taskId},'form')).result;
+  const preference=JSON.parse(leave.result.content[0].text);
+  assert.equal(preference.requestedAction,'defer');
+  assert.equal(preference.status,'paused');
+  assert.equal((await call(chat,'get_build_queue',{batchId:deferred.batchId})).status,'paused');
   assert.deepEqual(tested, new Set((await rpc(renewed, 'tools/list')).tools.map(tool => tool.name)));
   assert.deepEqual(outbound, []);
 });

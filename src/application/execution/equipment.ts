@@ -12,17 +12,13 @@ export function observation(profile: GearProfile, characterId: string) {
 
 // Older snapshots never replace newer evidence. For timestamps that cannot
 // establish ordering, require a second consistent observation after a conflict.
-export function observeGear(op: Operation, profile: GearProfile, purpose: 'inventory' | 'save' = 'inventory') {
+export function observeGear(op: Operation, profile: GearProfile) {
   const current = observation(profile, op.selection.characterId);
   const previous = op.latestGear;
   const time = Date.parse(current.mintedAt ?? '');
   const last = Date.parse(previous?.mintedAt ?? '');
   if (op.earliestMint && time < Date.parse(op.earliestMint)) return false;
   const key = JSON.stringify(Object.entries(current.slots).sort());
-  // A separate save guard can corroborate the exact same gear without
-  // replacing newer evidence. Never use it to plan moves or accept a change.
-  if (purpose==='save' && previous && time < last && time >= (op.lastWriteAt ?? 0) &&
-      key === JSON.stringify(Object.entries(previous.slots).sort())) return true;
   if (time < last || (previous && Number.isFinite(last) && !Number.isFinite(time))) return false;
   if (previous && !(time > last) && key !== JSON.stringify(Object.entries(previous.slots).sort()) &&
       op.gearConflict !== key) {

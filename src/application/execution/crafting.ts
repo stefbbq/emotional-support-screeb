@@ -62,21 +62,30 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   const read = () => client.profile<GearProfile>(membership, [...inventoryComponents, 206, 305,
     ...(preview && sockets.some(s => armorMod(s.plugHash)) ? [103, 300, 304] : [])],preview?'approval':undefined);
-  // Once all target gear has been submitted, ask the same narrow endpoint
-  // used by get_gear first. A lagging inventory need not delay verification.
-  if (!preview && journal.data.batchId && started(journal.data,characterId) && slot) {
-    const check = await client.profile<GearProfile>(membership,[200,205]);
-    const equipped = Object.values(observation(check,characterId).slots);
-    if (itemIds.every(id=>equipped.includes(id)) && observeGear(journal.data,check)) {
-      if (!sockets.length) return save();
-      // All transfers are complete. Check the destination and the current
-      // socket choices directly instead of waiting for a full inventory.
-      const slots = await client.profile<GearProfile>(membership,[200,206]);
-      if (JSON.stringify(requireLoadout(slots,characterId,slot))!==journal.data.sources?.slot)
-        return blocked('save','Destination changed since preview.');
-      const prepared = await planBuildSockets(client,membership,characterId,sockets,check,itemIds,journal);
-      return finishSockets(prepared,check,true);
+  // Never poll a faster equipment endpoint while transfers, a replacement
+  // or a refused item still require a full inventory. That would keep moving
+  // the timestamp ahead of the inventory we need in order to make progress.
+  const submitted = new Set([
+    ...Object.values(journal.data.startGear ?? {}),
+    ...(journal.data.equips ?? []).filter(a=>a.characterId===characterId)
+      .flatMap(a=>a.items.filter(i=>i.code===1 || i.code===undefined).map(i=>i.itemId)),
+  ]);
+  if (!preview && journal.data.batchId && started(journal.data,characterId) && slot &&
+      itemIds.every(id=>submitted.has(id))) {
+    const check = await client.profile<GearProfile>(membership,[200,205,206]);
+    const slots = observation(check,characterId).slots;
+    if (!observeGear(journal.data,check)) return waiting('equipment',0,'Checking a conflicting equipment update.');
+    if (Object.entries(slots).some(([name,id])=>journal.data.startGear?.[name]!==id && !itemIds.includes(id)))
+      return blocked('equipment', 'Unexpected gear equipped. Preview again before changing it.');
+    if (!itemIds.every(id=>Object.values(slots).includes(id))) return waiting('equipment');
+    if (!sockets.length) {
+      journal.data.verifyOnly = true;
+      return save(check);
     }
+    if (JSON.stringify(requireLoadout(check,characterId,slot))!==journal.data.sources?.slot)
+      return blocked('save','Destination changed since preview.');
+    const prepared = await planBuildSockets(client,membership,characterId,sockets,check,itemIds,journal);
+    return finishSockets(prepared,check,true);
   }
   let profile = await read();
   if (!preview && !observeGear(journal.data, profile)) {
@@ -156,7 +165,9 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (!preview && journal.data.vaultMoves?.length) {
     for (const move of journal.data.vaultMoves) {
       if (!writes['vault:' + move.itemId] || journal.data.vaulted?.includes(move.itemId)) continue;
-      if (owned.get(move.itemId)?.location === 'vault') (journal.data.vaulted ??= []).push(move.itemId);
+      if (owned.get(move.itemId)?.location !== 'vault')
+        return waiting('transfer', 0, 'Checking whether ' + move.name + ' reached the vault.');
+      (journal.data.vaulted ??= []).push(move.itemId);
     }
   }
   const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile, journal, planning);
@@ -207,7 +218,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     if (!byId || Date.now() >= deadline) return { status: 'continue', stage: 'sockets', equipped: true, slot };
     for (const wait of journal.data.batchId ? [0] : [0, 500, 1100]) {
       if (wait) await delay(wait);
-      profile = journal.data.batchId ? await client.profile<GearProfile>(membership,[200,205]) : await read();
+      profile = journal.data.batchId ? await client.profile<GearProfile>(membership,[200,205,206]) : await read();
       if (!observeGear(journal.data, profile)) {
         if (!journal.data.batchId && wait !== 1100) continue;
         profile = await read();

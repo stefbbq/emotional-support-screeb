@@ -86,17 +86,23 @@ test('Hunter releases each Exotic first, restyles an overwrite and confirms once
   assert.equal(batch.entries[0].timing.backoff,undefined);
 });
 
-test('readback skew cannot set a moving target for the next inventory or a corroborating guard', async () => {
+test('an earlier inventory after readback waits for a newer mint before the next slot', async () => {
   const { client, calls, build, preview, step } = fixture();
   const read=client.profile.bind(client);
   const now=Date.now();
+  let caughtUp=false;
   client.profile=async (member,c)=>{
     const data=await read(member,c);
-    const delta=c.join(',')==='200,206'?18000:c.join(',')==='200,205,206'?3000:9000;
+    const delta = caughtUp ? (c.join(',')==='200,206' ? 30000 : 21000) : c.join(',')==='200,206'?18000:c.join(',')==='200,205,206'?3000:9000;
     return {...data,responseMintedTimestamp:new Date(now+delta).toISOString()};
   };
   const {batch}=await preview([build(['1','2'],3),build(['1','2'],4)]);
-  for (let i=0;i<4 && batch.index<2;i++) await step(batch);
+  await step(batch);
+  await step(batch);
+  assert.deepEqual(calls,['save 3']);
+  assert.equal(batch.entries[1].freshness.latest,new Date(now+18000).toISOString());
+  caughtUp=true;
+  await step(batch);
   assert.deepEqual(receipt(batch).confirmedSlots,[3,4]);
   assert.deepEqual(calls,['save 3','save 4']);
   assert.equal(batch.entries[0].check.observed.mintedAt,new Date(now+9000).toISOString());
@@ -329,4 +335,38 @@ test('measure ten gear-only, shared armor and full-mod slots under identical sim
     assert.ok(batch.entries.every(e=>!e.timing.backoff));
     t.diagnostic(count*3+' mods per slot, simulated milliseconds '+JSON.stringify(timing));
   }
+});
+
+test('a save guard with identical gear but a regressing mint cannot authorize a snapshot',async()=>{
+  const {client,calls,preview,step}=fixture();
+  const {batch}=await preview();
+  const fetch=client.profile.bind(client);
+  let stale=true;
+  client.profile=async(m,c)=>{
+    const v=await fetch(m,c);
+    if(stale && c.join(',')==='200,205,206')
+      v.responseMintedTimestamp=new Date(Date.parse(v.responseMintedTimestamp)-75000).toISOString();
+    return v;
+  };
+  await step(batch);
+  assert.deepEqual(calls,[['4'],['3']]);
+  const entry=batch.entries[0];
+  assert.ok(Date.parse(entry.lastProfile.mintedAt)>Date.parse(entry.freshness.observed));
+  assert.equal(entry.check.snapshotSent,false);
+  stale=false;
+  await step(structuredClone(batch));
+  assert.deepEqual(calls,[['4'],['3'],'save 1']);
+});
+
+test('the pause prompt names the completed range, the issue and one simple decision',async()=>{
+  const {build,preview}=fixture();
+  const {batch}=await preview([4,5,6,7].map(slot=>build(['7'],slot)));
+  batch.index=3;
+  for(const entry of batch.entries.slice(0,3)) entry.status='confirmed';
+  stopBatch(batch,'paused','Ignoring a stale or conflicting equipment read. No further progress.');
+  const out=receipt(batch);
+  assert.match(out.message,/Saved slots 4 through 6. Paused at slot 7.*older gear.*No save sent/);
+  assert.equal(out.decision.question,'Should I try again or leave it paused for now?');
+  assert.doesNotMatch(out.decision.question,/cancel|revision|skip/i);
+  assert.deepEqual(out.decision.choices,['resume','skip','revise','cancel']);
 });

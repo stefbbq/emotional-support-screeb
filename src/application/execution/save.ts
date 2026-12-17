@@ -1,5 +1,5 @@
 import { PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
-import { gearSlots, occupied, requireCharacter, requireLoadout, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
+import { gearSlots, inventoryComponents, occupied, requireCharacter, requireLoadout, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { SocketChange } from '../planning/sockets.ts';
 import { observation, observeGear, started } from './equipment.ts';
 import { dispatch, type Journal } from './operations.ts';
@@ -35,7 +35,11 @@ export async function checkEquipped(client: BungieClient, membership: Membership
 export async function saveBuild(client: BungieClient, membership: Membership, characterId: string, slot: number,
   overwrite: boolean, expected: BuildSelection | undefined, journal: Journal, initial?: GearProfile) {
   if (journal.data.writes.save) return { ...await verifyLoadout(client, membership, journal), verification: undefined };
-  const read = () => client.profile<GearProfile>(membership, [200, 205, 206]);
+  // For a build already active, use the same component set for the
+  // final guard. A separately cached, older response cannot authorize a save.
+  const components = journal.data.batchId && initial?.characterInventories
+    ? [...inventoryComponents,206,305] : [200,205,206];
+  const read = () => client.profile<GearProfile>(membership, components);
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot);
     if (occupied(row) && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
@@ -46,10 +50,10 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   const pending = (reason: string, verification?: Awaited<ReturnType<typeof checkEquipped>>) =>
     ({ saved: false, outcome: 'waiting' as const, verification, reason, retryAfterMs: 2000, snapshotSent: false });
   let profile = initial ?? await read();
-  if (!observeGear(journal.data, profile, 'save')) {
+  if (!observeGear(journal.data, profile)) {
     if (!profile.responseMintedTimestamp) profile = await read();
     else return pending('Equipment read is stale or inconsistent. Checking again before saving.');
-    if (!observeGear(journal.data, profile, 'save')) return pending('Waiting for a consistent equipment read.');
+    if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.');
   }
   const row = guard(profile);
   const presets = await saveStyle(client, profile, characterId, slot, journal);
@@ -65,7 +69,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     if (wait) {
       await delay(wait);
       profile = await read();
-      if (!observeGear(journal.data, profile, 'save')) return pending('Waiting for a consistent equipment read.', verification);
+      if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.', verification);
     }
     if (unexpected(profile)) return { saved: false, outcome: 'failed', verification,
       reason: 'Unexpected gear equipped. Preview again before saving.' };
@@ -80,7 +84,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     reason: 'Requested gear or sockets are not active. No snapshot was sent.' };
   const savedItems = gearIds(profile);
   profile = await read();
-  if (!observeGear(journal.data, profile, 'save')) return pending('Final equipment read is inconsistent. No snapshot sent.', verification);
+  if (!observeGear(journal.data, profile)) return pending('Final equipment read is inconsistent. No snapshot sent.', verification);
   const fresh = guard(profile);
   if (started(journal.data, characterId) && selection.itemIds?.some(id => !gearIds(profile).includes(id)) &&
       Object.entries(observation(profile, characterId).slots).every(([slot, id]) =>
