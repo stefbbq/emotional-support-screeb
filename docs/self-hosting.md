@@ -4,7 +4,7 @@ If you want to connect a bot to the existing service, follow the [MCP client gui
 
 ## Run the tests locally
 
-Install Node.js 22 or later and npm. From the repository root, run the following commands.
+Use Node.js 24 and npm to match CI. From the repository root, run the following commands.
 
 ```sh
 npm ci
@@ -12,7 +12,7 @@ npm run check
 npm test
 ```
 
-The tests build the Worker locally and exercise authentication, inventory searches, gear changes and loadout verification with simulated accounts and a stubbed Bungie API. They require no live player account.
+The tests build the Worker locally and exercise authentication, inventory searches, gear changes and loadout verification with simulated accounts and a stubbed Bungie API. They require no live player account. See [testing and queue monitoring](testing.md) for seeded replays, coverage and deployment checks.
 
 | Start here | What it does |
 | --- | --- |

@@ -13,7 +13,25 @@ import {
 import { accountPage, consentPage, landingPage, noticePage, privacyPage, reviewPage, setupPage, supportPage, termsPage } from './interfaces/http/site.ts';
 import { grantLifetimeSeconds, PlayerBase } from './infrastructure/cloudflare/player-state.ts';
 
+import type { QueueMetrics } from './application/queue/metrics.ts';
+import { record, publish, rollupName } from './infrastructure/storage/metrics.ts';
+
 export class PlayerState extends PlayerBase<Env> {
+  protected async reportMetrics(metrics:QueueMetrics) {
+    await this.env.PLAYER_STATE.getByName(rollupName).recordMetrics(metrics);
+  }
+
+  async recordMetrics(metrics:QueueMetrics) {
+    if (!this.env.PLAYER_STATE.idFromName(rollupName).equals(this.ctx.id)) throw Error('Invalid rollup');
+    await this.serialize(()=>record(this.ctx.storage,metrics,Date.now()));
+  }
+
+  override async alarm() {
+    if (this.env.PLAYER_STATE.idFromName(rollupName).equals(this.ctx.id))
+      return this.serialize(()=>publish(this.ctx.storage,this.env.OAUTH_KV,Date.now()));
+    return super.alarm();
+  }
+
   protected async resolveBatch(token: string, since: number) {
     const auth = await getOAuthApi(providerOptions(this.env), this.env).unwrapToken<AccessProps>(token);
     if (!auth || !auth.scope.includes(write) || !auth.scope.includes(read) ||

@@ -1,0 +1,8 @@
+{
+  "name": "screeb-conversation-eval",
+  "compatibility_date": "2026-12-09",
+  "ai": {
+    "binding": "AI",
+    "remote": true
+  }
+}

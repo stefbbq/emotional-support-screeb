@@ -222,7 +222,8 @@ function simulateRunner(f,batch) {
     transaction:async fn=>fn(storage),
     getAlarm:async()=>alarm,setAlarm:async v=>{alarm=v;},
   };
-  const create=()=>new BatchRunner(storage,Buffer.alloc(32).toString('base64url'),run=>run(),async()=>true,async()=>f.client);
+  const reports=[];
+  const create=()=>new BatchRunner(storage,Buffer.alloc(32).toString('base64url'),run=>run(),async()=>true,async()=>f.client,delta=>reports.push(delta));
   const runner=create();
   const tools=runner.tools(1,f.client,'demo',true);
   const tick=async(restart=false)=>{
@@ -230,7 +231,7 @@ function simulateRunner(f,batch) {
     await (restart?create():runner).tick();
     return tools.status();
   };
-  return {rows,tools,tick,runner};
+  return {rows,tools,tick,runner,reports};
 }
 
 test('slot 3 confirmed, 1642 on slot 4 replans without silently moving anything',async()=>{
@@ -587,5 +588,19 @@ test('a new vault proposal accounts for all buckets and refuses an impossible sw
     const done=await tick(true);
     assert.deepEqual(done.outcome.confirmedSlots,[7]);
     assert.deepEqual(f.actions,['vault 2','pull 10','vault 102','pull 101','save 7']);
+  }
+});
+
+test('only the first terminal receipt emits metrics and reviewer sessions are excluded',async()=>{
+  for (const review of [true,false]) {
+    const f=fixture(3);
+    const {batch}=await f.preview([build(3,10)],[]);
+    const {rows,tools,tick,reports}=simulateRunner(f,batch);
+    if (review) rows.set('reviewExpires',Date.now()+60000);
+    await tools.control(batch.id,'start');
+    assert.equal((await tick()).status,'completed');
+    await tick(true);
+    assert.equal(reports.length,review?0:1);
+    if (!review) assert.equal(reports[0].runs.completed,1);
   }
 });

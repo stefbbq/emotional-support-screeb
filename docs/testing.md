@@ -1,0 +1,51 @@
+# Testing and queue monitoring
+
+Use Node 24 and `npm ci`. All commands run from the repository root. GitHub Actions runs `npm run check:release` on pushes and pull requests with read-only repository access and no game, model or deployment credentials.
+
+## Local checks
+
+| Command | What it exercises |
+| --- | --- |
+| `npm test` | Worker dry run and the Node test suite including Miniflare, the default 32 seeds and the veteran grid |
+| `npm run test:coverage` | TypeScript, dry run and tests with minimum coverage of 80% lines, 75% branches and 80% functions |
+| `npm run soak` | 2,000 seeded queue scenarios plus the larger account and slow-replica tests |
+| `npm run check:release` | Coverage gate followed by the soak |
+
+Node measures loaded TypeScript modules under `src`. The bundled Worker runs in a separate Miniflare process. Its HTTP and OAuth assertions count as tests but its execution does not contribute to those percentages.
+
+[Worker tests](../tests/worker.test.mjs) stub Bungie HTTP for separate players. [Reviewer tests](../tests/review.test.mjs) exercise OAuth, tool discovery, MCP calls, tasks and simulated changes without contacting Bungie. [Queue regressions](../tests/vault.test.mjs) cover exact copies, changed vault approvals, full destinations, interrupted transfers and decision revisions.
+
+## Replaying a failure
+
+The [synthetic suite](../tests/synthetic.test.mjs) calls the production preview, profile reader and execution code against [a simulated Bungie client](../tests/support/bungie.mjs). A virtual clock and per-request-shape replica delays make runs repeatable. Each queue step restores serialized state. The oracle inspects committed instance IDs, selected sockets and write counts independently of the queue's own status.
+
+A failing run prints a seed. This example replays seed 417.
+
+```sh
+SCREEB_SEED=417 SCREEB_SEEDS=1 node --experimental-transform-types --test tests/synthetic.test.mjs
+```
+
+In PowerShell, set `$env:SCREEB_SEED='417'` and `$env:SCREEB_SEEDS='1'` before the Node command. Remove both variables afterward.
+
+The 2,000 runs vary delays and combinations of stale timestamps, failed reads, throttles, partial equips and lost acknowledgments. Each uses one build. Separate cases cover a competing inventory change, a locked plug, a 140-second save delay and two successive ten-build previews on three characters with 1,297 vault items, duplicate rolls, mixed armor generations, full bags and existing slots. These are simulated timings. They cannot establish Bungie's live latency.
+
+## Conversation checks
+
+CI tests the scoring rules and real queue receipts against both safe and unsafe examples. To also run inference, sign in to Wrangler with Workers AI access and run `npm run test:model`. This can incur inference charges. The default model is `@cf/openai/gpt-oss-120b`. Set `SCREEB_MODEL` to another Workers AI chat model supporting JSON output to compare it.
+
+Only synthetic prompts and example receipts go to the model. No MCP credentials, player data or callable tools are attached. [Seven cases](../tests/support/conversations.mjs) score proposed calls, arguments and player-facing explanations. They distinguish encouragement from explicit approval, verify an uncertain save, and check that a request for 20 builds starts with character discovery and previews of ten. A passing model can still give a different answer another time. Run this separately when editing instructions or approval behavior.
+
+## Deploy and verify
+
+For the primary deployment, supply the dedicated reviewer password via `SCREEB_REVIEW_PASSWORD` or the ignored file `.local/reviewer-password.txt`. Never use a Bungie password. `npm run deploy` runs the local release checks, publishes with Wrangler, then runs `npm run test:hosted`. The hosted check is pinned to the primary Screeb site. Separate deployments with a different MCP resource skip this step.
+
+The hosted check signs into a new reviewer account, verifies the simulated identity and release version, checks discovery, progression and build tools, and verifies saves through traditional MCP calls and native tasks. It checks dismissal and cancellation if the pause wins the race with completion. It revokes its grant on exit. A failed smoke check exits nonzero after publication. Inspect the deployment and use `npx wrangler rollback <previous-version-id>` if necessary. Raw Wrangler deployments bypass the release script.
+
+## Read the daily report
+
+An operator with Wrangler access can run `npm run report:queue` for today or `npm run report:queue -- 2026-12-16` for a UTC date. The report is private. A missing report means no data is available yet. It does not establish a zero failure rate.
+
+- One run is a start or resume that reached a terminal receipt. Completion rate is completed runs divided by all reported runs. A blocked run and its successful resume count separately. Cancelling an already paused run does not rewrite its earlier count.
+- Retries count scheduled backoffs. Stale reads count rejected observations. Interruption categories cover pauses and blocks. Resumes contribute only newly confirmed slots and additional counters.
+- Histogram values are counts per bucket in the order shown by `upperBoundsSeconds`. The last bucket also includes overflow. Slot time spans the first execution step through confirmation, including pauses. Save confirmation time is an observed proxy for replication delay and includes the polling interval.
+- A dedicated Durable Object merges numeric fields and publishes daily totals to private KV after about 30 seconds plus KV propagation. Both stores expire them within 30 days. There are no account IDs, items, labels, free-text errors or prompts in these reports. Demo sessions are excluded. Reporting is best effort and cannot block a game action.

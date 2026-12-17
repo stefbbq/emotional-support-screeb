@@ -1,0 +1,30 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+
+const mode=process.argv[2];
+if (mode && !['deploy','soak','coverage'].includes(mode)) throw Error('Unknown check mode');
+const primary=mode==='deploy' && readFileSync('wrangler.jsonc','utf8').includes('https://emotional-support-screeb.stefbbq.workers.dev/mcp');
+if (primary && !process.env.SCREEB_REVIEW_PASSWORD && !existsSync('.local/reviewer-password.txt'))
+  throw Error('Set SCREEB_REVIEW_PASSWORD for post-deployment demo checks.');
+
+function run(args,env={}) {
+  const result=spawnSync(process.execPath,args,{stdio:'inherit',env:{...process.env,...env}});
+  if(result.error) throw result.error;
+  if(result.status!==0) process.exit(result.status??1);
+}
+const worker='node_modules/wrangler/bin/wrangler.js';
+if (mode!=='soak') {
+  run(['node_modules/typescript/bin/tsc','--noEmit']);
+  run([worker,'deploy','--dry-run','--outdir','dist']);
+  run(['--experimental-transform-types','--test','--experimental-test-coverage',
+    '--test-coverage-include=src/**/*.ts','--test-coverage-lines=80',
+    '--test-coverage-branches=75','--test-coverage-functions=80','tests/*.test.mjs']);
+  if(mode==='coverage') process.exit(0);
+}
+run(['--experimental-transform-types','--test','tests/synthetic.test.mjs'],{SCREEB_SEEDS:'2000',SCREEB_SEED:'1'});
+if (mode==='deploy') {
+  run([worker,'deploy']);
+  if (!primary) { console.log('Self-hosted Worker published. The hosted reviewer check is restricted to the primary site.'); process.exit(0); }
+  console.log('Published. Checking the hosted reviewer account.');
+  run(['scripts/hosted-smoke.mjs']);
+}

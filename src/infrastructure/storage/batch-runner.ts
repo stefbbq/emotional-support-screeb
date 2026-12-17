@@ -2,6 +2,7 @@ import { PendingProfile, type BungieClient } from '../../domain/game.ts';
 import type { Operation, OperationStorage } from '../../application/execution/operations.ts';
 import { PreviewBlocked, previewBatch, stepBatch, stopBatch, summary, receipt, type BatchTools, type Batch } from '../../application/queue/batch.ts';
 
+import { attemptMetrics, counters, type QueueMetrics } from '../../application/queue/metrics.ts';
 import { phase } from '../../application/queue/transitions.ts';
 import { ensureIndex, indexExpiry } from './expiry.ts';
 
@@ -45,7 +46,8 @@ export class BatchRunner {
   constructor(private storage: DurableObjectStorage, private secret: string,
     private serialize: <T>(run: () => Promise<T>) => Promise<T>,
     private authorized: (since: number) => Promise<boolean>,
-    private resolve: (token: string, since: number) => Promise<BungieClient>) {}
+    private resolve: (token: string, since: number) => Promise<BungieClient>,
+    private report?: (metrics:QueueMetrics)=>void) {}
 
   async clear(tx: DurableObjectTransaction) {
     await tx.delete([key, accessKey, signalKey]);
@@ -246,6 +248,7 @@ export class BatchRunner {
           const access = await cipher(this.secret, b, token, true);
           await this.resolve(token, since);
           b.started ??= Date.now();
+          b.metricBaseline = counters(b);
           b.run = { id:crypto.randomUUID(), created:Date.now(), updated:Date.now() };
           b.status = 'running';
           b.finished = undefined;
@@ -307,12 +310,14 @@ export class BatchRunner {
           snapshotSent:!!(op.writes.save || op.submittedAt)};
       }
     }
-    await this.storage.transaction(async tx => {
+    const emit = await this.storage.transaction(async tx => {
+      let first = false;
       if (b.run) {
         b.run.updated = b.finished ?? Date.now();
         const outcome = receipt(b);
         const archive = 'receipt:'+b.since+':'+b.run.id;
         const prior = await tx.get<ReturnType<typeof receipt>>(archive);
+        first = !prior && !await tx.get('reviewExpires');
         if (!prior || (b.status==='cancelled' && prior.decision)) {
           await indexExpiry(tx,archive,outcome);
           await tx.put(archive, outcome);
@@ -322,8 +327,10 @@ export class BatchRunner {
       await tx.delete([accessKey, signalKey]);
       const alarm = await tx.getAlarm();
       if (alarm === null || b.expires < alarm) await tx.setAlarm(b.expires);
+      return first;
     });
     this.notify();
+    if (emit) this.report?.(attemptMetrics(b));
   }
 
   // Called by the same serialized alarm as loot expiration. Intent records are

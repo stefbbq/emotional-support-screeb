@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { LiveBungieClient, type BungieClient, type DefinitionCache } from '../bungie/bungie.ts';
+import type { QueueMetrics } from '../../application/queue/metrics.ts';
 import { BatchRunner } from '../storage/batch-runner.ts';
 import type { LootState } from '../../application/loot/loot.ts';
 import { createDestinyMcp, type ToolContext } from '../../interfaces/mcp/tools.ts';
@@ -35,7 +36,10 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     };
   }
   private readonly runner = new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
-    run => this.serialize(run), since => this.authorized(since), async (token, since) => profileReaders(await this.resolveBatch(token, since),this.cache,this.evidence(since),String(since)).fresh);
+    run => this.serialize(run), since => this.authorized(since), async (token, since) => profileReaders(await this.resolveBatch(token, since),this.cache,this.evidence(since),String(since)).fresh,
+    metrics => this.ctx.waitUntil(this.reportMetrics(metrics).catch(()=>{ console.warn('Queue metrics unavailable'); })));
+
+  protected abstract reportMetrics(metrics:QueueMetrics): Promise<void>;
 
   serialize<T>(run: () => Promise<T>): Promise<T> {
     const task = this.queue.then(run);

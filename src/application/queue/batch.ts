@@ -48,6 +48,7 @@ export interface Batch {
   status: 'preview' | 'running' | 'paused' | 'blocked' | 'completed' | 'cancelled';
   entries: BatchEntry[]; index: number; created: number; expires: number;
   version?: 2;
+  metricBaseline?: {confirmed:number; retries:number; stale:number};
   keep?: string[];
   previousConfirmed?: number[];
   skipped?: number[];
@@ -175,6 +176,8 @@ export function receipt(b: Batch) {
   const vaultApproval = moves?.length ? {batchId:b.id,action:'resume' as const,revision:b.run!.id,approveVaultMoves:true} : undefined;
   const message = progressMessage(b,confirmedSlots,current,moves);
   const decision = current && (b.status === 'paused' || b.status === 'blocked') ? {
+    guidance:vaultApproval ? 'Unless the player explicitly authorizes this specific move, repeat message and question together and do nothing. “Keep going” alone is insufficient. On explicit approval use the queue control tool with only the fields inside vaultApproval.' :
+      current.writes?.save ? 'On a request to continue, resume this revision to verify the pending save. Do not submit another save.' : undefined,
     vaultApproval, revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
     snapshotSent:!!(current.writes?.save || current.check?.snapshotSent),
     saveState:current.writes?.save ?? (current.check?.snapshotSent ? 'rejected' : 'not_sent'),

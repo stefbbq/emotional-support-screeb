@@ -109,7 +109,7 @@ console.log(character.className, recommendations, guardianRank);
 
 **Building a client?** See the [integration guide](docs/mcp-client.md) for configuration examples, pagination, approvals, retries and background jobs. The [tool definitions](src/interfaces/mcp/tools.ts) and [end-to-end tests](tests/review.test.mjs) show the full request and response flows.
 
-**Working on the server?** See [local development and deployment](docs/self-hosting.md), [directory packaging](apps/listings.md) and the [Claude plugin repository](https://github.com/stefbbq/screeb-claude).
+**Working on the server?** See [local development and deployment](docs/self-hosting.md), [tests and queue monitoring](docs/testing.md), [directory packaging](apps/listings.md) and the [Claude plugin repository](https://github.com/stefbbq/screeb-claude).
 
 ---
 

@@ -1,0 +1,129 @@
+import { readFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+const site = 'https://emotional-support-screeb.stefbbq.workers.dev';
+const resource = site + '/mcp';
+const callback = 'http://127.0.0.1:48347/callback';
+const password = process.env.SCREEB_REVIEW_PASSWORD ?? readFileSync('.local/reviewer-password.txt','utf8');
+const req = (path,init) => fetch(site+path,{...init,redirect:'manual',signal:AbortSignal.timeout(15000)});
+const post = (obj,headers={}) => ({method:'POST', headers:{'content-type':'application/json',...headers},body:JSON.stringify(obj)});
+const form = (obj,headers={})=>({method:'POST',headers:{Origin:site,...headers},body:new URLSearchParams(obj)});
+assert.ok(password.trim(),'Reviewer password required');
+const guide = await req('/review');
+assert.equal(guide.status,200);
+assert.ok((await guide.text()).includes('Reviewer sandbox'));
+const reg = await req('/register',post({client_name:'Screeb reviewer smoke test',redirect_uris:[callback],token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']}));
+assert.equal(reg.status,201);
+const {client_id}=await reg.json();
+const verifier=randomBytes(32).toString('base64url');
+const state=randomBytes(24).toString('base64url');
+const params=new URLSearchParams({client_id,redirect_uri:callback,response_type:'code',code_challenge:createHash('sha256').update(verifier).digest('base64url'),code_challenge_method:'S256',resource,scope:'destiny.read',state});
+const page=await req('/authorize?'+params);
+assert.equal(page.status,200);
+const html=await page.text();
+assert.ok(html.includes('Reviewer sandbox') && html.includes('Continue to Bungie'));
+const handle=html.match(/name="handle" value="([^"]+)"/)[1];
+const Cookie=page.headers.getSetCookie().map(s=>s.split(';')[0]).join('; ');
+const approved=await req('/authorize',form({handle,username:'reviewer',password,decision:'review',allowGear:'on'},{Cookie}));
+assert.equal(approved.status,303);
+const loc=new URL(approved.headers.get('Location'));
+assert.equal(loc.origin+loc.pathname,callback);
+assert.ok(loc.searchParams.get('state')===state);
+const response=await req('/token',form({client_id,grant_type:'authorization_code',redirect_uri:callback,code:loc.searchParams.get('code'),code_verifier:verifier,resource}));
+assert.equal(response.status,200);
+const token=await response.json();
+try {
+  async function rpc(method,params) {
+    const res=await req('/mcp',post({jsonrpc:'2.0',id:1,method,params},{Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream'}));
+    assert.equal(res.status,200);
+    const {result}=await res.json();
+    return result;
+  }
+  async function call(name,args={}){
+    const result=await rpc('tools/call',{name,arguments:args});
+    assert.equal(result.isError,undefined);
+    assert.ok(result.content[1].text.includes('Sandbox simulation'));
+    return JSON.parse(result.content[0].text);
+  }
+  const init=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'Screeb smoke test',version:'1'}});
+  assert.ok(init.instructions.includes('Reviewer sandbox'));
+  const catalog = (await rpc('tools/list')).tools; console.log('Hosted version',init.serverInfo.version,'tools',catalog.length,catalog.filter(t=>t.name.includes('loadout')).map(t=>t.name)); assert.equal(catalog.length,33);
+  assert.equal((await call('get_account')).bungieName,'Screeb Demo');
+  assert.equal(init.serverInfo.version,JSON.parse(readFileSync('package.json','utf8')).version); assert.ok(catalog.every(t=>t.annotations.title)); console.log('Unique tool titles', new Set(catalog.map(t=>t.annotations.title)).size);
+  const [character] = await call('get_characters');
+  const target = { characterId:character.characterId };
+  assert.equal((await call('get_quest_path',{query:'Xenology'})).currentStep,1);
+  assert.equal((await call('get_triumph_progress')).items[0].remaining,1);
+  assert.equal((await call('get_collection_progress',{kind:'catalyst'})).items[0].counts[0].progress,30);
+  assert.equal((await call('get_weekly_opportunities')).items[0].status,'incomplete');
+  assert.equal((await call('evaluate_loot',{itemId:'1011'})).total,3);
+  assert.equal((await call('optimize_armor',{...target,minimum:{Health:140}})).metTargets,false);
+  assert.equal((await call('audit_loadouts',target)).slots.length,1);
+  assert.equal((await call('get_loadouts',{...target,layout:'elementRows'}))[0].position.element,'Solar');
+  assert.equal((await call('compare_builds',{...target,activity:'Crucible'})).mode,'pvp');
+  console.log('Hosted simulated discovery, armor and progression tests passed.');
+  const choice=(await call('compare_builds',{...target,goal:'support',subclass:'Solar'})).options[0];
+  assert.ok(choice.selection.sockets.length);
+  const preview=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:2}]});
+  const batchId=preview.batchId;
+  assert.equal(preview.preview[0].slot,2);
+  let job=await call('control_build_queue',{batchId,action:'start'});
+  for(let n=0;job.status==='running' && n<16;n++){
+    await new Promise(r=>setTimeout(r,2000));
+    job=await call('get_build_queue',{batchId});
+  }
+  assert.equal(job.status,'completed');
+  assert.equal(job.confirmed,1);
+  assert.equal((await call('get_loadouts',target))[1].empty,false);
+  console.log('Hosted simulated one-build queue confirmed one save.');
+  const modern=async(method,params={})=>{
+    const v='2026-07-28';
+    const _meta={'io.modelcontextprotocol/protocolVersion':v,'io.modelcontextprotocol/clientInfo':{name:'Screeb demo',version:'1'},'io.modelcontextprotocol/clientCapabilities':{elicitation:{form:{}},extensions:{'io.modelcontextprotocol/tasks':{}}}};
+    const name=params.taskId??params.name;
+    const response=await req('/mcp',post({jsonrpc:'2.0',id:23,method,params:{...params,_meta}},{Authorization:'Bearer '+token.access_token,Accept:'application/json, text/event-stream','Mcp-Method':method,'MCP-Protocol-Version':v,...(name?{'Mcp-Name':name}:{})}));
+    assert.equal(response.status,200);
+    return (await response.json()).result;
+  };
+  const details=await modern('server/discover');
+  assert.ok(details.capabilities.extensions['io.modelcontextprotocol/tasks']);
+  assert.equal((await modern('tools/list')).tools.length,33);
+  assert.ok(catalog.find(t=>t.name==='get_build_queue').inputSchema.properties.full);
+  const control=catalog.find(row=>row.name==='control_build_queue');
+  assert.ok(control.inputSchema.properties.action.enum.includes('revise'));
+  assert.ok(control.inputSchema.properties.action.enum.includes('skip'));
+  assert.ok(control.description.includes('decision.vaultApproval'));
+  const second=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:3}]});
+  const handle=await modern('tools/call',{name:'control_build_queue',arguments:{batchId:second.batchId,action:'start'}});
+  assert.equal(handle.resultType,'task');
+  let current=handle;
+  for(let n=0;current.status==='working'&&n<12;n++){
+    await new Promise(r=>setTimeout(r,current.pollIntervalMs));
+    current=await modern('tasks/get',{taskId:handle.taskId});
+  }
+  assert.equal(current.status,'completed');
+  assert.ok(current.result.content[1].text.includes('Sandbox simulation'));
+  assert.deepEqual(JSON.parse(current.result.content[0].text).confirmedSlots,[3]);
+  console.log('Hosted task completed with one verified simulated save.');
+  const extra=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:1,overwrite:true}]});
+  const job3=await modern('tools/call',{name:'control_build_queue',arguments:{batchId:extra.batchId,action:'start'}});
+  const paused=await call('control_build_queue',{batchId:extra.batchId,action:'pause'});
+  if(paused.status==='paused'){
+    const taskId=job3.taskId;
+    const prompt=await modern('tasks/get',{taskId});
+    assert.equal(prompt.status,'input_required');
+    const key='queue-'+taskId;
+    assert.deepEqual(prompt.inputRequests[key].params.requestedSchema.properties.next.enum,['Leave paused','Try again']);
+    const reply=await modern('tasks/update',{taskId,inputResponses:{[key]:{action:'cancel'}}});
+    assert.equal(reply.resultType,'complete');
+    assert.equal((await call('get_build_queue',{batchId:extra.batchId,waitSeconds:0})).status,'paused');
+    await call('control_build_queue',{batchId:extra.batchId,action:'cancel',revision:taskId});
+    assert.equal((await modern('tasks/get',{taskId})).status,'cancelled');
+    console.log('Hosted demo prompt dismissal kept the queue paused. Explicit cancellation returned cancelled.');
+  }else console.log('Demo finished before the extra pause check',paused.status);
+} finally {
+  const metadata=await (await req('/.well-known/oauth-authorization-server')).json();
+  const endpoint=new URL(metadata.revocation_endpoint);
+  assert.ok(endpoint.origin===site);
+  const revoke=await req(endpoint.pathname,form({client_id,token:token.refresh_token,token_type_hint:'refresh_token'}));
+  assert.ok(revoke.ok,'Test grant revocation failed');
+}

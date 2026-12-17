@@ -211,6 +211,7 @@ export function privacyPage() {
     <p>Screeb may reuse inventory reads for up to five seconds when browsing or planning. Gear changes clear those results. To detect outdated game data, Screeb keeps change timestamps and expected item locations for up to one hour. Deleting your data clears these records.</p>
     <p>Screeb stores selected item IDs, source characters, sockets, presets, slots and progress for 15 minutes. For approved background batches it can retain plans, labels, results and timing measurements for up to one hour after starting. While running, it keeps an encrypted copy of the current Screeb access token to recheck permission. Pausing, stopping or finishing removes that copy. Deleting your data also clears these plans.</p>
     <h2>Reviewing loot</h2>
+    <p>For up to 30 days, Screeb keeps daily totals of queue outcomes, broad interruption reasons, retry counts and timing ranges to help diagnose delays. These totals exclude demo sessions, account and item identifiers, messages and build details.</p>
     <p>When a client checks for new gear, Screeb keeps a private inventory checkpoint containing item instance IDs and when it first saw them. Checkpoints expire after seven days without a refresh.</p>
     <h2>Delete your data</h2>
     <p><a href="/signin">Sign in with Bungie</a> and open <a href="/account">Manage Screeb data</a>. Clear loot history at any time, or choose Delete data and disconnect to clear history and revoke all Screeb connections. Screeb keeps a security timestamp for 31 days to reject old credentials.</p>
