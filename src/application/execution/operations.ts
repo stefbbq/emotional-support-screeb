@@ -42,6 +42,7 @@ export interface Operation {
   membershipId: string;
   selection: Selection;
   sources?: Record<string, string>;
+  socketHistory?: Record<string,number[]>;
   previousPlugs?: Record<string, number | null>;
   writes: Record<string, 'sent' | 'accepted'>;
   savedItems?: string[];

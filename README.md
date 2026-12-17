@@ -40,7 +40,7 @@ You need a Bungie.net account with a Destiny 2 character and an assistant that s
 
 Check the character and slot before approving. Equipping a build changes your current gear. Saving it takes a snapshot in the game. Later gear changes leave the saved snapshot alone. If Bungie is slow to show a save, ask your assistant to **verify the slot before trying again**.
 
-Screeb can prepare up to ten loadouts for one character. An approved batch continues after you close the chat. In [supported Claude chats](https://claude.com/changelog/background-mcp-tasks-come-to-claude-code-on-the-web), the final result comes back as a background task. Other assistants can check until Screeb confirms the save. If a chat stops monitoring, ask the same assistant to check progress, pause or cancel it. Completed changes stay in place, and the last build remains equipped.
+Screeb can plan a full 20-slot grid for one character. Review both groups of up to ten together, including vault moves and any overwrites. An approved batch continues after you close the chat. In [supported Claude chats](https://claude.com/changelog/background-mcp-tasks-come-to-claude-code-on-the-web), the final result comes back as a background task. Other assistants can check until Screeb confirms the save. If a chat stops monitoring, ask the same assistant to check progress, pause or cancel it. Completed changes stay in place, and the last build remains equipped.
 
 ### Permissions and privacy
 

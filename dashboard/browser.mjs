@@ -33,12 +33,15 @@ try {
   await page.mouse.move(8,8);
   await snap('desktop');
   await button('30 days').click();
-  assert.equal(await page.locator('tbody tr').count(),30);
+  const table=title=>page.locator('article.table').filter({hasText:title}).locator('tbody tr');
+  assert.equal(await table('Daily reports').count(),30);
+  assert.equal(await table('Where time goes').count(),7);
+  assert.match(await table('Where time goes').first().innerText(),/Socket changes/);
   await page.getByLabel('Timing metric').selectOption('saveConfirmationSeconds');
   await page.setViewportSize({width:375,height:812});
   await snap('mobile');
   await button('7 days').click();
-  assert.equal(await page.locator('tbody tr').count(),7);
+  assert.equal(await table('Daily reports').count(),7);
   await button('Usage').click();
   await page.getByText('Recent players',{exact:true}).waitFor();
   await snap('usage-mobile');

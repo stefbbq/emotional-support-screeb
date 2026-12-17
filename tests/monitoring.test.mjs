@@ -47,3 +47,16 @@ test('daily reports coalesce writes, retry unavailable KV and expire in 30 days'
   assert.equal(writes.length,1);
   assert.equal(rows.size,0);
 });
+
+test('operation time counts only new work across resumes and supports legacy rows',()=>{
+  const previous=counters(blocked);
+  const run=structuredClone(blocked);
+  run.metricBaseline=previous;
+  run.entries[1].timing={InsertSocketPlugFree:{calls:8,ms:24000,errors:1},backoff:{calls:1,ms:2000},secret:{calls:1}};
+  const old=attemptMetrics(blocked);
+  delete old.timing;
+  const row=mergeMetrics(old,attemptMetrics(run));
+  assert.deepEqual(row.timing.InsertSocketPlugFree,{calls:8,ms:24000,errors:1});
+  assert.equal(row.timing.backoff.calls,1);
+  assert.equal(row.timing.secret,undefined);
+});

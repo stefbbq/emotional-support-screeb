@@ -1,19 +1,20 @@
 import type { Operation } from '../execution/operations.ts';
 import type { BatchEntry } from './batch.ts';
 
-// Only extend observation when a timestamp proves we are looking at old
-// data. A missing acknowledgement or a genuine conflict keeps the usual
+// Extend observation for an older timestamp or a recognized prior socket.
+// A missing acknowledgement or a genuine conflict keeps the usual
 // no-progress budget. The next tick still runs all normal guards.
 export function staleReadBudget(entry: BatchEntry, op: Operation) {
   const observed = Date.parse(entry.freshness?.observed ?? '');
   const prior = Date.parse(entry.freshness?.latest ?? '');
   const write = entry.freshness?.lastWrite ?? op.submittedAt ?? op.lastWriteAt ?? 0;
   const stale = Number.isFinite(observed) && (observed < prior || observed < write);
+  if (op.socketHistory && entry.priorSocketRead) return 330000;
   if (!stale) return 90000;
   // Once a snapshot was sent, only readback may run, even on lost replies.
-  if (op.writes.save) return 300000;
+  if (op.writes.save) return 330000;
   if (Object.values(op.writes).includes('sent') || op.equips?.some(a=>a.items.some(i=>i.code!==1))) return 90000;
-  return 300000;
+  return 330000;
 }
 
 // Transitions are deterministic for a given observation and clock reading.

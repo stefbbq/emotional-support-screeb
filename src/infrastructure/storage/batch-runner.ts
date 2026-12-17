@@ -10,6 +10,7 @@ const key = 'buildQueue';
 const accessKey = 'buildQueueAccess';
 const signalKey = 'buildQueueStop';
 const minute = 60_000;
+type StoredAccess = { encrypted:string; grantId:string; expiresAt:number };
 type Signal = { id: string; run?: string; action: 'pause' | 'cancel' };
 
 // A short-lived encrypted reference to the original MCP access grant. Never persist
@@ -46,7 +47,7 @@ export class BatchRunner {
   constructor(private storage: DurableObjectStorage, private secret: string,
     private serialize: <T>(run: () => Promise<T>) => Promise<T>,
     private authorized: (since: number) => Promise<boolean>,
-    private resolve: (token: string, since: number) => Promise<BungieClient>,
+    private resolve: (token: string, since: number, verified?:(grantId:string, expiresAt:number)=>void) => Promise<BungieClient>,
     private report?: (metrics:QueueMetrics)=>void) {}
 
   async clear(tx: DurableObjectTransaction) {
@@ -94,6 +95,26 @@ export class BatchRunner {
     const check = async () => {
       if (!canWrite || !await this.authorized(since)) throw new Error('Gear permission is required.');
     };
+    // Only a newer, fully verified token from the original authorization can
+    // replace the running credential. Never renew a paused or superseded run.
+    const renew = async (b:Batch) => {
+      if (!token || !canWrite || b.status!=='running' || !b.run) return;
+      const old = await this.storage.get<string|StoredAccess>(accessKey);
+      if (!old || typeof old==='string' || await cipher(this.secret,b,old.encrypted,false)===token) return;
+      let replacement:StoredAccess | undefined;
+      const encrypted=await cipher(this.secret,b,token,true);
+      await this.resolve(token,since,(grantId,expiresAt)=>{
+        if (grantId===old.grantId && expiresAt>old.expiresAt) replacement={grantId,expiresAt,encrypted};
+      });
+      if (!replacement || !await this.authorized(since)) return;
+      await this.storage.transaction(async tx=>{
+        const active=await tx.get<Batch>(key);
+        const current=await tx.get<StoredAccess>(accessKey);
+        if (active?.status==='running' && active.id===b.id && active.run?.id===b.run?.id &&
+            active.since===since && active.expires>Date.now() && current?.encrypted===old.encrypted &&
+            !await tx.get(signalKey)) await tx.put(accessKey,replacement);
+      });
+    };
     const tools: BatchTools = {
       checkIdle: async () => {
         const b = await this.storage.get<Batch>(key);
@@ -104,6 +125,7 @@ export class BatchRunner {
         const deadline = Date.now() + waitSeconds * 1000;
         let version = this.generation;
         let b = await get(id);
+        await renew(b).catch(()=>{});
         const run = b.run?.id;
         while (b.status === 'running' && Date.now() < deadline && b.run?.id === run) {
           await this.changed(version,deadline-Date.now());
@@ -119,7 +141,10 @@ export class BatchRunner {
         const b = await this.storage.get<Batch>(key);
         if (b?.since===since && b.run?.id===id && b.expires>Date.now() && b.status==='running') {
           if (choice) return;
-          if (!cancel) return receipt(b);
+          if (!cancel) {
+            await renew(b).catch(()=>{});
+            return receipt(b);
+          }
           return (await tools.control(b.id,'cancel',id)).outcome;
         }
         const archive = 'receipt:'+since+':'+id;
@@ -145,13 +170,13 @@ export class BatchRunner {
           return answered;
         });
       },
-      preview: async (member, characterId, builds, keep) => this.serialize(async () => {
+      preview: async (member, characterId, builds, keep, nextBuilds) => this.serialize(async () => {
         await check();
         const old = await this.storage.get<Batch>(key);
         if (old && old.expires > Date.now() && (['running', 'paused'].includes(old.status) ||
             (old.since !== since && ['preview','blocked'].includes(old.status))))
           throw new Error('Finish or cancel the previous collection first.');
-        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since), keep).catch(error => {
+        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since), keep, undefined, nextBuilds).catch(error => {
           if (error instanceof PendingProfile) return { status:'waiting', reason:error.message, freshness:error.details, retryAfterMs:2000, snapshotSent:false };
           if (error instanceof PreviewBlocked) return error;
           throw error;
@@ -209,7 +234,7 @@ export class BatchRunner {
               await this.finish(b);
               return summary(b);
             }
-            const revised = await previewBatch(client,b.member,b.characterId,inputs,since,store,b.keep).catch(error=>{
+            const revised = await previewBatch(client,b.member,b.characterId,inputs.slice(0,10),since,store,b.keep,undefined,inputs.slice(10)).catch(error=>{
               if (error instanceof PreviewBlocked) return error;
               throw error;
             });
@@ -245,8 +270,9 @@ export class BatchRunner {
               throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.');
             b.vaultApproved = true;
           }
-          const access = await cipher(this.secret, b, token, true);
-          await this.resolve(token, since);
+          const encrypted = await cipher(this.secret, b, token, true);
+          let access:string|StoredAccess=encrypted;
+          await this.resolve(token, since, (grantId,expiresAt)=>{access={grantId,expiresAt,encrypted};});
           b.started ??= Date.now();
           b.metricBaseline = counters(b);
           b.run = { id:crypto.randomUUID(), created:Date.now(), updated:Date.now() };
@@ -349,9 +375,9 @@ export class BatchRunner {
       return s?.id === b.id && (!s.run || s.run===b.run?.id) ? s.action : undefined;
     };
     try {
-      const access = await this.storage.get<string>(accessKey);
+      const access = await this.storage.get<string|StoredAccess>(accessKey);
       if (!access || !await this.authorized(b.since)) throw new Error('Authorization expired.');
-      const token = await cipher(this.secret, b, access, false);
+      const token = await cipher(this.secret, b, typeof access==='string' ? access : access.encrypted, false);
       const client = await this.resolve(token, b.since);
       const plans = this.plans(b.since);
       plans.beforeWrite = async write => {

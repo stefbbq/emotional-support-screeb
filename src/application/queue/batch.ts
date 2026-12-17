@@ -16,7 +16,7 @@ export class PreviewBlocked extends Error {
 export type BatchInput = Omit<Selection, 'characterId'> & { label?: string };
 export type Action = 'start' | 'pause' | 'resume' | 'cancel' | 'skip' | 'revise';
 export interface BatchTools {
-  preview(member: Membership, characterId: string, builds: BatchInput[], keep?: string[]): Promise<unknown>;
+  preview(member: Membership, characterId: string, builds: BatchInput[], keep?: string[], nextBuilds?: BatchInput[]): Promise<unknown>;
   status(id?: string, waitSeconds?: number): Promise<ReturnType<typeof summary>>;
   control(id: string, action: Action, expectedRun?: string, approveVaultMoves?: boolean, replacement?: BatchInput): Promise<ReturnType<typeof summary>>;
   task(id: string, cancel: boolean, choice?:string): Promise<(ReturnType<typeof receipt> & {
@@ -36,6 +36,7 @@ export interface BatchEntry {
   proposedMoves?: VaultMove[];
   vaultReview?: boolean;
   recovery?: string;
+  priorSocketRead?: boolean;
   pendingSockets?: number; leastPending?: number;
   progressAt?: number; progressKey?: string;
   check?: { observed?: Operation['latestGear']; freshReads?: number; equips?: Operation['equips']; snapshotSent: boolean;
@@ -48,7 +49,8 @@ export interface Batch {
   status: 'preview' | 'running' | 'paused' | 'blocked' | 'completed' | 'cancelled';
   entries: BatchEntry[]; index: number; created: number; expires: number;
   version?: 2;
-  metricBaseline?: {confirmed:number; retries:number; stale:number};
+  secondBatchAt?: number;
+  metricBaseline?: {confirmed:number; retries:number; stale:number; timing?: Timings};
   keep?: string[];
   previousConfirmed?: number[];
   skipped?: number[];
@@ -59,10 +61,16 @@ export interface Batch {
 
 export async function previewBatch(base: BungieClient, member: Membership, characterId: string, builds: BatchInput[],
   since: number, store: OperationStorage, keep: string[] = [],
-  runtime = {now:Date.now, id:()=>crypto.randomUUID()}) {
+  runtime = {now:Date.now, id:()=>crypto.randomUUID()}, nextBuilds: BatchInput[] = []) {
   const explicit = validateDestinations(builds);
+  const boundary = builds.length;
+  if (nextBuilds.length) {
+    explicit.push(...validateDestinations(nextBuilds));
+    if (new Set(explicit).size !== explicit.length) throw new Error('Choose a different slot for each build.');
+    builds = [...builds, ...nextBuilds];
+  }
   const now = runtime.now();
-  const batch: Batch = { version:2, keep:[...keep], id: runtime.id(), member, characterId, since, status: 'preview', entries: [], index: 0,
+  const batch: Batch = { version:2, secondBatchAt:nextBuilds.length ? boundary : undefined, keep:[...keep], id: runtime.id(), member, characterId, since, status: 'preview', entries: [], index: 0,
     created: now, expires: now + 15 * 60_000, next: 0, previewTiming: {} };
   const profile = await measure(batch.previewTiming, 'profile', () => base.profile<GearProfile>(member, [...inventoryComponents, 206, 305,
     ...(builds.some(b => b.sockets.some(s => armorMod(s.plugHash))) ? [103,300,304] : [])],'approval'));
@@ -97,6 +105,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
   const displaced = new Set<string>();
   const protectedIds = new Set(keep);
   // Restore starting plugs when a later build omits the socket.
+  const history = new Map<string, Set<number>>();
   const originals = new Map<string, Map<number, number>>();
   for (const [i, input] of builds.entries()) {
     const slot = input.slot ?? slots.findIndex((r, n) => !occupied(r) && !taken.has(n + 1) && !explicit.includes(n + 1)) + 1;
@@ -145,9 +154,21 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       throw new Error('Build ' + (i + 1) + ' could not be previewed. ' + JSON.stringify(result).slice(0, 900));
     const changes = result.sockets.filter(s => !s.alreadyInstalled);
     for (const s of changes) {
+      const key = 'socket:' + s.itemId + ':' + s.socketIndex;
       const map = originals.get(s.itemId) ?? new Map<number, number>();
       if (!map.has(s.socketIndex) && s.previousPlug) map.set(s.socketIndex, s.previousPlug);
       originals.set(s.itemId, map);
+      if (s.previousPlug) {
+        const old = history.get(key) ?? new Set<number>();
+        old.add(s.previousPlug);
+        history.set(key,old);
+      }
+    }
+    // Execution reaches this operation only after all its predecessors were verified.
+    // History explains an old read, and never grants permission to write.
+    for (const [key,expected] of Object.entries(op.previousPlugs ?? {})) {
+      const prior = [...(history.get(key) ?? [])].filter(hash=>hash!==expected);
+      if (prior.length) (op.socketHistory ??= {})[key] = prior;
     }
     const label = input.label ?? describeStyle(op.presets!).name;
     for (const row of result.gear) if (row.replaces) displaced.add(row.replaces);
@@ -187,7 +208,7 @@ export function receipt(b: Batch) {
     question:vaultApproval && moves ? vaultQuestion(moves) : current.writes?.save ? 'Should I check the save again or leave it paused for now?' :
       'Should I try again or leave it paused for now?',
   } : undefined;
-  return { batchId:b.id, characterId:b.characterId, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
+  return { batchId:b.id, characterId:b.characterId, batches:b.secondBatchAt ? [b.entries.slice(0,b.secondBatchAt),b.entries.slice(b.secondBatchAt)].map(group=>group.map(e=>e.slot)) : undefined, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
     vaulted:b.entries.flatMap(e => (e.vaultMoves ?? []).filter(m => e.vaulted?.includes(m.itemId))
       .map(m => ({ slot:e.slot, itemId:m.itemId, name:m.name }))),
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),
@@ -207,7 +228,7 @@ export function summary(b: Batch) {
     p95: elapsed[Math.ceil(elapsed.length*0.95)-1] } : undefined;
   const outcome = receipt(b);
   const vaultMoveCount = b.entries.reduce((n,e) => n + (e.vaultMoves?.length ?? 0), 0);
-  return { durationMs, vaultMoveCount, requiresVaultApproval: !!outcome.decision?.vaultApproval || (!!vaultMoveCount && !b.vaultApproved), batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+  return { durationMs, batches:outcome.batches, vaultMoveCount, requiresVaultApproval: !!outcome.decision?.vaultApproval || (!!vaultMoveCount && !b.vaultApproved), batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
     outcome: b.started ? outcome : undefined, decision:outcome.decision, previousConfirmed:b.previousConfirmed, skippedSlots:b.skipped,
     ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
       nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
@@ -285,6 +306,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       entry.proposedMoves = result.problems.flatMap(p => 'suggestion' in p && p.suggestion ? [p.suggestion as VaultMove] : []);
     }
     entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
+    entry.priorSocketRead = 'priorSocketRead' in result && result.priorSocketRead===true;
     entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;
     const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
       ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
@@ -326,6 +348,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     }
   } catch (error) {
     recordWrites();
+    delete entry.priorSocketRead;
     if (op.writes.save) entry.stage = 'readback';
     else if (op.verifyOnly) entry.stage = 'verify';
     entry.check = { observed: op.latestGear, equips:op.equips, expectedIds:op.selection.itemIds,

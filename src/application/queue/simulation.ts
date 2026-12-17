@@ -23,8 +23,19 @@ export async function measure<T>(timing: Timings, stage: string, run: () => Prom
 // Time actual requests without recording credentials, paths, item IDs or payloads.
 export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string,stale?:boolean)=>void,
   staleAttempt = 0) {
+  // Each execution slice uses one definition per hash. A failed or absent
+  // response cannot poison the next lookup, even in the same slice.
+  const definitions=new Map<string,Promise<Definition|undefined>>();
   return composeClient(base,{
-    definition: (type,hash) => measure(timing,'definition',() => base.definition(type,hash)),
+    definition(type,hash) {
+      const key=type+':'+hash;
+      const found=definitions.get(key);
+      if (found) return found;
+      const lookup=measure(timing,'definition',()=>base.definition(type,hash));
+      definitions.set(key,lookup);
+      void lookup.then(value=>{if (!value) definitions.delete(key);},()=>definitions.delete(key));
+      return lookup;
+    },
     loadoutPresets: () => measure(timing,'presets',() => base.loadoutPresets()),
     profile<T>(m: Membership, c: number[], intent?: 'approval' | 'observe') {
       // Preserve the original request and error budget. Replace a scheduled

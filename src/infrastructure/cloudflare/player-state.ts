@@ -18,7 +18,7 @@ const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
 export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOURCE: string; ONBOARDING_SESSION_KEY: string }> extends DurableObject<Env> {
   private queue: Promise<void> = Promise.resolve();
   protected readonly definitions: DefinitionCache = new Map();
-  protected abstract resolveBatch(token: string, since: number): Promise<BungieClient>;
+  protected abstract resolveBatch(token: string, since: number, verified?:(grantId:string, expiresAt:number)=>void): Promise<BungieClient>;
   private readonly cache = playerReads();
   private readonly platforms = new Map<number,string>();
   protected abstract reportCall(call:UsageCall,since:number): Promise<void>;
@@ -40,7 +40,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     };
   }
   private readonly runner = new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
-    run => this.serialize(run), since => this.authorized(since), async (token, since) => profileReaders(await this.resolveBatch(token, since),this.cache,this.evidence(since),String(since)).fresh,
+    run => this.serialize(run), since => this.authorized(since), async (token, since, verified) => profileReaders(await this.resolveBatch(token, since, verified),this.cache,this.evidence(since),String(since)).fresh,
     metrics => this.ctx.waitUntil(this.reportMetrics(metrics).catch(()=>{ console.warn('Queue metrics unavailable'); })));
 
   protected abstract reportMetrics(metrics:QueueMetrics): Promise<void>;

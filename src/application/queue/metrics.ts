@@ -1,12 +1,20 @@
 import type { Batch, BatchEntry } from './batch.ts';
 
+const stages=['execution','backoff','profile','readback','item','TransferItem','EquipItems','InsertSocketPlugFree','SnapshotLoadout'] as const;
+function operations() {
+  return Object.fromEntries(stages.map(k=>[k,{calls:0,ms:0,errors:0}])) as Record<typeof stages[number],{calls:number;ms:number;errors:number}>;
+}
+const fields=['calls','ms','errors'] as const;
 // One attempt per start/resume. Capture a baseline because entries survive resumes.
 export function counters(b: Batch) {
-  return b.entries.reduce((total,e) => ({
+  const timing=operations();
+  for (const e of b.entries) for (const k of stages) for (const field of fields)
+    timing[k][field]+=e.timing[k]?.[field] ?? 0;
+  return {timing,...b.entries.reduce((total,e) => ({
     confirmed:total.confirmed + Number(e.status==='confirmed'),
     retries:total.retries + (e.timing.backoff?.calls ?? 0),
     stale:total.stale + ['profile','readback','item'].reduce((n,key)=>n+(e.timing[key]?.staleReads ?? 0),0),
-  }),{confirmed:0,retries:0,stale:0});
+  }),{confirmed:0,retries:0,stale:0})};
 }
 
 function category(e: BatchEntry|undefined, reason='') {
@@ -25,6 +33,7 @@ const bounds=[2,5,10,20,30,60,90,120,180,300,600,1800,3600];
 const bucket=(ms:number)=>bounds.findIndex(n=>ms<=n*1000);
 export function emptyMetrics() {
   return {
+    timing:operations(),
     runs:{completed:0,paused:0,cancelled:0,blocked:0},
     interruptions:{capacity:0,profile:0,freshness:0,authorization:0,throttle:0,sockets:0,equipment:0,player:0,other:0},
     confirmed:0,retries:0,stale:0,
@@ -40,6 +49,9 @@ export function attemptMetrics(b:Batch) {
   if (b.status==='blocked' || b.status==='paused') row.interruptions[category(b.entries[b.index],b.reason)]++;
   const baseline=b.metricBaseline ?? {confirmed:0,retries:0,stale:0};
   const now=counters(b);
+  for (const k of stages) for (const field of fields) {
+    row.timing[k][field]=Math.max(0,now.timing[k][field]-(b.metricBaseline?.timing?.[k]?.[field] ?? 0));
+  }
   for (const key of ['confirmed','retries','stale'] as const) row[key]=Math.max(0,now[key]-baseline[key]);
   for (const e of b.entries.filter(e=>e.status==='confirmed').slice(baseline.confirmed)) {
     if (e.ended===undefined) continue;
@@ -63,6 +75,8 @@ export function mergeMetrics(a:QueueMetrics,b:QueueMetrics) {
       values[key]=sum((left as Record<string,number>)[key],(right as Record<string,number>)[key]);
     }
   }
+  for (const k of stages) for (const field of fields)
+    out.timing[k][field]=sum(a.timing?.[k]?.[field],b.timing?.[k]?.[field]);
   merge(out.runs,a.runs,b.runs);
   merge(out.interruptions,a.interruptions,b.interruptions);
   merge(out.slotSeconds,a.slotSeconds,b.slotSeconds);

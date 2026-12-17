@@ -210,7 +210,7 @@ test('a destination filled between execution and deposit cancels the move',async
   assert.deepEqual(actions,[]);
 });
 
-function simulateRunner(f,batch) {
+function simulateRunner(f,batch,resolve=async()=>f.client) {
   const rows = new Map([['buildQueue',structuredClone(batch)]]);
   for (const [id,value] of f.db) rows.set('plan:1:'+id,value);
   let alarm=null;
@@ -223,7 +223,7 @@ function simulateRunner(f,batch) {
     getAlarm:async()=>alarm,setAlarm:async v=>{alarm=v;},
   };
   const reports=[];
-  const create=()=>new BatchRunner(storage,Buffer.alloc(32).toString('base64url'),run=>run(),async()=>true,async()=>f.client,delta=>reports.push(delta));
+  const create=()=>new BatchRunner(storage,Buffer.alloc(32).toString('base64url'),run=>run(),async()=>true,resolve,delta=>reports.push(delta));
   const runner=create();
   const tools=runner.tools(1,f.client,'demo',true);
   const tick=async(restart=false)=>{
@@ -603,4 +603,28 @@ test('only the first terminal receipt emits metrics and reviewer sessions are ex
     assert.equal(reports.length,review?0:1);
     if (!review) assert.equal(reports[0].runs.completed,1);
   }
+});
+
+test('only a newer token for the running grant survives a restart, never a different grant or a downgrade',async()=>{
+  const f=fixture(3);
+  const {batch}=await f.preview([build(3,10)]);
+  const seen=[];
+  const {tools,runner,rows,tick}=simulateRunner(f,batch,async(token,since,verified)=>{
+    seen.push(token);
+    verified?.(token==='foreign'?'other':'original',{demo:1,newer:2,foreign:3}[token]);
+    return f.client;
+  });
+  const {outcome}=await tools.control(batch.id,'start');
+  const access=()=>rows.get('buildQueueAccess');
+  await runner.tools(1,f.client,'foreign',true).status();
+  assert.equal(access().expiresAt,1);
+  await runner.tools(1,f.client,'newer',false).status();
+  assert.equal(access().expiresAt,1);
+  await runner.tools(1,f.client,'newer',true).task(outcome.run.id,false);
+  await tools.status();
+  assert.equal(access().expiresAt,2);
+  assert.equal(JSON.stringify(access()).includes('newer'),false);
+  await tick(true);
+  assert.equal(seen.at(-1),'newer');
+  assert.equal(access(),undefined);
 });

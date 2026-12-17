@@ -221,7 +221,8 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.ok((await change(790664810)).complete);
   const demo = await login({ allowGear: 'on' });
   const setsToSave = [sets.options[0].selection, { ...target, itemIds: original, sockets: [] }];
-  const batch = await call(demo, 'preview_build_queue', { ...target, builds: setsToSave });
+  const batch = await call(demo, 'preview_build_queue', { ...target, builds: setsToSave.slice(0,1),nextBuilds:setsToSave.slice(1) });
+  assert.deepEqual(batch.batches,[[2],[3]]);
   assert.deepEqual(batch.preview.map(r => r.slot), [2, 3]);
   assert.deepEqual(await equipped(demo), original);
   assert.ok(batch.preview[1].changes.some(c => c.itemId === '1005' && c.plugHash === 1285086138));

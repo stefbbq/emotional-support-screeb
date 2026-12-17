@@ -63,6 +63,24 @@ export async function planBuildSockets(client: BungieClient, membership: Members
     const definition = hash ? await client.definition(itemDefinition, hash) : undefined;
     return [id, { item, definition }] as const;
   })));
+  // Check the raw observations before eligibility or energy calculations can
+  // turn a prior build's sockets into a misleading permanent refusal.
+  let lagging: string | undefined;
+  const history = journal?.data.socketHistory;
+  if (history) for (const c of changes) {
+    const key=socketKey(c);
+    const prior=history[key];
+    if (!prior?.length) continue;
+    const before=journal!.data.previousPlugs?.[key];
+    const item=loaded.get(c.itemId)?.item.sockets?.data?.sockets[c.socketIndex]?.plugHash;
+    const gear=profile.itemComponents?.sockets?.data?.[c.itemId]?.sockets[c.socketIndex]?.plugHash;
+    const old=(hash?:number|null)=>hash && hash!==before && hash!==c.plugHash && prior.includes(hash);
+    if (old(item) || old(gear) || (item!=null && gear!=null && item!==gear &&
+        (prior.includes(item) || prior.includes(gear)))) {
+      lagging='An earlier build is still visible on item '+c.itemId+', socket '+c.socketIndex+'. Checking again.';
+      break;
+    }
+  }
   const seen = new Set<string>();
   const plan = [];
   const problems = [];
@@ -75,7 +93,15 @@ export async function planBuildSockets(client: BungieClient, membership: Members
     const sent = journal.data.writes[key];
     if (!sent) continue;
     const socket = loaded.get(change.itemId)?.item.sockets?.data?.sockets[change.socketIndex];
-    if (!socket || socket.plugHash === change.plugHash) continue;
+    if (socket?.plugHash === change.plugHash) {
+      if (sent==='sent' && journal.data.batchId) journal.data.writes[key]='accepted';
+      continue;
+    }
+    if (!socket) {
+      pending.push({ ...change, sent });
+      deferred.add(change.itemId);
+      continue;
+    }
     if (journal.data.previousPlugs?.[key] !== (socket.plugHash ?? null)) {
       problems.push({ ...change, reason: 'The socket now holds a different plug than the preview or requested change. Preview again.' });
       continue;
@@ -144,7 +170,14 @@ export async function planBuildSockets(client: BungieClient, membership: Members
   }
   // Free energy before spending it. Preserve the order of prerequisite subclass plugs.
   plan.sort((a, b) => (a.mod?.delta ?? 0) - (b.mod?.delta ?? 0));
-  return { ready: problems.length === 0, plan, problems, pending, armor };
+  if (history) for (const p of plan) {
+    if (p.alreadyInstalled || p.canInsert!==false || p.failureIndexes?.length!==1 || p.failureIndexes[0]!==1 ||
+        !history[socketKey(p)]?.includes(p.plugHash)) continue;
+    const sockets=loaded.get(p.itemId)?.item.sockets?.data?.sockets;
+    if (sockets && !sockets.some(s=>s.plugHash===p.plugHash))
+      lagging='Rechecking availability of a previous selection on '+(p.name ?? p.itemId)+', socket '+p.socketIndex+'.';
+  }
+  return { ready: problems.length === 0, plan, problems, pending, armor, lagging };
 }
 
 export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,

@@ -11,16 +11,18 @@ const selection = z.object({
   appearance:appearance.optional(), slot:slotNumber.optional(), overwrite:z.boolean().default(false)
 }).strict();
 
+const group=z.array(selection.extend({characterId:characterId.optional()})).min(1).max(10);
+
 export function registerQueue(server:McpServer, client:Pick<BungieClient,'membership'>, batch:BatchTools,
   review:boolean, nativeTasks:boolean) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   server.registerTool('preview_build_queue', {
-    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character without changing game state. Background execution handles stale reads automatically once approved and started. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Show each vault move and obtain approval. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
-    inputSchema: { membershipId, characterId, keepOnCharacter: z.array(id).max(100).optional()
-      .describe('Instance IDs to exclude from proposed vault moves.'), builds: z.array(selection.extend({characterId:characterId.optional()})).min(1).max(10) }, annotations: { ...write, title: 'Preview a loadout collection' },
+    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character. For a full grid include up to ten more in nextBuilds. Both batches are planned together and run in order under one approval. Background execution handles stale reads automatically once approved and started. Each build includes item IDs, socket choices and mods. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Show each vault move and obtain approval. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
+    inputSchema: { membershipId, characterId, nextBuilds:group.optional(), keepOnCharacter: z.array(id).max(100).optional()
+      .describe('Instance IDs to exclude from proposed vault moves.'), builds: group }, annotations: { ...write, title: 'Preview a loadout collection' },
   }, (args) => respond(async () => {
-    if (args.builds.some(b => b.characterId && b.characterId !== args.characterId)) throw new Error('Choose one character per collection.');
-    return batch.preview(await client.membership(args.membershipId), args.characterId, args.builds, args.keepOnCharacter);
+    if ([...args.builds,...(args.nextBuilds ?? [])].some(b => b.characterId && b.characterId !== args.characterId)) throw new Error('Choose one character per collection.');
+    return batch.preview(await client.membership(args.membershipId), args.characterId, args.builds, args.keepOnCharacter, args.nextBuilds);
   }));
 
   const waitSeconds = z.number().int().min(0).max(20).optional()

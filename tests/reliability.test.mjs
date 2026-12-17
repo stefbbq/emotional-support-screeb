@@ -400,7 +400,7 @@ test('Hunter preview restores the original aspect after Gyrfalcon without unlock
   assert.deepEqual(calls,[]);
 });
 
-test('two old inventory views after Exotic release recover using a fresh complete view without replay',async()=>{
+test('per-item release acknowledgement skips stale intermediate inventory and verifies before saving',async()=>{
   const {client,calls,preview,step}=fixture();
   const {batch}=await preview();
   const profile=client.profile.bind(client);
@@ -414,13 +414,9 @@ test('two old inventory views after Exotic release recover using a fresh complet
     return v;
   };
   await step(batch);
-  await step(batch);
-  assert.deepEqual(calls,[['4']]);
-  assert.equal(batch.entries[0].timing.profile.staleReads,2);
-  const resumed=structuredClone(batch);
-  await step(resumed);
-  assert.equal(resumed.status,'completed');
-  assert.equal(new Set(seen).size,3);
+  assert.equal(batch.status,'completed');
+  assert.deepEqual(seen,[]);
+  assert.ok(batch.entries[0].timing.profile.calls>=2);
   assert.deepEqual(calls,[['4'],['3'],'save 1']);
 });
 

@@ -1,3 +1,4 @@
+import {armorMod} from '../../src/domain/builds/mods.ts';
 import assert from 'node:assert/strict';
 import { BungieThrottle, BungieRejection } from '../../src/domain/game.ts';
 import { playerReads, profileReaders } from '../../src/infrastructure/cache/player-reads.ts';
@@ -9,7 +10,7 @@ function random(seed) {
   return max=>{ x^=x<<13; x^=x>>>17; x^=x<<5; return (x>>>0)%max; };
 }
 
-export function simulator(account,seed,tick,{faults=[],maxLag=6000}={}) {
+export function simulator(account,seed,tick,{faults=[],maxLag=6000,socketMs,historyLimit=16,splitItems=false,returnItem=false}={}) {
   const {state,definitions,details}=account;
   const pick=random(seed), pending=new Set(faults);
   const commits=[], events=[], replicas=new Map(), history=[];
@@ -19,7 +20,7 @@ export function simulator(account,seed,tick,{faults=[],maxLag=6000}={}) {
   const table=(rows,key)=>({data:Object.fromEntries(Object.entries(rows).map(([id,value])=>[id,{[key]:value}]))});
   function publish(kind) {
     history.push({at:Date.now(),state:clone(state),kind});
-    if (history.length>16) history.shift();
+    if (history.length>historyLimit) history.shift();
   }
   publish('initial');
   const fire=name=>{
@@ -42,6 +43,16 @@ export function simulator(account,seed,tick,{faults=[],maxLag=6000}={}) {
     const latest=history.at(-1);
     return {data:snapshot.state,mint:iso(snapshot===latest?Date.now():snapshot.at)};
   }
+  function itemDetails(s,id) {
+    const item=[...s.vault,...Object.values(s.carried).flat(),...Object.values(s.worn).flat()].find(i=>i.itemInstanceId===id);
+    const row=clone({...details[id],item:{data:item},sockets:{data:{sockets:s.plugs[id].map(plugHash=>({plugHash,isEnabled:true}))}}});
+    const energy=row.instance.data.energy;
+    if (energy) {
+      energy.energyUsed=s.plugs[id].reduce((sum,h)=>sum+(armorMod(h)?.cost??0),0);
+      energy.energyUnused=energy.energyCapacity-energy.energyUsed;
+    }
+    return row;
+  }
   const base={
     membership:async()=>({membershipId:'99',membershipType:3}),
     catalogVersion:async()=>undefined,
@@ -56,16 +67,18 @@ export function simulator(account,seed,tick,{faults=[],maxLag=6000}={}) {
         ...(has(201)&&{characterInventories:table(s.carried,'items')}),
         ...(has(205)&&{characterEquipment:table(s.worn,'items')}),
         ...(has(206)&&{characterLoadouts:table(s.slots,'loadouts')}),
-        ...(has(305)&&{itemComponents:{sockets:{data:Object.fromEntries(Object.entries(s.plugs)
+        ...(has(305)&&{itemComponents:{
+          ...(has(300)&&{instances:{data:Object.fromEntries(s.worn['1'].map(({itemInstanceId:id})=>[id,itemDetails(s,id).instance.data]))}}),
+          ...(has(310)&&{reusablePlugs:{data:Object.fromEntries(s.worn['1'].map(({itemInstanceId:id})=>[id,details[id].reusablePlugs.data]))}}),
+          sockets:{data:Object.fromEntries(Object.entries(s.plugs)
           .map(([id,p])=>[id,{sockets:p.map(plugHash=>({plugHash,isEnabled:true}))}]))}}})});
     },
     async item(_,id,components) {
-      const {data:s}=view('item:'+components.join(','));
-      const item=[...s.vault,...Object.values(s.carried).flat(),...Object.values(s.worn).flat()].find(i=>i.itemInstanceId===id);
-      return clone({...details[id],item:{data:item},sockets:{data:{sockets:s.plugs[id].map(plugHash=>({plugHash,isEnabled:true}))}}});
+      const {data:s}=view('item:'+components.join(',')+(splitItems?':'+id:''));
+      return itemDetails(s,id);
     },
     async request(path,body) {
-      tick(25+pick(100));
+      tick(body.plug && socketMs ? socketMs : 25+pick(100));
       const action=path.split('/').at(-2);
       if (fire('throttle')) throw new BungieThrottle('Slow down',3000);
       const {characterId:character,itemId:id}=body;
@@ -94,7 +107,10 @@ export function simulator(account,seed,tick,{faults=[],maxLag=6000}={}) {
       } else if (action==='InsertSocketPlugFree') {
         if (!details[id].reusablePlugs.data.plugs[body.plug.socketIndex].some(p=>p.canInsert && p.plugItemHash===body.plug.plugItemHash))
           throw new BungieRejection('Locked plug',1655);
-        state.plugs[id][body.plug.socketIndex]=body.plug.plugItemHash;
+        const next=state.plugs[id].with(body.plug.socketIndex,body.plug.plugItemHash);
+        if(next.reduce((n,h)=>n+(armorMod(h)?.cost??0),0)>10) throw new BungieRejection('Energy exceeded',1655);
+        state.plugs[id]=next;
+        if(returnItem) result={item:itemDetails(state,id)};
       } else if (action==='SnapshotLoadout') {
         state.slots[character][body.loadoutIndex]={...body,items:worn.map(({itemInstanceId})=>
           ({itemInstanceId,plugItemHashes:[...state.plugs[itemInstanceId]]}))};

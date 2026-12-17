@@ -1,6 +1,6 @@
 {
   "name": "emotional-support-screeb",
-  "version": "0.9.9",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -17,6 +17,7 @@
     "dashboard": "node scripts/dashboard.mjs",
     "test:dashboard": "node --experimental-transform-types dashboard/browser.mjs",
     "test:coverage": "node scripts/check.mjs coverage",
+    "soak:grids": "node scripts/grid-soak.mjs",
     "soak": "node scripts/check.mjs soak",
     "check:release": "node scripts/check.mjs",
     "test:model": "node --experimental-transform-types scripts/conversations.mjs",

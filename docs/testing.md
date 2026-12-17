@@ -9,6 +9,7 @@ Use Node 24, run `npm ci`, then `npm ci --prefix dashboard`. All commands run fr
 | `npm test` | Worker dry run and the Node test suite including Miniflare, the default 32 seeds and the veteran grid |
 | `npm run test:coverage` | TypeScript, dry run and tests with minimum coverage of 80% lines, 75% branches and 80% functions |
 | `npm run soak` | 2,000 seeded queue scenarios plus the larger account and slow-replica tests |
+| `npm run soak:grids` | 2,000 twenty-slot grids with up to twelve parallel workers. Pass a smaller count with `npm run soak:grids -- 32` |
 | `npm run check:release` | Coverage gate followed by the soak |
 
 Node measures loaded TypeScript modules under `src`. The bundled Worker runs in a separate Miniflare process. Its HTTP and OAuth assertions count as tests but its execution does not contribute to those percentages.
@@ -29,6 +30,10 @@ In PowerShell, set `$env:SCREEB_SEED='417'` and `$env:SCREEB_SEEDS='1'` before t
 
 The 2,000 runs vary delays and combinations of stale timestamps, failed reads, throttles, partial equips and lost acknowledgments. Each uses one build. Separate cases cover a competing inventory change, a locked plug, a 140-second save delay and two successive ten-build previews on three characters with 1,297 vault items, duplicate rolls, mixed armor generations, full bags and existing slots. These are simulated timings. They cannot establish Bungie's live latency.
 
+The release check includes 16 full grids in addition to the single-build seeds. Each grid exercises a linked preview, 20 distinct copies of one weapon, one approved overwrite, five shared armor pieces, 420 socket changes and one lost response. The simulated insert latency is 2.6 seconds, with independent replicas up to five seconds behind. Every slot must match exactly, including mods. The test compares outgoing moves with the approvals, checks for duplicate saves and requires a simulated p95 below 90 seconds. Each parallel shard enforces the same checks.
+
+Separate reconstructions use invented IDs and timings based on player reports. They cover a stale duplicate restriction on an aspect restored in slot 10, a timed-out item lookup, a dropped save response with five minutes of replication lag, and conflicting readings on shared armor. These are hypotheses tested against the queue, not recordings of player data.
+
 ## Conversation checks
 
 CI tests the scoring rules and real queue receipts against both safe and unsafe examples. To also run inference, sign in to Wrangler with Workers AI access and run `npm run test:model`. This can incur inference charges. The default model is `@cf/openai/gpt-oss-120b`. Set `SCREEB_MODEL` to another Workers AI chat model supporting JSON output to compare it.
@@ -48,6 +53,8 @@ Open [Queue health](https://emotional-support-screeb.stefbbq.workers.dev/dashboa
 The SolidStart app is prerendered by `npm run dashboard`. The build copies only the static page, font license and client assets into the Worker's public directory. Run `npm run test:dashboard` after building. The browser test uses Edge by default or Chrome with `BROWSER_CHANNEL=chrome`. All requests in the test are intercepted locally.
 
 For self-hosting, store the lowercase SHA-256 hex digest of the operator's numeric Destiny `primaryMembershipId` from the account tool, encoded as UTF-8 without a newline, at `ops:dashboard:owner:v1` in your private `OAUTH_KV` namespace. Keep the membership ID and its digest out of Git. Omit or delete this key to disable production access. Sessions without a primary membership cannot access the reports.
+
+The operation table shows aggregate calls, errors and elapsed time by type for runs recorded since 0.10.0. Parallel requests overlap. Scheduled waits count planned delays, so they may differ from time spent waiting for the Worker alarm. Older reports contribute no operation data.
 
 The same-origin `GET /api/queue-reports` endpoint returns only 30 UTC days of allowlisted numeric fields and marks missing reports as null. The date selector recalculates completion from the total number of completed runs and attempts. The daily CSV download leaves missing dates blank. The latest UTC day can be partial.
 

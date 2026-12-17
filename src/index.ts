@@ -71,12 +71,13 @@ export class PlayerState extends PlayerBase<Env> {
     return super.alarm();
   }
 
-  protected async resolveBatch(token: string, since: number) {
+  protected async resolveBatch(token: string, since: number, verified?:(grantId:string, expiresAt:number)=>void) {
     const auth = await getOAuthApi(providerOptions(this.env), this.env).unwrapToken<AccessProps>(token);
     if (!auth || !auth.scope.includes(write) || !auth.scope.includes(read) ||
         ![auth.audience].flat().includes(this.env.MCP_RESOURCE) || auth.expiresAt * 1000 < Date.now() + 15000 ||
         !this.env.PLAYER_STATE.idFromName(auth.userId).equals(this.ctx.id) ||
         auth.grant.props.authorizedAt !== since || !await this.authorized(since)) throw new Error('Invalid batch authorization.');
+    verified?.(auth.grantId,auth.expiresAt);
     const props = auth.grant.props;
     if (props.review) {
       if (!validReviewGrant(this.env, auth.userId, props)) throw new Error('Review expired.');

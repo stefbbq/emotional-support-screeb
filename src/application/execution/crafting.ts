@@ -19,7 +19,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const writes = journal.data.writes;
   const expected = { itemIds, sockets };
   const blocked = (stage: string, reason: string) => ({ status: 'blocked', stage, reason, writes });
-  const waiting = (stage: string, pendingSockets = 0, detail?: string) => ({
+  const waiting = (stage: string, pendingSockets = 0, detail?: string, priorSocketRead = false) => ({
+    priorSocketRead,
     status: 'continue', stage, slot, waitingForReadback: true, retryAfterMs: 2000, pendingSockets,
     remainingSockets: sockets.filter(s => !writes[socketKey(s)] &&
       journal.data.previousPlugs?.[socketKey(s)] !== s.plugHash).length,
@@ -31,7 +32,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const waitingOnSockets = (verification?: Awaited<ReturnType<typeof checkEquipped>>) =>
     verification && !verification.missingItems.length && !verification.inactiveSockets.length &&
     verification.wrongSockets.length && verification.wrongSockets.every(s =>
-      writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] === s.observed);
+      (writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] === s.observed) ||
+      (s.observed!==null && journal.data.socketHistory?.[socketKey(s)]?.includes(s.observed)));
   const save = async (initial?: GearProfile) => {
     const result = await saveBuild(client, membership, characterId, slot!, overwrite, expected, journal, initial);
     if (result.outcome === 'waiting') return waiting('verify', 0, result.reason);
@@ -39,7 +41,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
         result.verification.inactiveSockets.every(s => writes[socketKey(s)]))
       return waiting('verify', result.verification.inactiveSockets.length, 'Checking whether the inserted sockets are active. No snapshot sent.');
     if (!writes.save && result.outcome === 'failed' && waitingOnSockets(result.verification))
-      return waiting('verify', result.verification!.wrongSockets.length);
+      return waiting('verify', result.verification!.wrongSockets.length, undefined,
+        result.verification!.wrongSockets.some(s=>s.observed!=null && journal.data.socketHistory?.[socketKey(s)]?.includes(s.observed)));
     return { status: result.outcome === 'confirmed' ? 'saved' : result.outcome === 'failed' ? 'blocked' : result.outcome,
       stage: 'save', ...result };
   };
@@ -189,13 +192,14 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems, proposedMoves:equipment.proposedMoves };
   const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
+  if (prepared.lagging) return waiting('sockets',0,prepared.lagging,true);
   if (!prepared.ready) return { status: 'blocked', stage: 'sockets', reason: socketProblem(prepared), armor: prepared.armor, problems: prepared.problems };
   const conflict = checkSocketSources(prepared,profile);
   if (conflict) return conflict;
   journal.data.previousPlugs ??= Object.fromEntries(prepared.plan.map(p => [socketKey(p), p.previousPlug]));
   const unavailable = prepared.plan.filter(p => p.canInsert === false && !p.alreadyInstalled);
   if (unavailable.length) return { status: 'blocked', stage: 'sockets', unavailable,
-    reason: 'Bungie reports blocked options. Check unlocks or apply prerequisites separately and inspect again.' };
+    reason: socketProblem(prepared) };
   if (preview) {
     if (planning && journal.data.batchId) journal.data.vaultMoves = equipment.vaultMoves;
     const reserved = new Set((await journal.recent()).map(op => op.selection.slot));
@@ -275,6 +279,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
 
   async function finishSockets(prepared:Awaited<ReturnType<typeof planBuildSockets>>, profile:GearProfile, needsEquip:boolean) {
+    if (prepared.lagging) return waiting('sockets',0,prepared.lagging,true);
     if (!prepared.ready || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false))
       return { ...blocked('sockets', socketProblem(prepared)), problems: prepared.problems };
     const conflict = checkSocketSources(prepared,profile);

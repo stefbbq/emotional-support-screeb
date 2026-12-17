@@ -143,7 +143,10 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
       transfers.push({ itemId: item.itemInstanceId, to: characterId });
       await delay(250);
     }
-    if (log.data.batchId && transfers.length) {
+    // A successful withdrawal into a free slot has no outgoing dependency.
+    // Keep a full reconciliation barrier for deposits and cross-character hops.
+    const withdrawalsOnly=transfers.every(t=>t.to===characterId && log.data.writes['transfer:'+t.itemId]==='accepted');
+    if (log.data.batchId && transfers.length && !withdrawalsOnly) {
       const updated = await client.profile<GearProfile>(membership,[...inventoryComponents,206,305]);
       const after = listOwned(updated);
       const pending = (reason:string) => ({ complete:false, pending:true, plan, transfers, reason });
@@ -166,6 +169,13 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
     }
     const result = await sendEquipment(client, membership, characterId, plan, release, log);
     if (!result.complete || !release.length) return { ...result, plan, transfers };
+    // Every release must have a positive per-instance result. Advance the
+    // approved working set only. The independent save guard still reads Bungie.
+    if (log.data.batchId && release.every(id=>result.results.some(i=>i.itemId===id && i.code===1))) {
+      const working = plan.map(p=>release.includes(p.itemId) ? {...p, from:'equipped'} : p);
+      const rest = await sendEquipment(client, membership, characterId, working, [], log);
+      return {...rest, plan, transfers, results:[...result.results, ...rest.results]};
+    }
     const after = await client.profile<GearProfile>(membership, log.data.batchId ? [...inventoryComponents,206,305] : inventoryComponents);
     const slots = observation(after, characterId).slots;
     if (!release.every(id => slots[plan.find(p => p.itemId === id)!.slot] === id))

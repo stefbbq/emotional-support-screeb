@@ -3,6 +3,22 @@ import { Usage } from '../usage';
 import { Activity, Icon, Interruptions, Outcomes, Timing, Totals } from '../charts';
 import { aggregate, count, dateLabel, example, outcomes, type Day, type Feed } from '../model.ts';
 
+function Operations(p:{stats:ReturnType<typeof aggregate>}) {
+  const labels={profile:'Inventory & gear',item:'Item details',TransferItem:'Transfers',EquipItems:'Equips',
+    InsertSocketPlugFree:'Socket changes',SnapshotLoadout:'Loadout saves',readback:'Save checks'};
+  const rows=()=> (Object.keys(labels) as (keyof typeof labels)[]).map(k=>({
+    label:labels[k],...p.stats.timing[k]
+  })).filter(r=>r.calls).sort((a,b)=>b.ms-a.ms);
+  const seconds=(ms:number)=>(ms/1000).toLocaleString('en-US',{maximumFractionDigits:1})+'s';
+  return <Show when={rows().length}><article class="table">
+    <div class="heading"><h2>Where time goes</h2></div>
+    <p>{seconds(p.stats.timing.execution.ms)} executing builds and {seconds(p.stats.timing.backoff.ms)} in scheduled waits. Request times can overlap.</p>
+    <div class="overflow"><table><thead><tr><th>Operation</th><th>Calls</th><th>Mean time</th><th>Total time</th><th>Errors</th></tr></thead>
+      <tbody><For each={rows()}>{r=><tr><th>{r.label}</th><td>{count(r.calls)}</td><td>{count(Math.round(r.ms/r.calls))} ms</td>
+        <td>{seconds(r.ms)}</td><td>{count(r.errors)}</td></tr>}</For></tbody></table></div>
+  </article></Show>;
+}
+
 function DailyTable(p:{days:Day[],sample:boolean}) {
   function download() {
     const csv=['UTC date,Completed,Paused,Blocked,Cancelled,Confirmed slots,Retries,Stale reads',
@@ -124,6 +140,7 @@ export default function Dashboard() {
             <p>Retries count scheduled waits. Stale reads count rejected observations. Slot time includes pauses. Save time includes time until the next check. Percentiles show the upper end of the recorded time range.</p>
             <p>Reports cover up to 30 UTC days. This page checks every two minutes while open. New results can take a few minutes to reach the dashboard.</p>
           </details>
+          <Operations stats={stats()}/>
           <DailyTable days={days()} sample={!!sample()}/>
         </Show>
         </Show>

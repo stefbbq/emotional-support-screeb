@@ -81,6 +81,9 @@ try {
   console.log('Hosted simulated discovery, armor and progression tests passed.');
   const choice=(await call('compare_builds',{...target,goal:'support',subclass:'Solar'})).options[0];
   assert.ok(choice.selection.sockets.length);
+  const linked=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:2}],nextBuilds:[{...choice.selection,slot:3}]});
+  assert.deepEqual(linked.batches,[[2],[3]]);
+  assert.equal(linked.preview[1].changes.length,0);
   const preview=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:2}]});
   const batchId=preview.batchId;
   assert.equal(preview.preview[0].slot,2);

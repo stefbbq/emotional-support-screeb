@@ -48,3 +48,28 @@ export function account({ veteran=false, full=false, occupied=[] }={}) {
     sockets:[{itemId:sub,socketIndex:0,plugHash:slot%2?501:500}]});
   return {state,definitions,details,build,targets,alternative,sub,add};
 }
+
+// All twenty slots share five armor pieces. Each alternation rewrites 20 mods.
+// Each weapon has the same hash but a distinct instance.
+export function gridAccount() {
+  const a=account({occupied:[16]});
+  while(a.targets.length<20) a.targets.push(a.add(0,a.state.vault));
+  const armor=a.state.worn['1'].slice(3,8).map(i=>i.itemInstanceId);
+  const empty=[787139317,1285086138,1659393211,79843948,1137289077];
+  const mods=[644105,95934356,293178904,56663992,84503918];
+  const sets=armor.map((id,i)=>{
+    const off=[1980618587,empty[i],empty[i],empty[i]];
+    const on=[2113881316,mods[i],mods[i],mods[i]];
+    a.state.plugs[id]=[...off];
+    a.details[id].reusablePlugs.data.plugs=off.map((v,j)=>[v,on[j]].map(plugItemHash=>({plugItemHash,canInsert:true})));
+    return [off,on];
+  });
+  const build=a.build;
+  a.build=slot=>{
+    const b=build(slot);
+    b.itemIds.push(...armor);
+    for(const [i,itemId] of armor.entries()) sets[i][slot%2].forEach((plugHash,socketIndex)=>b.sockets.push({itemId,socketIndex,plugHash}));
+    return b;
+  };
+  return a;
+}
