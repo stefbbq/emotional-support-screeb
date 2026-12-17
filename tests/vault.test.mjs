@@ -482,3 +482,110 @@ test('six moves with duplicate copies share a single replication wait across a r
   assert.equal(receipt(restarted).vaulted.length,2);
   t.diagnostic('6 acknowledged transfers, 1 stale verification, 0 repeated transfers, 1 confirmed save');
 });
+
+async function fullEnergyAfterPreview() {
+  const f=fixture(2);
+  const def=f.client.definition.bind(f.client);
+  f.client.definition=async(type,hash)=>{
+    const item=await def(type,hash);
+    const name=({101:"Salvager's Salvo",102:'Psi Aeterna IV'})[hash];
+    return name?{...item,displayProperties:{name}}:item;
+  };
+  f.vault.push(f.item(101,vaultBucket));
+  f.carried.push(f.item(102,energy));
+  const {batch}=await f.preview([build(7,101)],['103']);
+  const runner=simulateRunner(f,batch);
+  await runner.tools.control(batch.id,'start');
+  f.carried.push(f.item(103,energy));
+  const blocked=await runner.tick();
+  assert.equal(blocked.status,'blocked');
+  assert.deepEqual(f.actions,[]);
+  return {f,batch,blocked,...runner};
+}
+
+test('new energy space requirement asks for the exact move and continues the same slot on approval',async()=>{
+  const {f,batch,blocked,tools,tick}=await fullEnergyAfterPreview();
+  const {revision,question}=blocked.decision;
+  assert.match(question,/Psi Aeterna IV.*vault.*Salvager's Salvo/);
+  assert.doesNotMatch(blocked.outcome.message,/preview|No slots saved|try again/i);
+  assert.equal(blocked.requiresVaultApproval,true);
+  assert.deepEqual(blocked.decision.vaultApproval,{batchId:batch.id,action:'resume',revision,approveVaultMoves:true});
+  await assert.rejects(tools.control(batch.id,'resume','other',true),/superseded/);
+  await assert.rejects(tools.control(batch.id,'resume',undefined,true),/revision/);
+  await tools.control(batch.id,'resume',revision,true);
+  const done=await tick(true);
+  assert.deepEqual(done.outcome.confirmedSlots,[7]);
+  assert.deepEqual(f.actions,['vault 102','pull 101','save 7']);
+});
+
+test('a plain retry never approves a new deposit, and a changed item is never substituted',async()=>{
+  const {f,batch,blocked,tools,tick}=await fullEnergyAfterPreview();
+  await tools.control(batch.id,'resume',blocked.decision.revision);
+  const next=await tick();
+  assert.equal(next.status,'blocked');
+  assert.deepEqual(f.actions,[]);
+  await tools.control(batch.id,'resume',next.decision.revision,true);
+  f.carried.splice(f.carried.findIndex(i=>i.itemInstanceId==='102'),1,f.item(104,energy));
+  assert.equal((await tick()).status,'blocked');
+  assert.deepEqual(f.actions,[]);
+});
+
+test('the native prompt offers the exact vault change, and records approval without moving anything',async()=>{
+  const {handleMcp,revision}=await import('../src/interfaces/mcp/mcp-tasks.ts');
+  for(const answer of ['Move and continue','Leave paused']){
+    const {f,batch,blocked,tools,tick}=await fullEnergyAfterPreview();
+    const taskId=blocked.decision.revision;
+    const rpc=async(method,response)=>{
+      const request=new Request('https://example.org/mcp',{method:'POST',headers:{
+        'Content-Type':'application/json','Mcp-Method':method,'Mcp-Name':taskId,'Mcp-Protocol-Version':revision,
+      },body:JSON.stringify({jsonrpc:'2.0',id:1,method,params:{taskId,_meta:{
+        'io.modelcontextprotocol/protocolVersion':revision,
+        'io.modelcontextprotocol/clientCapabilities':{extensions:{'io.modelcontextprotocol/tasks':{}},elicitation:{form:{}}}
+      },...(response && {inputResponses:{['queue-'+taskId]:{action:'accept',content:{next:response}}}})}})});
+      const result=await handleMcp(request,tools,true,false,()=>assert.fail());
+      return result.json();
+    };
+    const prompt=(await rpc('tasks/get')).result.inputRequests['queue-'+taskId].params;
+    assert.deepEqual(prompt.requestedSchema.properties.next.enum,['Leave paused','Move and continue']);
+    assert.match(prompt.message,/slot 7.*energy inventory is full.*Psi Aeterna IV.*Salvager's Salvo/);
+    assert.equal((await rpc('tasks/update','Try again')).error.code,-32602);
+    assert.equal((await rpc('tasks/update',answer)).result.resultType,'complete');
+    const response=JSON.parse((await rpc('tasks/get')).result.result.content[0].text);
+    assert.equal((await tools.status(batch.id)).status,'blocked');
+    assert.deepEqual(f.actions,[]);
+    if(answer==='Leave paused'){
+      assert.equal(response.requestedAction,'defer');
+      continue;
+    }
+    assert.equal(response.requestedAction,'approveVaultMoves');
+    const approved=response.decision.vaultApproval;
+    await tools.control(approved.batchId,approved.action,approved.revision,approved.approveVaultMoves);
+    assert.equal((await tick(true)).status,'completed');
+    assert.deepEqual(f.actions,['vault 102','pull 101','save 7']);
+  }
+});
+
+test('a new vault proposal accounts for all buckets and refuses an impossible swap',async()=>{
+  for(const max of [11,12]){
+    const f=fixture(2,max);
+    f.vault.push(f.item(101,vaultBucket));
+    f.carried.push(f.item(102,energy));
+    const {batch}=await f.preview([build(7,10,101)]);
+    const {tools,tick}=simulateRunner(f,batch);
+    await tools.control(batch.id,'start');
+    f.carried.push(f.item(3),f.item(103,energy));
+    const stopped=await tick();
+    assert.equal(stopped.status,'blocked');
+    assert.deepEqual(f.actions,[]);
+    if(max===11){
+      assert.equal(stopped.decision.vaultApproval,undefined);
+      await assert.rejects(tools.control(batch.id,'resume',stopped.decision.revision,true),/No matching vault proposal/);
+      continue;
+    }
+    assert.equal(stopped.decision.proposedMoves.length,2);
+    await tools.control(batch.id,'resume',stopped.decision.revision,true);
+    const done=await tick(true);
+    assert.deepEqual(done.outcome.confirmedSlots,[7]);
+    assert.deepEqual(f.actions,['vault 2','pull 10','vault 102','pull 101','save 7']);
+  }
+});

@@ -1,5 +1,5 @@
 import { validateDestinations } from '../../domain/builds/validation.ts';
-import { progressMessage } from './progress.ts';
+import { progressMessage, vaultQuestion } from './progress.ts';
 import { waiting } from './transitions.ts';
 import { measure, requiredDefinitions, simulation, timedClient } from './simulation.ts';
 import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
@@ -34,6 +34,7 @@ export interface BatchEntry {
   freshness?: PendingProfile['details'];
   writes?: Operation['writes'];
   proposedMoves?: VaultMove[];
+  vaultReview?: boolean;
   recovery?: string;
   pendingSockets?: number; leastPending?: number;
   progressAt?: number; progressKey?: string;
@@ -169,15 +170,18 @@ export function receipt(b: Batch) {
   const confirmedSlots = [...(b.previousConfirmed ?? []), ...saved.map(e => e.slot)];
   const outstandingSlots = b.entries.filter(e => e.status !== 'confirmed').map(e => e.slot);
   const current = b.entries[b.index];
-  const message = progressMessage(b,confirmedSlots,current);
+  const moves = b.status==='blocked' && current?.vaultReview && !current.writes?.save &&
+    !current.check?.snapshotSent && b.run ? current.proposedMoves : undefined;
+  const vaultApproval = moves?.length ? {batchId:b.id,action:'resume' as const,revision:b.run!.id,approveVaultMoves:true} : undefined;
+  const message = progressMessage(b,confirmedSlots,current,moves);
   const decision = current && (b.status === 'paused' || b.status === 'blocked') ? {
-    revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
+    vaultApproval, revision:b.run?.id, slot:current.slot, cause:b.reason, expiresAt:b.expires,
     snapshotSent:!!(current.writes?.save || current.check?.snapshotSent),
     saveState:current.writes?.save ?? (current.check?.snapshotSent ? 'rejected' : 'not_sent'),
     writes:current.writes, equips:current.check?.equips, vaulted:current.vaulted, pendingSockets:current.pendingSockets,
     remainingSlots:outstandingSlots, proposedMoves:current.proposedMoves, freshness:current.freshness,
     choices:current.writes?.save ? ['resume','cancel'] : ['resume','skip','revise','cancel'],
-    question:current.writes?.save ? 'Should I check the save again or leave it paused for now?' :
+    question:vaultApproval && moves ? vaultQuestion(moves) : current.writes?.save ? 'Should I check the save again or leave it paused for now?' :
       'Should I try again or leave it paused for now?',
   } : undefined;
   return { batchId:b.id, characterId:b.characterId, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
@@ -199,7 +203,7 @@ export function summary(b: Batch) {
     p95: elapsed[Math.ceil(elapsed.length*0.95)-1] } : undefined;
   const outcome = receipt(b);
   const vaultMoveCount = b.entries.reduce((n,e) => n + (e.vaultMoves?.length ?? 0), 0);
-  return { durationMs, vaultMoveCount, requiresVaultApproval: !!vaultMoveCount && !b.vaultApproved, batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
+  return { durationMs, vaultMoveCount, requiresVaultApproval: !!outcome.decision?.vaultApproval || (!!vaultMoveCount && !b.vaultApproved), batchId: b.id, characterId: b.characterId, status: b.status, confirmed: b.index, total: b.entries.length,
     outcome: b.started ? outcome : undefined, decision:outcome.decision, previousConfirmed:b.previousConfirmed, skippedSlots:b.skipped,
     ...(b.status==='running' && {monitoring:{batchId:b.id,waitSeconds:18},
       nextStep:'Still running. Wait for the final queue status with the same batch ID and report the confirmed slots. No additional writes are needed.'}),
@@ -262,8 +266,13 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     entry.writes = {...op.writes};
     entry.vaulted = op.vaulted;
     entry.freshness = undefined;
-    if (result.status==='saved') {delete entry.recovery;delete entry.proposedMoves;}
-    if ('problems' in result && result.problems) {
+    if (result.status==='saved') delete entry.recovery;
+    delete entry.vaultReview;
+    delete entry.proposedMoves;
+    if ('proposedMoves' in result && result.proposedMoves?.length) {
+      entry.proposedMoves=result.proposedMoves;
+      entry.vaultReview=true;
+    } else if ('problems' in result && result.problems) {
       entry.proposedMoves = result.problems.flatMap(p => 'suggestion' in p && p.suggestion ? [p.suggestion as VaultMove] : []);
     }
     entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';

@@ -136,7 +136,8 @@ export class BatchRunner {
           const current=await tx.get<Saved>(archive);
           if (!current || current.requestedAction || live?.run?.id!==id ||
               live.since!==since || live.status!==b.status || live.expires<=Date.now()) return;
-          if (choice!=='defer' && !current.decision?.choices.includes(choice)) throw Error('Invalid recovery choice.');
+          const allowed = current.decision?.vaultApproval ? 'approveVaultMoves' : 'resume';
+          if (choice!=='defer' && choice!==allowed) throw Error('Invalid recovery choice.');
           const answered = {...current,requestedAction:choice};
           await tx.put(archive,answered);
           return answered;
@@ -233,6 +234,10 @@ export class BatchRunner {
           if (b.status === 'running' || b.status === 'completed') return summary(b);
           if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
             throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
+          const current = b.entries[b.index];
+          const approving = action==='resume' && approveVaultMoves===true;
+          if (approving && (!expectedRun || !receipt(b).decision?.vaultApproval))
+            throw new Error('No matching vault proposal for this revision. Check the current queue.');
           if (b.entries.some(e => e.vaultMoves?.length) && !b.vaultApproved) {
             if (!approveVaultMoves || action !== 'start')
               throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.');
@@ -258,6 +263,26 @@ export class BatchRunner {
             await store.storePlan(e.id, op);
           }
           await this.storage.transaction(async tx => {
+            // Pin the extra moves to both records atomically. A retry with no
+            // explicit approval keeps the original plan and cannot vault more.
+            if (approving) {
+              const planKey = 'plan:'+since+':'+current.id;
+              const op = await tx.get<Operation>(planKey);
+              const changes = current.proposedMoves!;
+              if (!op || op.batchId!==b.id || op.selection.slot!==current.slot || op.writes.save ||
+                  JSON.stringify(op.vaultMoves ?? [])!==JSON.stringify(current.vaultMoves ?? []) ||
+                  changes.some(move=>!op.selection.itemIds.includes(move.forItemId) ||
+                    op.selection.itemIds.includes(move.itemId) || op.protectedIds?.includes(move.itemId) ||
+                    op.futureIds?.includes(move.itemId) || op.writes['vault:'+move.itemId] ||
+                    op.vaultMoves?.some(m=>m.forItemId===move.forItemId || m.itemId===move.itemId)))
+                throw new Error('The vault plan changed. Review a new preview.');
+              current.vaultMoves=op.vaultMoves=[...(op.vaultMoves ?? []),...changes];
+              b.vaultApproved=true;
+              await tx.put(planKey,op);
+            }
+            delete current.vaultReview;
+            delete current.proposedMoves;
+            delete current.reason;
             await tx.delete(signalKey);
             await tx.put(accessKey, access);
             await tx.put(key, b);

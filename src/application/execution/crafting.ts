@@ -172,7 +172,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   const equipment = await equipBuild(client, membership, characterId, itemIds, true, profile, journal, planning);
   if (equipment.pending) return waiting('transfer', 0, equipment.reason);
-  if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems };
+  if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems, proposedMoves:equipment.proposedMoves };
   const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
   if (!prepared.ready) return { status: 'blocked', stage: 'sockets', armor: prepared.armor, problems: prepared.problems };

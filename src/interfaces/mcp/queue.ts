@@ -26,9 +26,9 @@ export function registerQueue(server:McpServer, client:Pick<BungieClient,'member
   const waitSeconds = z.number().int().min(0).max(20).optional()
     .describe('Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.');
   server.registerTool('control_build_queue', {
-    description: 'Start, pause, resume or cancel an approved collection. On pause or block, show outcome.message and ask decision.question. Dismissing a prompt leaves the queue paused. Cancel only on a clear request to abandon the remaining builds. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
+    description: 'Start, pause, resume or cancel an approved collection. On pause or block, show outcome.message and ask decision.question. For decision.vaultApproval, ask about those exact moves. Only after explicit approval, use decision.vaultApproval as the control arguments. Dismissing a prompt leaves the queue paused. Cancel only on a clear request to abandon the remaining builds. Pass decision.revision for recovery. Skip and revise create fresh previews. Omit replacement to revise the vault plan only. Start and resume return a native background task when supported or wait briefly for confirmation. Stops between writes preserve completed changes.',
     inputSchema: { batchId: z.string().uuid(), approveVaultMoves: z.boolean().optional()
-      .describe('Only set true after the player approves the exact proposed vault moves in the collection preview.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
+      .describe('Set true only after explicit approval of the exact moves shown on start, or with the current decision revision on resume.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
       revision:z.string().uuid().optional(), replacement:selection.optional(), waitSeconds }, annotations: { ...write, title: 'Control a background loadout batch' },
   }, args => respond(async () => {
     const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement);

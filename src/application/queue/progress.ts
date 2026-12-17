@@ -1,5 +1,16 @@
 import type { Batch, BatchEntry, summary } from './batch.ts';
 
+import type { VaultMove } from '../planning/vault.ts';
+
+export function vaultQuestion(moves: VaultMove[]) {
+  const names = moves.map(m=>{
+    const notes = [m.locked ? 'locked' : '', m.savedSlots.length ? 'used in slots '+m.savedSlots.join(', ') : ''].filter(Boolean);
+    return m.name+(notes.length ? ' ('+notes.join(', ')+')' : '');
+  });
+  return 'Should I move '+names.join(' and ')+' to the vault to make room for '+
+    moves.map(m=>m.incoming).join(' and ')+' and continue?';
+}
+
 function savedSlots(slots: number[]) {
   if (!slots.length) return 'No slots saved yet.';
   if (slots.length===1) return 'Saved slot '+slots[0]+'.';
@@ -15,9 +26,13 @@ function explanation(entry: BatchEntry, reason?: string) {
   return reason?.split(' No further progress.')[0] ?? '';
 }
 
-export function progressMessage(b: Batch, confirmed: number[], current?: BatchEntry) {
+export function progressMessage(b: Batch, confirmed: number[], current?: BatchEntry, moves?: VaultMove[]) {
   const saved = savedSlots(confirmed);
   if (b.status==='completed' || !current) return saved;
+  if (moves?.length) {
+    const issue = moves.length===1 ? 'Your '+moves[0].slot+' inventory is full.' : 'Your inventory is full.';
+    return (confirmed.length ? saved+' ' : '')+'I paused before saving slot '+current.slot+'. '+issue;
+  }
   if (b.status==='running') return [saved,'Working on slot '+current.slot+'.',explanation(current,current.reason)].filter(Boolean).join(' ');
   const action = b.status==='cancelled' ? 'Cancelled' : b.status==='blocked' ? 'Blocked' : 'Paused';
   const sent = current.writes?.save || current.check?.snapshotSent;

@@ -13,6 +13,7 @@ interface EquipmentResult {
   results?: import('./operations.ts').EquipAttempt['items'];
   release?: string[];
   vaultMoves?: VaultMove[];
+  proposedMoves?: VaultMove[];
   problems?: { itemId: string; reason: string }[];
   preview?: boolean; ready?: boolean; complete?: boolean; pending?: boolean;
   error?: string; reason?: string; recheckInventory?: boolean;
@@ -113,7 +114,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
   if (problems.length) return { preview, ready: false, plan, problems, release };
   const space = await planTransfers(client, profile, characterId, selection, journal?.data, planning);
   if (space.waiting) return { plan, pending: true, reason: space.waiting };
-  if (space.problem) return { preview, ready: false, plan, problems: [space.problem], release };
+  if (space.problem) return { preview, ready: false, plan, problems: [space.problem], proposedMoves:space.proposed, release };
   const vaultMoves = space.steps.flatMap(s => s.move ?? []);
   if (preview) return { preview, ready: true, plan, problems, release, vaultMoves };
   const log = journal ?? new Journal('direct', { membershipId: membership.membershipId,

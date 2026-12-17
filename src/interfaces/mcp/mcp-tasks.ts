@@ -28,13 +28,14 @@ function taskResult(outcome:Receipt, review:boolean, initial=false, forms=false)
       ['queue-'+run.id]:{method:'elicitation/create',params:{
         mode:'form',message:statusMessage+' '+decision.question,
         requestedSchema:{type:'object',properties:{next:{type:'string',title:'Next step',
-          enum:['Leave paused','Try again']}},required:['next']},
+          enum:['Leave paused',decision.vaultApproval ? 'Move and continue' : 'Try again']}},required:['next']},
       }},
     }};
   }
   const {awaitingChoice, ...result} = outcome;
   const nextStep = outcome.requestedAction
     ? outcome.requestedAction==='defer' ? 'Leave this collection paused. Do not cancel or resume it.' :
+      outcome.requestedAction==='approveVaultMoves' ? 'The player approved exactly the listed vault moves. Call control_build_queue with decision.vaultApproval. If anything changes, ask again.' :
       'The player selected '+outcome.requestedAction+'. Use control_build_queue with this batch ID and decision revision. Get approval before starting any revised preview.'
     : outcome.decision?.question;
   const content = [{type:'text',text:JSON.stringify({...result,nextStep})}];
@@ -84,7 +85,7 @@ export async function handleMcp(request:Request, batch:BatchTools, canWrite:bool
         response.action==='decline'||response.action==='cancel' ? 'defer' : undefined;
       // Older clients may still have the previous form open. Never turn a
       // dismissal or a legacy cancel option into an instruction to cancel.
-      const next = answer==='Try again' || answer==='resume' ? 'resume' :
+      const next = answer==='Move and continue' ? 'approveVaultMoves' : answer==='Try again' || answer==='resume' ? 'resume' :
         ['defer','Leave paused','cancel'].includes(answer ?? '') ? 'defer' : undefined;
       if (!next) return fail(-32602,'Invalid decision.');
       const saved = await batch.task(name,false,next).catch(()=>undefined);

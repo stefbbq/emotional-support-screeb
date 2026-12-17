@@ -24,7 +24,7 @@ export interface SpacePreferences {
 }
 export type Incoming = { item: OwnedItem; definition: Definition; slot: string; moving: boolean };
 export type Step = { item: OwnedItem; move?: VaultMove };
-type SpacePlan = { steps: Step[]; problem?: { itemId: string; reason: string; suggestion?: VaultMove }; waiting?: string };
+type SpacePlan = { steps: Step[]; proposed?: VaultMove[]; problem?: { itemId: string; reason: string; suggestion?: VaultMove }; waiting?: string };
 
 export function vaultCount(profile: GearProfile) {
   return profile.profileInventory?.data?.items.filter(i => i.bucketHash === vaultBucket).length ?? 0;
@@ -61,6 +61,7 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
   selected: Incoming[], op?: Operation, planning?: SpacePreferences): Promise<SpacePlan> {
   const moving = selected.filter(s => s.moving);
   const steps: Step[] = [];
+  const proposed: VaultMove[] = [];
   if (!moving.length) return { steps };
   const carried = profile.characterInventories?.data?.[characterId]?.items;
   if (!carried) return { steps, problem:{ itemId:'', reason:'Character inventory is unavailable. Refresh the preview.' } };
@@ -100,6 +101,7 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
       if (approved && !planning) {
         const actual = owned.get(approved.itemId);
         if (!actual || actual.location !== 'inventory' || actual.characterId !== characterId ||
+            op?.protectedIds?.includes(approved.itemId) || op?.futureIds?.includes(approved.itemId) ||
             actual.itemHash !== approved.itemHash || actual.bucketHash !== bucket || selectedIds.has(approved.itemId) ||
             !!((actual.state ?? 0) & 1) !== approved.locked || ((actual.transferStatus ?? 0) & 3) ||
             op?.writes['vault:' + approved.itemId])
@@ -110,7 +112,8 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
           keep:new Set(op?.protectedIds), future:new Set(op?.futureIds), displaced:new Set()
         });
         if (!move) return problem('No eligible carried ' + slot + ' item can be vaulted. Free one space or revise protected items.');
-        if (!planning) return problem('The ' + slot + ' inventory is full. Preview a collection to approve moving ' +
+        if (!planning && op?.batchId) proposed.push(move);
+        else if (!planning) return problem('The ' + slot + ' inventory is full. Preview a collection to approve moving ' +
           move.name + ' to the vault.', move);
       }
     }
@@ -121,5 +124,9 @@ export async function planTransfers(client: BungieClient, profile: GearProfile, 
     occupied = after;
     steps.push({ item, move });
   }
+  // Only offer a change once all incoming items, including intermediate
+  // vault hops, fit. A partial suggestion cannot authorize a transfer.
+  if (proposed.length) return {steps:[], proposed, problem:{itemId:proposed[0].forItemId,
+    reason:'The '+proposed.map(m=>m.slot).join(' and ')+' inventory needs more room.'}};
   return { steps };
 }
