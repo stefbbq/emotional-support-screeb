@@ -33,6 +33,7 @@ export function timedClient(base: BungieClient, timing: Timings, success?: (key:
       const requiredKey = c.join(',');
       if (staleAttempt && c.includes(206)) {
         const views = c.includes(201) ? [[],[300],[304],[300,304]] :
+          c.includes(205) && c.includes(305) ? [[],[304],[103],[103,304]] :
           c.includes(205) ? [[],[300],[305],[300,305]] : [[],[205],[205,300],[205,305]];
         c = [...new Set([...c,...views[staleAttempt % views.length]])];
       }

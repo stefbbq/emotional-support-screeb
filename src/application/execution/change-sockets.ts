@@ -139,7 +139,10 @@ export async function writeBuildSockets(client: BungieClient, membership: Member
   const installed: typeof pending = [];
   const deferred = new Set<string>();
   let nextWriteAt = 0;
-  const insert = (change: SocketChange) => dispatch(client, journal, socketKey(change), '/Destiny2/Actions/Items/InsertSocketPlugFree/', {
+  // Bungie can return the updated item with the insert. Trust only the latest
+  // matching instance in this slice and never substitute it for final verification.
+  const returned = new Map<string,ItemDetails>();
+  const insert = (change: SocketChange) => dispatch<{item?:ItemDetails}>(client, journal, socketKey(change), '/Destiny2/Actions/Items/InsertSocketPlugFree/', {
     characterId, membershipType: membership.membershipType, itemId: change.itemId,
     plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
   });
@@ -154,7 +157,13 @@ export async function writeBuildSockets(client: BungieClient, membership: Member
       if (change.mod && change.mod.delta > 0) {
         const freed = installed.filter(p => p.itemId === change.itemId && p.mod && p.mod.delta < 0);
         if (freed.length) {
-          const live = await client.item<ItemDetails>(membership, change.itemId, [305, 310]);
+          const item = returned.get(change.itemId);
+          const ready = item?.reusablePlugs?.data?.plugs[change.socketIndex]?.some(p =>
+            p.plugItemHash===change.plugHash && p.canInsert===true && !p.insertFailIndexes?.length);
+          const confirmed = item?.sockets?.data?.sockets;
+          const live = item && ready && confirmed && confirmed[change.socketIndex]?.plugHash===change.previousPlug &&
+            freed.every(p=>confirmed[p.socketIndex]?.plugHash===p.plugHash)
+            ? item : await client.item<ItemDetails>(membership, change.itemId, [305, 310]);
           const sockets = live.sockets?.data?.sockets;
           if (freed.some(p => sockets?.[p.socketIndex]?.plugHash !== p.plugHash)) {
             deferred.add(change.itemId);
@@ -168,15 +177,21 @@ export async function writeBuildSockets(client: BungieClient, membership: Member
         }
       }
       nextWriteAt = Date.now() + 550;
+      let response;
       try {
-        await insert(change);
+        response = await insert(change);
       } catch (error) {
         // This rejection means Bungie did not run the write. A timeout can have an unknown outcome.
         if (!(error instanceof BungieThrottle) || error.retryAfterMs > 2000 || Date.now() + error.retryAfterMs >= deadline) throw error;
         await delay(error.retryAfterMs);
         nextWriteAt = Date.now() + 550;
-        await insert(change);
+        response = await insert(change);
       }
+      const updated = response?.item;
+      if (updated?.item?.data?.itemInstanceId===change.itemId &&
+          updated.sockets?.data?.sockets[change.socketIndex]?.plugHash===change.plugHash)
+        returned.set(change.itemId,updated);
+      else returned.delete(change.itemId);
       installed.push(change);
     } catch (error) {
       return { complete: false, installed, failed: { ...change, error: message(error) }, recheckSockets: true };

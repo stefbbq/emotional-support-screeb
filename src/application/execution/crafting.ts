@@ -65,6 +65,9 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   // Never poll a faster equipment endpoint while transfers, a replacement
   // or a refused item still require a full inventory. That would keep moving
   // the timestamp ahead of the inventory we need in order to make progress.
+  // Character/profile plug sets come back with ItemSockets (305).
+  // Gear-only checks omit them, but both socket execution paths need them.
+  const equipComponents = sockets.length ? [200,205,206,305,300] : [200,205,206];
   const submitted = new Set([
     ...Object.values(journal.data.startGear ?? {}),
     ...(journal.data.equips ?? []).filter(a=>a.characterId===characterId)
@@ -72,7 +75,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   ]);
   if (!preview && journal.data.batchId && started(journal.data,characterId) && slot &&
       itemIds.every(id=>submitted.has(id))) {
-    const check = await client.profile<GearProfile>(membership,[200,205,206]);
+    const check = await client.profile<GearProfile>(membership,equipComponents);
     const slots = observation(check,characterId).slots;
     if (!observeGear(journal.data,check)) return waiting('equipment',0,'Checking a conflicting equipment update.');
     if (Object.entries(slots).some(([name,id])=>journal.data.startGear?.[name]!==id && !itemIds.includes(id)))
@@ -175,7 +178,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (!equipment.ready) return { status: 'blocked', stage: 'equipment', problems: equipment.problems, proposedMoves:equipment.proposedMoves };
   const prepare = () => planBuildSockets(client, membership, characterId, sockets, profile, itemIds, preview ? undefined : journal);
   let prepared = await prepare();
-  if (!prepared.ready) return { status: 'blocked', stage: 'sockets', armor: prepared.armor, problems: prepared.problems };
+  if (!prepared.ready) return { status: 'blocked', stage: 'sockets', reason: socketProblem(prepared), armor: prepared.armor, problems: prepared.problems };
   const previous = journal.data.previousPlugs;
   if (previous && prepared.plan.some(p => !p.alreadyInstalled && !writes[socketKey(p)] && previous[socketKey(p)] !== p.previousPlug))
     return blocked('sockets', 'A selected socket changed since preview. Inspect the item and preview again.');
@@ -218,7 +221,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     if (!byId || Date.now() >= deadline) return { status: 'continue', stage: 'sockets', equipped: true, slot };
     for (const wait of journal.data.batchId ? [0] : [0, 500, 1100]) {
       if (wait) await delay(wait);
-      profile = journal.data.batchId ? await client.profile<GearProfile>(membership,[200,205,206]) : await read();
+      profile = journal.data.batchId ? await client.profile<GearProfile>(membership,equipComponents) : await read();
       if (!observeGear(journal.data, profile)) {
         if (!journal.data.batchId && wait !== 1100) continue;
         profile = await read();
@@ -232,9 +235,20 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   return finishSockets(prepared,profile,needsEquip);
 
+  function socketProblem(prepared:Awaited<ReturnType<typeof planBuildSockets>>) {
+    const p = prepared.problems[0];
+    const denied = prepared.plan.find(c=>!c.alreadyInstalled && c.canInsert===false);
+    const issue = p ?? denied;
+    if (!issue) return 'Check socket prerequisites before resuming.';
+    const name = ('name' in issue && issue.name) || 'Item ' + issue.itemId;
+    const position = 'socketIndex' in issue ? ' socket ' + issue.socketIndex : '';
+    const plug = 'plugHash' in issue ? armorMod(issue.plugHash)?.name ?? String(issue.plugHash) : '';
+    return name + position + (plug ? ' (' + plug + ')' : '') + '. ' + (p?.reason ?? 'Bungie reports this option is blocked.');
+  }
+
   async function finishSockets(prepared:Awaited<ReturnType<typeof planBuildSockets>>, profile:GearProfile, needsEquip:boolean) {
     if (!prepared.ready || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false))
-      return { ...blocked('sockets', 'Check socket prerequisites before resuming.'), problems: prepared.problems };
+      return { ...blocked('sockets', socketProblem(prepared)), problems: prepared.problems };
     if (prepared.plan.some(p => !p.alreadyInstalled && journal.data.previousPlugs?.[socketKey(p)] !== p.previousPlug))
       return blocked('sockets', 'A selected socket changed after preview. Preview again.');
     if (prepared.pending.some(p => p.sent === 'sent')) return waiting('sockets', prepared.pending.length);

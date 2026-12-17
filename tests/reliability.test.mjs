@@ -440,3 +440,58 @@ test('a stale loadout readback switches to a newer profile without submitting an
   assert.equal(batch.status,'completed');
   assert.deepEqual(calls,[['4'],['3'],'save 1']);
 });
+
+test('queue keeps character plug sets after equip and on restart, including a real locked socket',async()=>{
+  for(const locked of [false,true]){
+    const {client,calls,preview,build,step}=fixture();
+    const mod=644105;
+    let current=787139317;
+    const original=client.definition.bind(client), request=client.request.bind(client);
+    client.definition=async(t,h)=>h===71?undefined:({...await original(t,h),sockets:{socketEntries:[{reusablePlugSetHash:71}]}});
+    client.item=async()=>({item:{data:{itemHash:2,itemInstanceId:'2'}},
+      instance:{data:{energy:{energyCapacity:10,energyUsed:0}}},
+      sockets:{data:{sockets:[{plugHash:current}]}}});
+    client.request=async(path,body)=>{
+      if(body?.plug){current=body.plug.plugItemHash;calls.push('mod');return;}
+      const v=await request(path,body);
+      if(!body && path.split('components=')[1]?.split(',').includes('305'))
+        v.characterPlugSets={data:{1:{plugs:{71:[{plugItemHash:mod,canInsert:!locked||!calls.length}]}}}};
+      return v;
+    };
+    const {batch}=await preview([{...build(['2','8'],7),sockets:[{itemId:'2',socketIndex:0,plugHash:mod}]}]);
+    await step(batch);
+    if (locked) {
+      assert.equal(batch.status,'blocked');
+      assert.match(batch.reason,/Old helmet.*socket 0/i);
+      assert.deepEqual(calls,[['8']]);
+    } else {
+      assert.equal(batch.status,'completed',batch.reason);
+      assert.deepEqual(calls,[['8'],'mod','save 7']);
+    }
+  }
+});
+
+test('a matching socket response confirms freed energy, unrelated or incomplete responses require a read', async t=>{
+  const {writeBuildSockets}=await import('../src/application/execution/change-sockets.ts');
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  for(const mode of ['match','wrong','incomplete','missing']){
+    let reads=0,writes=0;
+    const details={item:{data:{itemInstanceId:'77'}},sockets:{data:{sockets:[{plugHash:31},{plugHash:22}]}},
+      reusablePlugs:{data:{plugs:{1:[{plugItemHash:32,canInsert:true}]}}}};
+    const client={request:async()=>{
+      writes++;
+      t.mock.timers.tick(550);
+      const item=structuredClone(details);
+      if(mode==='wrong') item.item.data.itemInstanceId='78';
+      if(mode==='incomplete') delete item.reusablePlugs;
+      if(mode==='missing') return;
+      return {item};
+    },item:async()=>{reads++;return details;}};
+    const plan=[{itemId:'77',socketIndex:0,plugHash:31,previousPlug:21,mod:{delta:-1}},
+      {itemId:'77',socketIndex:1,plugHash:32,previousPlug:22,mod:{delta:1}}];
+    const v=await writeBuildSockets(client,member,'1',plan);
+    assert.equal(v.complete,true);
+    assert.equal(writes,2);
+    assert.equal(reads,mode==='match'?0:1);
+  }
+});
