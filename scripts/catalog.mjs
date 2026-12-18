@@ -22,11 +22,22 @@ await buildIndexes(read, manifest, db, perks);
 await writeArmorEnergy(db);
 const gear = {}, plugs = {}, other = [];
 const costs = {};
+// Compact layouts for read-only planning. Unlocks always come from the player profile.
+const layouts = [], layoutIds = new Map(), sockets = {}, artifacts = {};
 for (const [hash, d] of Object.entries(db)) {
   const { name, description } = d.displayProperties ?? {};
   if (d.plug?.plugCategoryIdentifier?.startsWith('enhancements.v2_') && name &&
       (d.plug.energyCost || name === 'Empty Mod Socket')) {
     costs[hash] = [name, d.plug.energyCost?.energyCost ?? 0, d.plug.plugCategoryIdentifier.slice(16)];
+  }
+  const artifact = d.inventory?.bucketTypeHash === 1506418338;
+  if (artifact) artifacts[hash] = name;
+  if (artifact || d.itemType === 2 || d.itemType === 16) {
+    const entries = (d.sockets?.socketEntries ?? []).map(s =>
+      [s.reusablePlugSetHash ?? 0, artifact ? s.singleInitialItemHash ?? 0 : 0]);
+    const key = JSON.stringify(entries);
+    if (!layoutIds.has(key)) layoutIds.set(key, layouts.push(entries) - 1);
+    sockets[hash] = layoutIds.get(key);
   }
   if ([2, 3, 16].includes(d.itemType)) {
     const intrinsic = d.sockets?.socketEntries.find(s =>
@@ -46,7 +57,9 @@ for (const [hash, d] of Object.entries(db)) {
 if (Object.keys(gear).length < 5000 || !plugs[2321824287]?.[2]) throw Error('Incomplete item catalog');
 const rows = data => Object.entries(data).map(([key, value]) => JSON.stringify(key) + ':' + JSON.stringify(value)).join(',\n');
 const out = '{"version":' + JSON.stringify(manifest.version) + ',\n"gear":{\n' + rows(gear) +
-  '\n},\n"plugs":{\n' + rows(plugs) + '\n},\n"other":' + JSON.stringify(other) + '}\n';
+  '\n},\n"plugs":{\n' + rows(plugs) + '\n},\n"other":' + JSON.stringify(other) +
+  ',\n"layouts":' + JSON.stringify(layouts) + ',\n"sockets":' + JSON.stringify(sockets) +
+  ',\n"artifacts":' + JSON.stringify(artifacts) + '}\n';
 await writeFile('src/domain/inventory/catalog.json', out);
 await writeFile('src/domain/builds/mod-costs.json', '{\n' + rows(costs) + '\n}\n');
 console.log(manifest.version, Object.keys(gear).length, 'items', Object.keys(plugs).length, 'plugs', out.length, 'characters');

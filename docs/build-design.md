@@ -43,6 +43,14 @@ The engine searches a bounded selection of owned rolls, ammo combinations, Exoti
 
 The strategy library describes 72 combinations of a class, subclass and Exotic, checked against the English Bungie catalog. Each entry links to its item record. Trigger and ability checks are mechanical. They do not prove an interaction works in the current game. Voltron supplies community weapon roll evidence. No DIM key or external language model is needed.
 
+### Power and variety
+
+Screeb compares each item with the highest reachable Power in its slot. A gap of more than 100 points counts as a potential upgrade. When a compatible ready build exists, it takes priority over a recipe that needs infusion. Small differences leave room for a better roll. Armor 2.0 carries a separate penalty. Explicit requirements still win and the results warn about potential upgrades. These are ranking heuristics and do not determine activity eligibility.
+
+Collection design compares different weapon models across all three weapon slots. Multiple copies of the same named weapon count as repeats. The exact instance ID stays in the selection. Strong rolls and essential interactions may still repeat.
+
+The planner combines the inventory snapshot with matching catalog socket layouts. Only live choices establish availability. `coverage.detailReads` reports additional item and definition lookups and how many were omitted when the read budget ran out. Incomplete coverage calls for checking the affected build separately before ruling out gear. Saving still requires a fresh preview.
+
 ## Maintaining the library
 
 Add opt-in JSON contributions under `strategies/` using the curated file format. Run `node scripts/strategies.mjs` to see the 18 coverage groups. A new interaction, altered trigger or changed game effect needs review. After inspecting source data and the interaction, run `node scripts/strategies.mjs --reviewed --publish` and inspect the resulting diff. A regular `--publish` accepts unchanged mechanics across manifest versions. Exact duplicates collapse. Conflicts and incomplete imports stop publication. The designer suppresses catalog strategies when it detects a mismatched live manifest.

@@ -1,4 +1,5 @@
 import index from '../../domain/progression/indexes.json' with { type: 'json' };
+import {readiness} from './readiness.ts';
 import { energyReport } from './energy.ts';
 import { armorMod } from './armor.ts';
 import type { BungieClient, Membership } from '../../domain/game.ts';
@@ -52,6 +53,7 @@ export function solveArmor(rows:Candidate[],profile:GearProfile,args:Goals,fragm
   const pin = new Set(args.retain), omit = new Set(args.exclude);
   const armor = rows.filter(r=>r.kind==='armor' && slots.includes(r.slot) && !omit.has(r.itemId!) &&
     (!['blocked','retrieve','replace_on_source'].includes(r.action) || !!r.automaticReplacement));
+  const quality=readiness(armor,profile);
   const pinned = armor.filter(r=>pin.has(r.itemId!));
   if (pinned.length!==pin.size || new Set(pinned.map(r=>r.slot)).size!==pin.size)
     return {reason:'Retained armor must be reachable and in distinct slots.'};
@@ -129,7 +131,10 @@ export function solveArmor(rows:Candidate[],profile:GearProfile,args:Goals,fragm
       visited++;
       const count=state.count+Number(!!desiredSet && !!pick.set && sets[pick.set][0].toLowerCase()===desiredSet);
       const points=state.points.map((v,i)=>v+pick.points[i]);
-      const penalty=state.penalty+(pick.row.action==='transfer'?2:pick.row.action==='equipped'?0:1)+(pick.change?1:0);
+      const condition=quality.get(pick.row)!;
+      // Keep stat and set targets ahead of upgrade costs, then prefer usable pieces.
+      const penalty=state.penalty+(condition.upgrade?2000000:0)+(condition.legacy?1800:0)+
+        (pick.row.action==='transfer'?2:pick.row.action==='equipped'?0:1)+(pick.change?1:0);
       const score=points.reduce((v,p,i)=>v+Math.min(200,p)*weights[i]-Math.max(0,targets[i]-p)*100000,
         -penalty*0.01-Math.max(0,need-count)*1e8);
       next.push({picks:[...state.picks,pick],points,exotic:isExotic||state.exotic,penalty,score,count});

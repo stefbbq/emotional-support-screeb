@@ -1,8 +1,8 @@
 import {composeClient,type BungieClient,type Definition,type Membership} from '../../domain/game.ts';
-import {type GearProfile,type ItemDetails,inventoryComponents,artifactBucket} from '../../domain/inventory/inventory.ts';
+import {type GearProfile,type ItemDetails,inventoryComponents,artifactBucket,listOwned,itemDefinition} from '../../domain/inventory/inventory.ts';
 import {elementOf} from '../../domain/loadouts/style.ts';
 import {artifactPool,chooseArtifact,disabledArtifact,localArtifacts} from './artifact.ts';
-import {inventory,catalogPlug} from './search.ts';
+import {inventory,catalogPlug,planningDefinition,catalogVersion} from './search.ts';
 import {isCrucible} from './armor.ts';
 import type {Selection} from '../execution/operations.ts';
 
@@ -12,23 +12,59 @@ export async function snapshot(base:BungieClient,member:Membership,characterId:s
   const data=await profile;
   const definitions=new Map<string,Promise<Definition|undefined>>();
   const items=new Map<string,Promise<ItemDetails>>();
-  const version=base.catalogVersion();
+  const version=await base.catalogVersion();
+  const current=version===catalogVersion;
+  const owned=listOwned({...data,
+    profileInventory:{data:data.profileInventory?.data??{items:[]}},
+    characterInventories:{data:data.characterInventories?.data??{}},
+    characterEquipment:{data:data.characterEquipment?.data??{}}
+  });
+  const usage={items:0,definitions:0,omitted:0};
+  // Reserve room for OAuth, storage and the profile itself, even with a cold manifest.
+  // Synthetic clients have no manifest and use their own fixture definitions.
+  const detailBudget=34;
+  const room=()=>!version || usage.items+usage.definitions<detailBudget;
+  async function definition(type:string,h:number) {
+    if(current && type===itemDefinition){
+      const local=planningDefinition(h);
+      if(local) return local;
+      const plug=catalogPlug(h);
+      if(plug) return {displayProperties:{name:plug.name,description:plug.effect},itemTypeDisplayName:plug.type,
+        plug:{plugCategoryIdentifier:plug.category}};
+    }
+    if(!room()){usage.omitted++;return;}
+    usage.definitions++;
+    return base.definition(type,h);
+  }
+  async function details(id:string):Promise<ItemDetails>{
+    const item=owned.get(id);
+    const components=data.itemComponents;
+    const sockets=components?.sockets?.data?.[id];
+    const reusable=components?.reusablePlugs?.data?.[id];
+    if(current && item && sockets?.sockets && reusable?.plugs) {
+      return {item:{data:item},sockets:{data:sockets},reusablePlugs:{data:reusable},
+        instance:{data:components?.instances?.data?.[id]},stats:{data:components?.stats?.data?.[id]}};
+    }
+    if(!room()){usage.omitted++;return {};}
+    usage.items++;
+    return base.item<ItemDetails>(member,id,[300,305,307,310]);
+  }
   const client=composeClient(base,{
-    catalogVersion:()=>version,
+    catalogVersion:async()=>version,
     profile:async<T>()=>data as T,
     definition:(type,h)=>{
       const key=type+':'+h;
-      if(!definitions.has(key)) definitions.set(key,base.definition(type,h));
+      if(!definitions.has(key)) definitions.set(key,definition(type,h));
       return definitions.get(key)!;
     },
-    item:<T>(m:Membership,id:string)=>{
-      if(!items.has(id)) items.set(id,base.item<ItemDetails>(m,id,[300,305,307,310]));
+    item:<T>(_:Membership,id:string)=>{
+      if(!items.has(id)) items.set(id,details(id));
       return items.get(id)! as Promise<T>;
     }
   });
   const [inventoryData,pool]=await Promise.all([inventory(client,data,{characterId}),
     artifacts?artifactPool(client,member,data,characterId):[]]);
-  return {client,profile:data,inventoryData,pool};
+  return {client,profile:data,inventoryData,pool,usage};
 }
 
 type Input=Pick<Selection,'itemIds'|'sockets'|'activity'|'artifact'>;

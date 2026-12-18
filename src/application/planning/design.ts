@@ -1,7 +1,8 @@
 import type {BungieClient,Membership} from '../../domain/game.ts';
 import {occupied,itemDefinition,type ItemDetails} from '../../domain/inventory/inventory.ts';
 import {elementOf} from '../../domain/loadouts/style.ts';
-import {coordinate,normalize,roleFit,strategies,type Preferences,type Strategy} from '../../domain/builds/ranking.ts';
+import {readiness,reachable} from './readiness.ts';
+import {coordinate,weaponModel,normalize,roleFit,strategies,type Preferences,type Strategy} from '../../domain/builds/ranking.ts';
 import {snapshot,skipArtifact} from './snapshot.ts';
 import {catalogPlug,type Candidate} from './search.ts';
 import {armorPlanner,armorMod,isCrucible} from './armor.ts';
@@ -20,8 +21,6 @@ export type Mode='design'|'validate'|'fill'|'optimize';
 const sameSocket=(a:SocketChange,b:SocketChange)=>a.itemId===b.itemId && a.socketIndex===b.socketIndex;
 const exotic=(r:Candidate)=>r.rarity==='Exotic';
 const key=(r:Candidate)=>r.itemId!;
-const reachable=(r:Candidate)=>!['blocked','retrieve'].includes(r.action) &&
-  (r.action!=='replace_on_source'||!!r.automaticReplacement);
 const named=(r:Candidate,n:string)=>[normalize(r.name),key(r)].includes(normalize(n));
 const modName=(hash:number)=>catalogPlug(hash)?.name || armorMod(hash)?.name;
 const policy=(b:Brief)=>({activity:b.activity,artifact:b.artifact,slot:b.slot,overwrite:b.overwrite??false,appearance:b.appearance});
@@ -57,6 +56,8 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
   const ctx=await snapshot(base,m,characterId,undefined,briefs.some(b=>b.artifact!=='keep' && !disabledArtifact(b.activity??b.goal)));
   const {inventoryData,client,profile,pool}=ctx;
   const {rows,coverage}=inventoryData;
+  const quality=readiness(rows,profile);
+  const priorUses=new Map<string,number>();
   const cls=profile.characters!.data![characterId].classType;
   const byId=new Map(rows.map(r=>[key(r),r]));
   const planMods=armorPlanner(client,m,profile,characterId);
@@ -83,7 +84,7 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       const matches=rows.filter(r=>named(r,n));
       if(!matches.length) continue; // Can also be an ability, perk or mod.
       if(mode==='validate') return fail('Required item absent from submission: '+n);
-      const pick=matches.filter(reachable).sort((a,b)=>(b.power??0)-(a.power??0))[0];
+      const pick=matches.filter(reachable).sort((a,b)=>quality.get(a)!.penalty-quality.get(b)!.penalty || (b.power??0)-(a.power??0))[0];
       if(!pick) return fail('Unavailable required item: '+n);
       pins.push(pick);
     }
@@ -140,6 +141,16 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       return {names,effects:effects.join(' ')};
     };
     const rejects=new Set<string>();
+    const artifactNames=new Set(pool.flatMap(a=>a.sockets.flatMap(s=>[s.current,...s.choices].map(p=>normalize(p?.name)))));
+    const need=required.filter(n=>artifactNames.has(normalize(n)));
+    const eligibleArtifacts=pool.filter(a=>!artifact||a.itemId===key(artifact));
+    const artifactFits=new Map<string,ReturnType<typeof chooseArtifact>>();
+    function artifactFor(school:string|undefined,weapons:Candidate[],effects:string){
+      const signature=JSON.stringify([school,weapons.map(key),effects]);
+      if(!artifactFits.has(signature))
+        artifactFits.set(signature,chooseArtifact(eligibleArtifacts,school,weapons,pvp,effects,preferred,need));
+      return artifactFits.get(signature);
+    }
     async function candidate(kit:Candidate[],sockets:SocketChange[],score:number,strategy?:Strategy,warnings:string[]=[],abilities:string[]=[]){
       const effective=[...kit,...equipped.filter(r=>!kit.some(k=>k.slot===r.slot) && r.kind!=='artifact')];
       const school=elementOf(effective.find(r=>r.kind==='subclass')?.name);
@@ -150,10 +161,8 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
           (strategy.weapon && !weapons.some(w=>w.damage===strategy.weapon)))){
         rejects.add(strategy.exotic+' needs '+[...strategy.core,strategy.weapon].filter(Boolean).join(', '));return;
       }
-      const artifactNames=pool.flatMap(a=>a.sockets.flatMap(s=>[s.current,...s.choices].map(p=>normalize(p?.name))));
-      const need=required.filter(n=>artifactNames.includes(normalize(n)));
       const pick=skip || mode==='validate' || (artifact && locked) ? undefined :
-        chooseArtifact(pool.filter(a=>!artifact||a.itemId===key(artifact)),school,weapons,pvp,effects,preferred,need);
+        artifactFor(school,weapons,effects);
       const selected=[...kit];
       if(pick && (pick.score || artifact)){
         const row=byId.get(pick.itemId);
@@ -169,17 +178,23 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       if(missing.length){rejects.add('Missing, locked or incompatible: '+missing.join(', '));return}
       if(sockets.length>60) {rejects.add('More than 60 socket changes');return}
       const unmet=preferred.filter(n=>!names.includes(normalize(n)));
+      const display=unmet.map(n=>{
+        const matches=rows.filter(r=>named(r,n)&&reachable(r));
+        const row=matches[0];
+        if(!row) return n;
+        return matches.every(r=>quality.get(r)?.upgrade)?row.name+' (well below your other gear)':row.name;
+      });
       const selection={characterId,itemIds:selected.map(key),sockets,...input};
       const destination=b.slot && slots?.[b.slot-1];
       if(b.slot && !destination) warnings.push('Destination not reported by Bungie. Verify before saving.');
       if(strategy?.role==='support') warnings.push('Team benefit depends on allies using the shared effect.');
-      if(unmet.length) warnings.push('Could not fit '+unmet.join(', ')+'. Kept required choices and compatible gear.');
+      if(unmet.length) warnings.push('Could not fit '+display.join(', ')+'. Kept required choices and compatible gear.');
       const basis=[strategy?.role, ...weapons.filter(r=>r.damage===school).map(r=>r.name+' matches '+school),
         ...sockets.filter(c=>weapons.some(w=>key(w)===c.itemId)).map(c=>modName(c.plugHash))].filter(Boolean);
       const armor=effective.filter(r=>r.kind==='armor').map(r=>r.name);
       const transfers=selected.filter(r=>r.action==='transfer'||r.action==='replace_on_source');
       return {selection,strategy,school,basis,armor,score:score+Math.min(40,10*(preferred.length-unmet.length)),
-        models:weapons.map(r=>r.itemHash),transfers:transfers.length,changes:sockets.length,swaps:transfers.map(common),
+        models:weapons.map(weaponModel),upgrades:kit.filter(r=>quality.get(r)?.upgrade).length,transfers:transfers.length,changes:sockets.length,swaps:transfers.map(common),
         overwriteNeeded:!!destination && occupied(destination),weapons:weapons.map(r=>r.name),abilities,
         unmet,warnings,artifact:pick?.score?{name:pick.name,perks:pick.active,changes:pick.changes}:
           skip?'unchanged':artifact?'explicit':mode==='validate'?'resolve at preview':'no verified improvement',
@@ -202,6 +217,7 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       const exact=await candidate(pins,fixed,0,strategy);
       return exact?[exact]:fail([...rejects].join(' '));
     }
+    const modChoices=new Map<string,SocketChange[]>();
     const results:NonNullable<Awaited<ReturnType<typeof candidate>>>[]=[];
     const schools=[...new Set(rows.filter(r=>r.kind==='subclass' && r.characterId===characterId)
       .map(r=>elementOf(r.name)).filter((s):s is string=>!!s && (!element||element===s||(!sub&&b.allowPrismatic===true&&s==='Prismatic'))))];
@@ -227,47 +243,67 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       const perkRank=(n:string)=>required.some(v=>normalize(v)===normalize(n))?400:
         preferred.some(v=>normalize(v)===normalize(n))?28:0;
       const scoreKit=(weapons:Candidate[])=>skip?0:Math.min(20,
-        chooseArtifact(pool,school,weapons,pvp,namesFor(weapons,[]).effects)?.score??0);
-      for(const weaponVariant of briefs.length>1 && prefs.variety!==false?[0,1,2]:[0]){
-        const response=await compareBuilds(client,m,{characterId,goal,subclass:school,limit:6,
-          retain:pins.filter(r=>r.kind!=='artifact').map(key),artifactMods:false,statGoals:b.statGoals,
-          design:{inventory:inventoryData,desired,rank,perkRank,armorPriority:wanted,fixed,weaponVariant,scoreKit,planMods}});
-        for(const option of response.options){
-          const strategy=recipes.find(s=>s.exotic===option.anchor);
-          if(!strategy && current.some(r=>r.exotic===option.anchor)){
-            rejects.add('Waiting for updated game definitions for '+option.anchor);continue;
-          }
-          const kit=option.selection.itemIds.map(id=>byId.get(id)!);
-          const mods=await weaponMods(ctx,m,characterId,kit.filter(r=>r.kind==='weapon'),wanted.map(normalize),pvp);
-          const changes=[...fixed];
-          for(const change of [...option.selection.sockets,...mods])
-            if(!changes.some(c=>sameSocket(change,c))) changes.push(change);
-          const warnings=option.warnings.filter((w):w is string=>!!w);
-          if(option.optimization && !option.optimization.metTargets) warnings.push(
-            'Stat or set targets unmet. '+(option.optimization.gaps??[]).map(g=>g.stat+' short by '+g.shortBy).join(', '));
-          for(const piece of option.armorMods) if(piece.energy.generation==='Armor 2.0')
-            warnings.push(piece.slot+' uses Armor 2.0. Compare replacements before spending resources.');
-          for(const piece of option.armorMods) if('preferredIfMoreEnergy' in piece && piece.preferredIfMoreEnergy)
-            warnings.push(piece.slot+' needs '+piece.preferredIfMoreEnergy.shortBy+' more energy. '+piece.preferredIfMoreEnergy.guidance);
-          const result=await candidate(kit,changes,option.fit??0,strategy,warnings,option.abilities);
-          if(result) results.push(result);
+        artifactFor(school,weapons,namesFor(weapons,[]).effects)?.score??0);
+      const variety=briefs.length>1 && prefs.variety!==false;
+      const response=await compareBuilds(client,m,{characterId,goal,subclass:school,limit:6,
+        retain:pins.filter(r=>r.kind!=='artifact').map(key),artifactMods:false,statGoals:b.statGoals,
+        design:{inventory:inventoryData,desired,rank,perkRank,armorPriority:wanted,fixed,readiness:quality,variety,priorUses,scoreKit,planMods}});
+      for(const option of response.options){
+        const strategy=recipes.find(s=>s.exotic===option.anchor);
+        if(!strategy && current.some(r=>r.exotic===option.anchor)){
+          rejects.add('Waiting for updated game definitions for '+option.anchor);continue;
         }
-        if(!response.options.length) {
-          for(const r of ('rejected' in response?response.rejected??[]:[]))
-            if(pins.some(p=>p.name===r.name)) rejects.add(r.name+': '+r.reason);
-          rejects.add(response.reason??'No compatible kit');
+        const kit=option.selection.itemIds.map(id=>byId.get(id)!);
+        const guns=kit.filter(r=>r.kind==='weapon');
+        const signature=guns.map(key).join('/');
+        let mods=modChoices.get(signature);
+        if(!mods){
+          mods=await weaponMods(ctx,m,characterId,guns,wanted.map(normalize),pvp);
+          modChoices.set(signature,mods);
         }
+        const changes=[...fixed];
+        for(const change of [...option.selection.sockets,...mods])
+          if(!changes.some(c=>sameSocket(change,c))) changes.push(change);
+        const warnings=option.warnings.filter((w):w is string=>!!w);
+        if(option.optimization && !option.optimization.metTargets) warnings.push(
+          'Stat or set targets unmet. '+(option.optimization.gaps??[]).map(g=>g.stat+' short by '+g.shortBy).join(', '));
+        for(const piece of option.armorMods) if(piece.energy.generation==='Armor 2.0')
+          warnings.push(piece.slot+' uses Armor 2.0. Compare replacements before spending resources.');
+        for(const piece of option.armorMods) if('preferredIfMoreEnergy' in piece && piece.preferredIfMoreEnergy)
+          warnings.push(piece.slot+' needs '+piece.preferredIfMoreEnergy.shortBy+' more energy. '+piece.preferredIfMoreEnergy.guidance);
+        const result=await candidate(kit,changes,option.fit??0,strategy,warnings,option.abilities);
+        if(result) results.push(result);
+      }
+      if(!response.options.length) {
+        for(const r of ('rejected' in response?response.rejected??[]:[]))
+          if(pins.some(p=>p.name===r.name)) rejects.add(r.name+': '+r.reason);
+        rejects.add(response.reason??'No compatible kit');
       }
     }
     if(!results.length) return fail([...rejects].slice(0,3).join(' ')||'No unlocked compatible subclass.');
-    return results.filter(o=>o.strategy||!results.some(r=>r.strategy)).sort((a,b)=>b.score-a.score);
+    // Prefer a ready alternative over an established recipe that needs infusion.
+    // Required choices survive because they were pinned before this comparison.
+    const minimum=Math.min(...results.map(r=>r.upgrades));
+    const ready=results.filter(r=>r.upgrades===minimum);
+    const established=ready.filter(r=>r.strategy);
+    return (established.length?established:ready).sort((a,b)=>b.score-a.score);
   };
   const lists=[];
-  for(const b of briefs) lists.push(await candidates(b));
+  for(const b of briefs){
+    const options=await candidates(b);
+    lists.push(options);
+    // Feed provisional usage into later shortlists. The final search can
+    // still revisit early choices when later builds have hard constraints.
+    if(options.length){
+      const score=(o:typeof options[number])=>o.score-o.models.reduce((n,h)=>n+24*(priorUses.get(h)??0),0);
+      const selected=options.reduce((a,b)=>score(a)>=score(b)?a:b);
+      for(const name of selected.models) priorUses.set(name,(priorUses.get(name)??0)+1);
+    }
+  }
   const chosen=coordinate(lists,briefs[0].preferences?.variety??saved.variety??true);
-  const seen=new Set<number>();
+  const seen=new Set<string>();
   const viable=lists.filter(l=>l.length);
-  const options=chosen.map(({models,selection,score,changes,transfers,artifact,...info},i)=>{
+  const options=chosen.map(({models,selection,score,changes,transfers,artifact,upgrades,...info},i)=>{
     const other=viable[i].find(o=>o.strategy && o.strategy.key!==info.strategy?.key);
     const comparison=other && {alternative:other.strategy!.exotic,role:other.strategy!.role,
       reason:other.score>score?'Variety across the collection':info.strategy?.role===other.strategy!.role?
@@ -281,5 +317,6 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
   });
   const selections=chosen.map(c=>c.selection);
   return {mode,characterId,options,gaps,builds:selections.slice(0,10),nextBuilds:selections.length>10?selections.slice(10):undefined,
-    coverage,artifacts:{reported:local.length,verified:pool.length},guidance:'Bounded heuristic fit, not DPS. Repeats preserve stronger available combinations. Check gaps and overwrite destinations before fresh preview. No changes made.'};
+    coverage:{...coverage,complete:coverage.complete && !ctx.usage.omitted,detailReads:ctx.usage,
+      ...(ctx.usage.omitted?{warning:'Some item details could not be verified within this read. Request a smaller group for extra checks.'}:{})},artifacts:{reported:local.length,verified:pool.length},guidance:'Bounded heuristic fit, not DPS. Repeats preserve stronger available combinations. Check gaps and overwrite destinations before fresh preview. No changes made.'};
 }

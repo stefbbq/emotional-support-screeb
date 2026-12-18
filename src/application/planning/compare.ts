@@ -1,3 +1,5 @@
+import {diverseTrios,weaponModel} from '../../domain/builds/ranking.ts';
+import { readiness } from './readiness.ts';
 import { availableArtifact, disabledArtifact, matchArtifact } from './artifact.ts';
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
@@ -35,7 +37,9 @@ interface Request {
     perkRank:(name:string)=>number;
     armorPriority:string[];
     fixed:SocketChange[];
-    weaponVariant:number;
+    readiness:ReturnType<typeof readiness>;
+    variety:boolean;
+    priorUses:Map<string,number>;
     scoreKit:(weapons:Candidate[])=>number;
     planMods:ReturnType<typeof armorPlanner>;
   };
@@ -87,6 +91,8 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const profileSockets = profile.itemComponents?.sockets?.data ?? {};
   const [item, def] = await Promise.all([client.item<ItemDetails>(membership, sub.itemId!, [305, 307, 310]),
     client.definition(itemDefinition, sub.itemHash)]);
+  if(args.design && (!def || !item.sockets?.data))
+    return {...context,options:[],reason:'Subclass choices unavailable for '+sub.name+'. Check this build individually.'};
   const fallback = new Map<number, Effect>();
   const effect = (hash: number) => catalogPlug(hash) ?? fallback.get(hash);
   const subSockets = item.sockets?.data?.sockets ?? [];
@@ -95,7 +101,9 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     const options = await socketChoices(client, def, item, profile, characterId, index, false);
     return options.filter(o => o.source === 'installed' || (o.canInsert === true && !o.failureIndexes?.length && o.source !== 'definition'));
   }));
-  const missing = new Set(available.flat().map(o => o.plugHash).filter(h => !effect(h)));
+  // With a matching bundled catalog, unknown entries are often empty or cosmetic plugs.
+  const bundled=args.design && coverage.catalogVersion && !coverage.catalogStale;
+  const missing = new Set(bundled?[]:available.flat().map(o => o.plugHash).filter(h => !effect(h)));
   if (!coverage.catalogVersion) for (const row of rows) {
     for (const s of profileSockets[row.itemId!]?.sockets ?? []) if (s.plugHash) missing.add(s.plugHash);
   }
@@ -121,8 +129,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     [survival && /heal|devour|resist|restoration|overshield|cure/i,
     boss && /damage|precision|reload|weaken|super energy/i,
     (!boss || /grenade|fun|ability/.test(aim)) && /grenade|ability|recharge|energy|devour/i].filter((v): v is RegExp => !!v);
-  const highest = new Map<string, number>();
-  for (const r of rows) if (r.slot && r.power) highest.set(r.slot, Math.max(highest.get(r.slot) ?? 0, r.power));
+  const quality=args.design?.readiness ?? readiness(rows,profile);
   const rated = rows.filter(r => kitSlots.includes(r.slot) && (equippedOnly ? on(r) : pinned(r))).map(r => {
     const traits = active.get(r)!;
     const reasons: string[] = [];
@@ -175,12 +182,11 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       const stats = Object.values(profile.itemComponents?.stats?.data?.[r.itemId!]?.stats ?? {});
       score += Math.min(5, stats.reduce((n, s) => n + s.value, 0) / 25);
     }
-    const gap = (highest.get(r.slot) ?? 0) - (r.power ?? 0);
-    if (r.power && gap > 0) {
-      score -= mode==='pvp' ? Math.min(3,gap/80) : Math.min(35, gap / 8);
-      if (gap > 40) reasons.push('Power is ' + gap + ' below your highest in this slot. Check activity scaling.');
-    }
-    return { r, score, reasons, perkChanges };
+    const {gap,upgrade,legacy,penalty}=quality.get(r)!;
+    score-=penalty;
+    if(legacy) reasons.push('Armor 2.0');
+    if(gap>40) reasons.push('Power is '+gap+' below your highest available in this slot.');
+    return { r, score, reasons, perkChanges, upgrade };
   }).sort((a, b) => b.score - a.score);
   const ranked = rated.filter(x => reachable(x.r));
   const rejected: { name?: string; reason: string }[] = [];
@@ -190,29 +196,31 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   // Compare complete ammo combinations, keeping a non-exotic fallback for every slot.
   const shortlist = weapons.map(list => {
     const seen = new Set<string>();
-    const count=new Map<string,number>();
-    return list.filter(x => {
-      const key = x.r.ammo + '/' + exotic(x.r);
-      if(args.design) {
-        const model=key+'/'+x.r.itemHash;
-        if(seen.has(model) || (count.get(key)??0)>=3) return false;
-        count.set(key,(count.get(key)??0)+1);
-        seen.add(model);
-        return true;
-      }
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
+    const categories=new Map<string,typeof list>();
+    for(const x of list){
+      const key=x.r.ammo+'/'+exotic(x.r);
+      const model=key+'/'+weaponModel(x.r);
+      if(seen.has(model)) continue;
+      seen.add(model);
+      const group=categories.get(key)??[];
+      group.push(x);
+      categories.set(key,group);
+    }
+    const d=args.design;
+    return [...categories.values()].flatMap(group=>{
+      if(!d?.variety) return group.slice(0,d?3:1);
+      const adjusted=(x:typeof group[number])=>x.score-24*(d.priorUses.get(weaponModel(x.r))??0);
+      return [...group.slice(0,3),...group.slice(3).sort((a,b)=>adjusted(b)-adjusted(a)).slice(0,3)];
     });
   });
-  const trios:{set:typeof ranked;score:number}[]=[];
+  const trios:{set:typeof ranked;score:number;models:string[]}[]=[];
   let best: typeof ranked = [], bestScore = -Infinity;
   const visit = (i: number, set: typeof ranked) => {
     if (i === 3) {
       const ammo = new Set(set.map(x => x.r.ammo));
       const n = set.reduce((sum, x) => sum + x.score, 0) + (ammo.has('Primary') && ammo.has('Special') ? 22 : 0)
         + (preferExotic && set.some(x=>exotic(x.r)) ? 100 : 0);
-      if(args.design) trios.push({set,score:n});
+      if(args.design) trios.push({set,score:n,models:set.map(x=>weaponModel(x.r))});
       if (n > bestScore) { best = set; bestScore = n; }
       return;
     }
@@ -223,23 +231,22 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     }
   };
   visit(0, []);
+  let kits=[{set:best,score:bestScore}];
   if(args.design && trios.length){
     const d=args.design;
-    const top=trios.sort((a,b)=>b.score-a.score).slice(0,16);
-    for(const t of top) t.score+=d.scoreKit(t.set.map(x=>x.r));
-    top.sort((a,b)=>b.score-a.score);
-    const variant=top.find(t=>d.weaponVariant && t.score>=top[0].score-30 &&
-      t.set.filter((x,i)=>top[0].set[i].r.itemHash!==x.r.itemHash).length>=d.weaponVariant);
-    best=(variant??top[0]).set;
-    bestScore=(variant??top[0]).score;
+    const top=trios.sort((a,b)=>b.score-a.score).slice(0,12);
+    const pool=d.variety?[...new Set([...top,...diverseTrios(trios,d.priorUses,8)])]:top;
+    const scored=pool.map(t=>({...t,score:t.score+d.scoreKit(t.set.map(x=>x.r))}));
+    kits=diverseTrios(scored,d.priorUses,d.variety?5:1);
   }
   const anchors = ranked.filter(x => x.r.kind === 'armor' && exotic(x.r) && (equippedOnly ||
     ((!args.excludeSaved || !savedAnchors.has(x.r.name)) && !args.avoidExotics?.some(n => normal(n) === normal(x.r.name)))))
-    .sort((a, b) => args.design ? b.score-a.score : Number(savedAnchors.has(a.r.name)) - Number(savedAnchors.has(b.r.name)));
+    .sort((a, b) => Number(a.upgrade)-Number(b.upgrade) || (args.design ? b.score-a.score :
+      Number(savedAnchors.has(a.r.name)) - Number(savedAnchors.has(b.r.name)) || b.score-a.score));
   const planMods = args.design?.planMods ?? armorPlanner(client, membership, profile, characterId);
   const options = [];
   const used = new Set<string>();
-  for (const anchor of [...anchors, undefined]) {
+  for (const anchor of [...anchors.filter(x=>!x.upgrade), undefined, ...anchors.filter(x=>x.upgrade)]) {
     if (anchor && used.has(anchor.r.name!)) continue;
     const name = anchor?.r.name ?? '';
     const rules = requirements[name];
@@ -251,7 +258,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
         'Vortex Grenade', 'Healing Rift', 'Nova Bomb: Vortex', 'Echo of Remnants', 'Echo of Starvation',
         'Echo of Instability', 'Echo of Persistence'] : []);
     const selected: Effect[] = [];
-    const sockets: SocketChange[] = best.flatMap(x=>x.perkChanges);
+    const abilities:SocketChange[]=[];
     const seen = new Set<number>();
     for (const [index, choices] of available.entries()) {
       const current = subSockets[index];
@@ -271,7 +278,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       const plug = effect(pick.plugHash);
       seen.add(pick.plugHash);
       if (plug && !plug.name.startsWith('Empty ')) selected.push(plug);
-      if (current.plugHash !== pick.plugHash) sockets.push({ itemId: sub.itemId!, socketIndex: index, plugHash: pick.plugHash });
+      if (current.plugHash !== pick.plugHash) abilities.push({ itemId: sub.itemId!, socketIndex: index, plugHash: pick.plugHash });
     }
     const intrinsic = anchor && active.get(anchor.r)!.find(p => /intrinsic/i.test(p.type));
     const required = rules && !selected.some(p => rules.test(p.name));
@@ -294,50 +301,55 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       const pick = anchor?.r.slot === slot ? anchor : ranked.find(x => x.r.slot === slot && !exotic(x.r));
       return pick ? [pick] : [];
     });
-    const set = [...best, ...armor];
-    if (keep.some(r => r !== sub && !set.some(x => x.r === r))) continue;
-    const missingSlots = kitSlots.filter(slot => !set.some(x => x.r.slot === slot));
-    if (missingSlots.length && !equippedOnly) continue;
-    const loop = [...(intrinsic ? [intrinsic] : []), ...selected].filter(p => p.effect);
-    const guide = (pattern: RegExp) => loop.filter(p => pattern.test(p.effect)).map(p => p.name);
-    const itemIds = [...set.map(x => x.r.itemId!), sub.itemId!];
-    const artifactMods=artifactChoices ? matchArtifact(artifactChoices,element,best.map(x=>x.r),mode==='pvp') : [];
-    if (artifactChoices && artifactMods.length) {
-      itemIds.push(artifactChoices.itemId);
-      for (const {socketIndex,plugHash} of artifactMods)
-        sockets.push({itemId:artifactChoices.itemId,socketIndex,plugHash});
+    const before=options.length;
+    for(const {set:best,score:bestScore} of kits){
+      const sockets:SocketChange[]=[...best.flatMap(x=>x.perkChanges),...abilities];
+      const set = [...best, ...armor];
+      if (keep.some(r => r !== sub && !set.some(x => x.r === r))) continue;
+      const missingSlots = kitSlots.filter(slot => !set.some(x => x.r.slot === slot));
+      if (missingSlots.length && !equippedOnly) continue;
+      const loop = [...(intrinsic ? [intrinsic] : []), ...selected].filter(p => p.effect);
+      const guide = (pattern: RegExp) => loop.filter(p => pattern.test(p.effect)).map(p => p.name);
+      const itemIds = [...set.map(x => x.r.itemId!), sub.itemId!];
+      const artifactMods=artifactChoices ? matchArtifact(artifactChoices,element,best.map(x=>x.r),mode==='pvp') : [];
+      if (artifactChoices && artifactMods.length) {
+        itemIds.push(artifactChoices.itemId);
+        for (const {socketIndex,plugHash} of artifactMods)
+          sockets.push({itemId:artifactChoices.itemId,socketIndex,plugHash});
+      }
+      const primary = best.find(x => x.r.ammo === 'Primary' && x.r.damage === element)
+        ?? best.find(x => x.r.ammo === 'Primary') ?? best.find(x => x.r.slot === 'energy');
+      const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage,
+        best.find(x => x.r.slot === 'power')?.r.damage,best.find(x=>x.r.ammo==='Special')?.r.damage,mode==='pvp');
+      if (optimization?.selection) sockets.push(...optimization.selection.sockets);
+      const armorMods = optimization || equippedOnly || args.armorMods === false || coverage.catalogStale ? [] :
+        await Promise.all(armor.map(x => planMods(x.r, [...(args.design?.armorPriority??[]),...priority])));
+      for (const { changes } of armorMods) for (const { itemId, socketIndex, plugHash } of changes)
+        sockets.push({ itemId, socketIndex, plugHash });
+      const reasons = set.map(x => ({ ...brief(x.r), reasons: x.reasons,
+        traitEffects: x.r.kind==='weapon' ? active.get(x.r)!.filter(p=>/trait|weapon perk/i.test(p.type))
+          .map(p=>({name:p.name,effect:p.effect || undefined})) : undefined,
+        activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
+      options.push({ ...(args.design && {fit: bestScore + armor.reduce((n,x)=>n+x.score,0)}), anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization, artifactMods,
+        artifactStatus: !artifact?.itemInstanceId ? 'unavailable' : equippedOnly || !allowArtifact ? 'unchanged' :
+          !artifactChoices ? 'unverified' : artifactMods.length ? 'planned' : 'no verified improvement',
+        armorTradeoffs: optimization ? undefined : armorTradeoffs(profile, characterId, armor.map(x => x.r),
+          [priority[0].replace(/ Mod$/, '')], !coverage.catalogVersion),
+        abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),
+        warnings: [...set.filter(x=>x.upgrade)
+          .map(x=>x.r.name+' is '+x.r.power+' Power. Check activity scaling before using it.'),
+          preferExotic && !best.some(x=>exotic(x.r)) && 'No compatible Exotic weapon selected.',
+          required && 'Equipped exotic requires another ability.', offElement && 'Check exotic element compatibility.',
+          anchor && !intrinsic?.effect && 'Exotic effect unavailable.', coverage.catalogStale && 'Effects may be out of date.'].filter(Boolean),
+        missingEffects: selected.filter(p => !p.effect).map(p => p.name),
+        guide: { trigger: guide(/defeat|final blow|kill|cast/i), sustain: guide(/recharge|energy|regenerat/i),
+          recovery: guide(/health|heal|devour|overshield|resistance/i), super: selected.filter(p => /super/i.test(p.type)).map(p => p.name) },
+        effects: loop.map(p => ({ name: p.name, effect: p.effect })),
+        selection: { characterId, itemIds, sockets }, needsPreview: !equippedOnly });
     }
-    const primary = best.find(x => x.r.ammo === 'Primary' && x.r.damage === element)
-      ?? best.find(x => x.r.ammo === 'Primary') ?? best.find(x => x.r.slot === 'energy');
-    const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage,
-      best.find(x => x.r.slot === 'power')?.r.damage,best.find(x=>x.r.ammo==='Special')?.r.damage,mode==='pvp');
-    if (optimization?.selection) sockets.push(...optimization.selection.sockets);
-    const armorMods = optimization || equippedOnly || args.armorMods === false || coverage.catalogStale ? [] :
-      await Promise.all(armor.map(x => planMods(x.r, [...(args.design?.armorPriority??[]),...priority])));
-    for (const { changes } of armorMods) for (const { itemId, socketIndex, plugHash } of changes)
-      sockets.push({ itemId, socketIndex, plugHash });
-    const reasons = set.map(x => ({ ...brief(x.r), reasons: x.reasons,
-      traitEffects: x.r.kind==='weapon' ? active.get(x.r)!.filter(p=>/trait|weapon perk/i.test(p.type))
-        .map(p=>({name:p.name,effect:p.effect || undefined})) : undefined,
-      activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
-    options.push({ ...(args.design && {fit: bestScore + armor.reduce((n,x)=>n+x.score,0)}), anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization, artifactMods,
-      artifactStatus: !artifact?.itemInstanceId ? 'unavailable' : equippedOnly || !allowArtifact ? 'unchanged' :
-        !artifactChoices ? 'unverified' : artifactMods.length ? 'planned' : 'no verified improvement',
-      armorTradeoffs: optimization ? undefined : armorTradeoffs(profile, characterId, armor.map(x => x.r),
-        [priority[0].replace(/ Mod$/, '')], !coverage.catalogVersion),
-      abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),
-      warnings: [...set.filter(x=>x.r.power && (highest.get(x.r.slot)??0)-x.r.power>100)
-        .map(x=>x.r.name+' is '+x.r.power+' Power. Check activity scaling before using it.'),
-        preferExotic && !best.some(x=>exotic(x.r)) && 'No compatible Exotic weapon selected.',
-        required && 'Equipped exotic requires another ability.', offElement && 'Check exotic element compatibility.',
-        anchor && !intrinsic?.effect && 'Exotic effect unavailable.', coverage.catalogStale && 'Effects may be out of date.'].filter(Boolean),
-      missingEffects: selected.filter(p => !p.effect).map(p => p.name),
-      guide: { trigger: guide(/defeat|final blow|kill|cast/i), sustain: guide(/recharge|energy|regenerat/i),
-        recovery: guide(/health|heal|devour|overshield|resistance/i), super: selected.filter(p => /super/i.test(p.type)).map(p => p.name) },
-      effects: loop.map(p => ({ name: p.name, effect: p.effect })),
-      selection: { characterId, itemIds, sockets }, needsPreview: !equippedOnly });
+    if(options.length===before) continue;
     used.add(name);
-    if (options.length >= args.limit || equippedOnly) break;
+    if (used.size >= args.limit || equippedOnly) break;
   }
   return { ...context, element, mode, availableSubclasses:subclasses.map(s=>s.name),
     guidance:mode==='pvp' ? 'Heuristic for this subclass. Use exact item types and trait activation conditions. General effect text does not establish Crucible-specific values or uptime. Check unchanged mods independently.' : undefined,

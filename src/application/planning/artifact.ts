@@ -50,11 +50,19 @@ export async function availableArtifact(client:BungieClient, member:Membership, 
 }
 
 const families=/\b(linear fusion rifle|fusion rifle|auto rifle|pulse rifle|scout rifle|sniper rifle|trace rifle|machine gun|submachine gun|rocket launcher|grenade launcher|hand cannon|sidearm|shotgun|sword|glaive|bow)s?\b/gi;
-function assess(perk:Perk, element:string|undefined, weapons:Weapon[], pvp:boolean, effects="") {
+function conditions(perk:Perk){
   const text=(perk.name+' '+perk.effect).toLowerCase();
   const types=[...text.matchAll(families)].map(m=>m[1]);
-  const type=weapons.find(w=>w.type && types.includes(w.type.toLowerCase()))?.type;
   const matches=elements.filter(e=>new RegExp('\\b'+e+'\\b','i').test(text));
+  return {text,types,matches};
+}
+// A collection evaluates the same public perk text many times. Cache only the
+// parsed conditions and evaluate each actual weapon and ability set separately.
+const parsed=new WeakMap<Perk,ReturnType<typeof conditions>>();
+function assess(perk:Perk, element:string|undefined, weapons:Weapon[], pvp:boolean, effects="") {
+  if(!parsed.has(perk)) parsed.set(perk,conditions(perk));
+  const {text,types,matches}=parsed.get(perk)!;
+  const type=weapons.find(w=>w.type && types.includes(w.type.toLowerCase()))?.type;
   const weapon=weapons.find(w=>w.damage && matches.includes(w.damage) &&
     new RegExp(w.damage+' (?:weapon|precision|final blow|damage)','i').test(text));
   const subclass=element && matches.includes(element);

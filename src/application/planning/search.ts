@@ -15,6 +15,18 @@ export function catalogPlug(hash: number) {
   if (row) return { hash, name: row[0]!, type: row[1] ?? '', effect: row[2] ?? '', category: row[3] ?? '' };
 }
 export { definition as catalogDefinition };
+const layouts: Record<number,number> = catalog.sockets;
+const artifacts: Record<number,string | null> = catalog.artifacts;
+export function planningDefinition(hash:number): Definition | undefined {
+  const name = artifacts[hash];
+  const base = name ? {displayProperties:{name},inventory:{bucketTypeHash:artifactBucket}} : definition(hash);
+  if(!base) return;
+  const entries = catalog.layouts[layouts[hash]];
+  if(!entries) return base;
+  return {...base,sockets:{socketEntries:entries.map(([set,initial])=>({
+    reusablePlugSetHash:set||undefined, singleInitialItemHash:initial||undefined
+  }))}};
+}
 function definition(hash: number): Definition | undefined {
   const row = gear[hash];
   if (!row) return;
