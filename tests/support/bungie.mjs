@@ -75,7 +75,10 @@ export function simulator(account,seed,tick,{faults=[],maxLag=6000,socketMs,hist
     },
     async item(_,id,components) {
       const {data:s}=view('item:'+components.join(',')+(splitItems?':'+id:''));
-      return itemDetails(s,id);
+      const result=itemDetails(s,id);
+      // Bungie omits the common item identity unless ItemCommonData was requested.
+      if (!components.includes(307)) delete result.item;
+      return result;
     },
     async request(path,body) {
       tick(body.plug && socketMs ? socketMs : 25+pick(100));

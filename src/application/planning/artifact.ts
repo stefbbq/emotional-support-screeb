@@ -13,7 +13,7 @@ export async function availableArtifact(client:BungieClient, member:Membership, 
   characterId:string, artifact:Item):Promise<Available|undefined> {
   const itemId=artifact.itemInstanceId!;
   const [def,item,version]=await Promise.all([client.definition(itemDefinition,artifact.itemHash),
-    client.item<ItemDetails>(member,itemId,[300,305,310]),client.catalogVersion?.()]);
+    client.item<ItemDetails>(member,itemId,[300,305,307,310]),client.catalogVersion?.()]);
   if (def?.inventory?.bucketTypeHash!==artifactBucket || item.item?.data?.itemInstanceId!==itemId ||
       !item.sockets?.data?.sockets) return;
   const installed:number[]=[];
