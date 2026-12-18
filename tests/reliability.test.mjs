@@ -282,11 +282,11 @@ test('a new third item during verification stops the snapshot',async()=>{
   assert.deepEqual(calls,[['4'],['3']]);
 });
 
-test('same-slot Exotic swaps stay single-phase and preservation is explicit',async()=>{
+test('same-slot Exotic swaps stay single-phase and overwrites replace all three legacy presets',async()=>{
   const {calls,preview,step,build,slots}=fixture();
   slots[0]={items:[{itemInstanceId:'1'}],nameHash:2738852079,colorHash:1693821591,iconHash:814121290};
   const {batch,previews}=await preview([{...build(['5']),overwrite:true,appearance:{preserve:true}}]);
-  assert.equal(previews[0].appearance.name,'Prismatic');
+  assert.deepEqual(previews[0].appearance,{name:'Solar',color:'Orange',icon:'Solar'});
   assert.deepEqual(previews[0].releaseFirst,[]);
   await step(batch);
   assert.deepEqual(calls,[['5'],'save 1']);

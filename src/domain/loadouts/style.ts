@@ -42,7 +42,9 @@ export const elements: Record<string, string[]> = {
   Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
 };
 export function elementOf(name?: string) {
-  return name?.startsWith('Prismatic') ? 'Prismatic' : Object.keys(elements).find(e => elements[e].includes(name ?? ''));
+  const normalized=name?.trim().toLowerCase();
+  if (normalized?.startsWith('prismatic')) return 'Prismatic';
+  return Object.keys(elements).find(e=>[e,...elements[e]].some(s=>s.toLowerCase()===normalized));
 }
 export function describeStyle(ids: PresetIds) {
   return { name: names[ids.nameHash] ?? String(ids.nameHash), color: colors[ids.colorHash] ?? String(ids.colorHash),

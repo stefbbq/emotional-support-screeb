@@ -98,7 +98,7 @@ export async function auditLoadouts(client:BungieClient,member:Membership,charac
         continue;
       }
       if (r.action==='retrieve' || r.action==='blocked') issues.push(r.name+' requires '+r.action);
-      if (r.action==='replace_on_source') suggestions.push(r.name+' is equipped on another character.');
+      if (r.action==='replace_on_source') suggestions.push(r.name+(r.automaticReplacement ? ' can be released automatically using a Legendary replacement.' : ' needs a compatible replacement on the other character.'));
       if (r.kind==='armor' && r.rarity==='Exotic' && r.name) anchors.push(r.name);
       const hashes = item.plugItemHashes?.filter(h=>h && h!==4294967295) ?? [];
       if (!hashes.length) unknown.push('No saved sockets for '+r.name);

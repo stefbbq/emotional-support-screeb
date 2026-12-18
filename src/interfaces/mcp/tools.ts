@@ -41,7 +41,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.11.0',
+    name: 'emotional-support-screeb', version: '0.12.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -161,11 +161,11 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('compare_builds', {
-    description: 'Compare owned exotic builds on one subclass with affordable armor mods. Include PvP or Crucible in the goal for competitive scoring and mods. Request explosive perks, an exotic weapon or unique guns in the goal. Shortlists omit other owned items. excludeSaved and avoidExotics filter prior choices. equippedOnly analyzes live gear. Results include estimated rankings, effects, unknowns and socket selections.',
+    description: 'Compare owned exotic builds on one subclass with affordable armor mods and artifact perks matched to the subclass and weapons. Include PvP or Crucible in the goal for competitive scoring and mods. Request explosive perks, an exotic weapon or unique guns in the goal. Shortlists omit other owned items. excludeSaved and avoidExotics filter prior choices. equippedOnly analyzes live gear. Results include estimated rankings, effects, unknowns and socket selections.',
     inputSchema: { membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
       goal: z.string().trim().min(1).max(200).default('balanced'), activity: textFilter, retain: z.array(id).max(9).optional(),
       statGoals:z.object(armorGoals).strict().optional().describe('Optional whole-set stat targets. Preserves non-stat mods and plans verified stat mod changes.'),
-      equippedOnly: z.boolean().default(false), armorMods: z.boolean().default(true), excludeSaved: z.boolean().default(false),
+      equippedOnly: z.boolean().default(false), artifactMods: z.boolean().default(true), armorMods: z.boolean().default(true), excludeSaved: z.boolean().default(false),
       avoidExotics: z.array(z.string().max(100)).max(30).optional(), limit: z.number().int().min(1).max(5).default(3) },
     annotations: { ...readOnly, title: 'Compare builds' },
   }, (args) => respond(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)));
@@ -296,7 +296,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('apply_build', {
-    description: 'Direct foreground preview and application. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Replacements require carried substitutes and explicit approval. Overwrites require separate approval.',
+    description: 'Direct foreground preview and application. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Compatible Legendary replacements are automatic for equipped items on other characters. Omit the old conflicting Exotic. Override replacements only by request. Overwrites require separate approval.',
     inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(10).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
@@ -363,21 +363,21 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('equip_gear', {
-    description: 'Equip owned items directly from inventory or vault. Automatically vault the minimum needed to make room. Report moves afterward.',
+    description: 'Equip owned items directly, including from the vault or another character. Screeb replaces equipped gear with a compatible Legendary automatically. Automatically vault the minimum needed to make room. Report moves afterward.',
     inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(12) }, annotations: { ...write, title: 'Equip items' },
   }, (args) => mutate(async () => {
     return equipCarried(client,state,args);
   }));
 
   server.registerTool('equip_loadout', {
-    description: 'Equip an existing in-game loadout. The character must be in orbit, in a social space, or offline.',
+    description: 'Equip an existing in-game loadout, automatically releasing gear equipped on other characters. The character must be in orbit, in a social space, or offline.',
     inputSchema: { membershipId, characterId, slot: slotNumber }, annotations: { ...write, title: 'Equip a saved loadout' },
   }, (args) => mutate(async () => {
     return equipSlot(client,state,args);
   }));
 
   server.registerTool('save_loadout', {
-    description: 'Snapshot equipped gear. expectedSubclass, item IDs and sockets guard against saving the wrong build. Automatic styling follows the subclass, including on overwrite. Set appearance.preserve to keep old presets. Overwrites require explicit approval. Accepted or pending results include an operationId for later verification without resubmission.',
+    description: 'Snapshot equipped gear. expectedSubclass, item IDs and sockets guard against saving the wrong build. Automatic styling follows the subclass, including on overwrite. Overwriting replaces name, color and icon. Overwrites require explicit approval. Accepted or pending results include an operationId for later verification without resubmission.',
     inputSchema: { membershipId, characterId, slot: slotNumber, appearance: appearance.optional(),
       overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() }, annotations: { ...write, title: 'Save equipped gear to a loadout' },
   }, (args) => mutate(async () => {

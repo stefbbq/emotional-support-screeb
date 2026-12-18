@@ -1,3 +1,4 @@
+import { isSpare } from '../../domain/equipment/limits.ts';
 import { armorStats } from '../../domain/inventory/stats.ts';
 import catalog from '../../domain/inventory/catalog.json' with { type: 'json' };
 import { ownedPlugs, savedSlots, wishlistMatch } from '../../domain/loot/rolls.ts';
@@ -79,6 +80,21 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
     else unresolved.add(hash);
   }));
   for (const hash of lookup.slice(limit)) unresolved.add(hash);
+  const spares=new Map<string,string>();
+  if (target) {
+    const needed=new Set(candidates.filter(i=>i.location==='equipped' && i.characterId!==q.characterId)
+      .map(i=>i.characterId+'/'+i.bucketHash));
+    for (const i of owned.values()) {
+      if (!needed.size || (i.location!=='inventory' && i.location!=='vault')) continue;
+      const def=defs.get(i.itemHash) ?? (version ? definition(i.itemHash) : undefined);
+      if (!def || (i.location==='vault' && (((i.transferStatus??0)&3) || def.nonTransferrable))) continue;
+      for (const owner of i.characterId ? [i.characterId] : characters) {
+        const key=owner+'/'+(def.inventory?.bucketTypeHash ?? i.bucketHash);
+        if (needed.has(key) && isSpare(def,profile.characters!.data![owner]?.classType) &&
+            (!spares.has(key) || i.location==='inventory')) spares.set(key,i.location);
+      }
+    }
+  }
   const rows = candidates.flatMap(i => {
     const def = defs.get(i.itemHash);
     const kind = def?.inventory?.bucketTypeHash===artifactBucket ? 'artifact' : kinds[def?.itemType ?? 0];
@@ -123,7 +139,9 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
     const other = !!q.characterId && i.characterId !== q.characterId;
     const action = i.location === 'postmaster' ? 'retrieve' : other && i.location === 'equipped' ? 'replace_on_source'
       : other && ((i.transferStatus ?? 0) & 2) ? 'blocked' : i.location === 'vault' || other ? 'transfer' : i.location;
-    return [{ ...summary, kind, location: i.location, characterId: i.characterId, action, matchedPerks,
+    const automaticReplacement=action==='replace_on_source' && !((i.transferStatus??0)&2) && !def.nonTransferrable
+      ? spares.get(i.characterId+'/'+i.bucketHash) : undefined;
+    return [{ ...summary, kind, automaticReplacement, location: i.location, characterId: i.characterId, action, matchedPerks,
       intrinsicHash: def.intrinsicHash || undefined, equipLimit: def.equippingBlock?.uniqueLabelHash || def.equippingBlock?.uniqueLabel }];
   }).sort((a, b) => a.itemHash - b.itemHash || a.itemId!.localeCompare(b.itemId!));
   const stale = !!version && version !== catalog.version;

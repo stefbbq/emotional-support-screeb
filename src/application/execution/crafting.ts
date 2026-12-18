@@ -1,5 +1,7 @@
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, listOwned, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
+import { completeGear } from '../planning/replacements.ts';
+import { simulateSwaps, releaseSources } from './swaps.ts';
 import type { SpacePreferences } from '../planning/vault.ts';
 import { observation, observeGear, started } from './equipment.ts';
 import type { Journal, Selection } from './operations.ts';
@@ -15,7 +17,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   // Background slices are independent of the MCP request timeout. Keep
   // checking cancellation and approval at each journaled mutation.
   const deadline = Date.now() + (journal.data.batchId && !args.preview ? 24_000 : 12_000);
-  const { characterId, itemIds, sockets, slot, overwrite, preview, replacements = [] } = args;
+  const { characterId, sockets, slot, overwrite, preview } = args;
+  const itemIds = [...(journal.data.gearPlan?.itemIds ?? args.itemIds)];
   const writes = journal.data.writes;
   const expected = { itemIds, sockets };
   const blocked = (stage: string, reason: string) => ({ status: 'blocked', stage, reason, writes });
@@ -112,7 +115,13 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const target = slot === undefined ? undefined : requireLoadout(profile, characterId, slot);
   if (target && occupied(target) && !overwrite) return blocked('save', 'The requested loadout slot is occupied.');
   const presets = slot && target ? await saveStyle(client, profile, characterId, slot, journal, itemIds) : undefined;
-  const sourceChanges: { characterId: string; equippedId: string; replacementId: string; name?: string }[] = [];
+  if (!journal.data.gearPlan && (preview || !byId) && !Object.keys(writes).length) {
+    journal.data.gearPlan=await completeGear(client,profile,characterId,itemIds,[],
+      new Set([...(planning?.keep ?? []),...(planning?.future ?? [])]),args.replacements);
+    itemIds.splice(0,itemIds.length,...journal.data.gearPlan.itemIds);
+    if (preview) journal.data.selection.itemIds=[...itemIds];
+  }
+  const replacements=journal.data.gearPlan?.replacements ?? args.replacements ?? [];
   const owned = listOwned(profile);
   const sources = Object.fromEntries(itemIds.map(id => [id, (owned.get(id)?.characterId ?? '') + '/' + owned.get(id)?.location]));
   if (target) sources.slot = JSON.stringify(target);
@@ -145,29 +154,11 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     journal.data.startGear = observation(profile, characterId).slots;
   }
 
-  // Only swap another character's equipped item for a specified, currently carried replacement.
-  // Simulate the swap before validating the entire destination build.
-  if (replacements.length && !preview && !byId) return blocked('source', 'Preview the replacements and approve the exact plan ID.');
-  for (const { equippedId, replacementId } of replacements) {
-    const from = owned.get(equippedId), to = owned.get(replacementId);
-    const source = to?.characterId;
-    if (!from || !to || !source || source === characterId || !itemIds.includes(equippedId) || itemIds.includes(replacementId)) {
-      return blocked('source', 'Select a replacement carried by the other character.');
-    }
-    if (started(journal.data, source) && to.location === 'equipped' && from.location !== 'equipped') continue;
-    if (from.characterId !== source || from.location !== 'equipped' || to.location !== 'inventory' ||
-      from.bucketHash !== to.bucketHash || sourceChanges.some(change => change.characterId === source)) {
-      return blocked('source', 'Check the source slot and replacement. Only one swap per source character is supported per plan.');
-    }
-    const swap = await equipBuild(client, membership, source, [replacementId], true, profile);
-    if (!swap.ready) return blocked('source', 'The source replacement cannot be equipped.');
-    sourceChanges.push({ characterId: source, equippedId, replacementId, name: swap.plan[0].name });
-    const equipped = profile.characterEquipment!.data![source].items;
-    const carried = profile.characterInventories!.data![source].items;
-    const a = equipped.findIndex(i => i.itemInstanceId === equippedId), b = carried.findIndex(i => i.itemInstanceId === replacementId);
-    if (a < 0 || b < 0) return blocked('source', 'The source inventory has changed.');
-    [equipped[a], carried[b]] = [carried[b], equipped[a]];
-  }
+  if (args.replacements?.length && !preview && !byId) return blocked('source', 'Preview the replacements and approve the exact plan ID.');
+  if (replacements.length && !planning) profile=structuredClone(profile);
+  const swapPlan=await simulateSwaps(client,membership,profile,characterId,itemIds,replacements,journal);
+  if (!swapPlan.changes) return blocked('source',swapPlan.error!);
+  const sourceChanges=swapPlan.changes;
   if (!preview && started(journal.data, characterId)) {
     const outstanding = itemIds.filter(id => owned.get(id)?.location !== 'equipped');
     if (outstanding.length && writes['equip:' + characterId])
@@ -208,20 +199,11 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     await journal.persist();
     return { status: 'preview', vaultMoves: equipment.vaultMoves, armor: prepared.armor, releaseFirst: equipment.release, before: target && occupied(target) ? describeStyle(target) : undefined, gear: equipment.plan.map(p => ({ ...p,
       replaces: equippedBefore.find(i => gearSlots[i.bucketHash] === p.slot && i.itemInstanceId !== p.itemId)?.itemInstanceId })),
-      sourceChanges, sockets: prepared.plan, slot, emptySlots, presets, appearance: presets && describeStyle(presets) };
+      sourceChanges, substitutions: journal.data.gearPlan?.substitutions, sockets: prepared.plan, slot, emptySlots, presets, appearance: presets && describeStyle(presets) };
   }
   await journal.persist();
-  for (const swap of sourceChanges) {
-    // Re-read the real source immediately before the approved swap.
-    const live = await read();
-    const items = listOwned(live);
-    if (items.get(swap.equippedId)?.location !== 'equipped' || items.get(swap.equippedId)?.characterId !== swap.characterId ||
-      items.get(swap.replacementId)?.location !== 'inventory' || items.get(swap.replacementId)?.characterId !== swap.characterId)
-      return blocked('source', 'Source character changed. Preview again.');
-    const applied = await equipBuild(client, membership, swap.characterId, [swap.replacementId], false, live, journal);
-    if (applied.pending) return waiting('source', 0, applied.reason);
-    if (!applied.complete) return { status: 'blocked', stage: 'source', ...applied };
-  }
+  const swapIssue=await releaseSources(client,membership,sourceChanges,journal,read);
+  if (swapIssue) return swapIssue.pending ? waiting('source',0,swapIssue.reason) : blocked('source',swapIssue.reason);
   if (sourceChanges.length) return { status: 'continue', stage: 'equipment', sourceChanges };
   const needsEquip = equipment.plan.some(({ from, needsTransfer }) => from !== 'equipped' || needsTransfer);
   if (needsEquip) {

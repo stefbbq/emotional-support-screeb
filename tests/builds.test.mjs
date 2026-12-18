@@ -97,9 +97,9 @@ test('Void comparison checks actual rolls, exotic requirements, linked effects a
   assert.equal(best.anchor, "Nezarec's Sin");
   assert.equal(best.selection.itemIds.length, 9);
   assert.ok(best.selection.itemIds.includes(betterRoll));
-  assert.equal(result.comparison[1].candidates.length, 2);
+  assert.equal(result.comparison[1].candidates.length, 3);
   assert.ok(result.rejected.some(i => i.name === 'Phoenix Protocol'));
-  assert.ok(result.alternatives.some(i => i.name === 'The Recluse' && i.action === 'replace_on_source'));
+  assert.ok(result.comparison[1].candidates.some(i => i.name === 'The Recluse' && i.action === 'replace_on_source' && i.automaticReplacement==='vault'));
   const effects = Object.fromEntries(best.effects.map(e => [e.name, e.effect]));
   assert.match(effects['Abyssal Extractors'], /Void final blows/);
   assert.match(effects['Child of the Old Gods'], /weakening/);

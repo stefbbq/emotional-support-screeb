@@ -51,7 +51,7 @@ type State = { picks:Pick[]; points:number[]; exotic:boolean; penalty:number; sc
 export function solveArmor(rows:Candidate[],profile:GearProfile,args:Goals,fragmentHashes:number[],sample=false,characterId?:string) {
   const pin = new Set(args.retain), omit = new Set(args.exclude);
   const armor = rows.filter(r=>r.kind==='armor' && slots.includes(r.slot) && !omit.has(r.itemId!) &&
-    !['blocked','retrieve','replace_on_source'].includes(r.action));
+    (!['blocked','retrieve','replace_on_source'].includes(r.action) || !!r.automaticReplacement));
   const pinned = armor.filter(r=>pin.has(r.itemId!));
   if (pinned.length!==pin.size || new Set(pinned.map(r=>r.slot)).size!==pin.size)
     return {reason:'Retained armor must be reachable and in distinct slots.'};

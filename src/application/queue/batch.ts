@@ -1,3 +1,4 @@
+import { completeGear } from '../planning/replacements.ts';
 import { validateDestinations } from '../../domain/builds/validation.ts';
 import { progressMessage, vaultQuestion } from './progress.ts';
 import { waiting } from './transitions.ts';
@@ -33,6 +34,8 @@ export interface BatchEntry {
   profileFailure?: { components:string; message:string; consecutive:number };
   freshness?: PendingProfile['details'];
   writes?: Operation['writes'];
+  sourceChanges?: import('../execution/swaps.ts').SourceChange[];
+  substitutions?: import('../planning/replacements.ts').Swap[];
   proposedMoves?: VaultMove[];
   vaultReview?: boolean;
   recovery?: string;
@@ -115,10 +118,11 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     if ((!occupied(row) && taken.has(slot)) || (occupied(row) && !input.overwrite))
       throw new Error('Slot ' + slot + ' is reserved or occupied. Explicit approval is required to overwrite.');
     taken.add(slot);
-    const ids = new Set(input.itemIds);
-    // Preserve original gear in omitted slots even if an earlier build changed them.
     const buckets = requestedBuckets[i];
-    for (const original of initial) if (!buckets.includes(original.bucket)) ids.add(original.id);
+    const inherited=initial.filter(r=>!buckets.includes(r.bucket)).map(r=>r.id);
+    const gearPlan=await completeGear(client,client.snapshot,characterId,input.itemIds,inherited,
+      new Set([...protectedIds,...builds.slice(i+1).flatMap(b=>b.itemIds)]));
+    const ids=new Set(gearPlan.itemIds);
     const origin = (id: string) => input.itemIds.includes(id) ? 'requested' :
       client.snapshot.characterEquipment?.data?.[characterId]?.items.some(i => i.itemInstanceId === id) ? 'retained' : 'restored';
     const sockets = [...input.sockets];
@@ -128,7 +132,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       }
     }
     if (sockets.length > 60) throw new Error('Build exceeds 60 socket changes including restorations.');
-    const op: Operation = { membershipId: member.membershipId, selection: { characterId, itemIds: [...ids], sockets,
+    const op: Operation = { gearPlan, membershipId: member.membershipId, selection: { characterId, itemIds: [...ids], sockets,
       appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id,
       profileMint:profile.responseMintedTimestamp };
     const id = runtime.id();
@@ -173,9 +177,11 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     }
     const label = input.label ?? describeStyle(op.presets!).name;
     for (const row of result.gear) if (row.replaces) displaced.add(row.replaces);
-    batch.entries.push({ id, label, slot, vaultMoves:op.vaultMoves, stage: 'preview', status: 'waiting', changed: 0, socketCount: changes.length,
+    batch.entries.push({ id, label, slot, vaultMoves:op.vaultMoves,
+      sourceChanges:result.sourceChanges,substitutions:gearPlan.substitutions, stage: 'preview', status: 'waiting', changed: 0, socketCount: changes.length,
       attempts: 0, waits: 0, timing: {} });
     previews.push({ label, slot, vaultMoves:op.vaultMoves, overwrite: occupied(row), armor: result.armor, before: result.before, appearance: describeStyle(op.presets!),
+      sourceChanges:result.sourceChanges, substitutions:gearPlan.substitutions,
       releaseFirst: result.releaseFirst, gear: result.gear.map(p => ({ ...p, origin: origin(p.itemId) })),
       changes: changes.map(({ itemId, socketIndex, plugHash, mod }) => ({ itemId, socketIndex, plugHash, mod,
         origin: input.sockets.some(s => s.itemId === itemId && s.socketIndex === socketIndex) ? 'requested' : 'restored' })) });
@@ -210,6 +216,10 @@ export function receipt(b: Batch) {
       'Should I try again or leave it paused for now?',
   } : undefined;
   return { batchId:b.id, characterId:b.characterId, batches:b.secondBatchAt ? [b.entries.slice(0,b.secondBatchAt),b.entries.slice(b.secondBatchAt)].map(group=>group.map(e=>e.slot)) : undefined, status:b.status, decision, skippedSlots:b.skipped, confirmedSlots, outstandingSlots, message,
+    sourceChanges:b.entries.flatMap(e=>(e.sourceChanges??[]).filter(s=>e.status==='confirmed' ||
+      e.check?.equips?.some(a=>a.characterId===s.characterId && a.items.some(i=>i.itemId===s.replacementId && i.code===1)))
+      .map(s=>({...s,slot:e.slot,confirmed:e.status==='confirmed'}))),
+    substitutions:saved.flatMap(e=>(e.substitutions??[]).map(s=>({...s,slot:e.slot}))),
     vaulted:b.entries.flatMap(e => [...e.vaultMoves ?? [],...e.automaticMoves ?? []].filter(m => e.vaulted?.includes(m.itemId))
       .map(m => ({ slot:e.slot, itemId:m.itemId, name:m.name }))),
     pendingSlots:b.entries.filter(e=>e.attempts && e.status!=='confirmed').map(e=>e.slot),

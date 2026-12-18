@@ -26,7 +26,7 @@ export async function findBuildGear(client: BungieClient, profile: GearProfile, 
     items: entries.map(([hash, rows]) => ({ hash, name: rows[0].name, copies: rows.map(row => ({
       ...row, stats: gearSummary(owned.get(row.itemId!)!, undefined, undefined,
         profile.itemComponents?.stats?.data?.[row.itemId!]).stats,
-      availableToEquip: !['blocked', 'replace_on_source'].includes(row.action),
+      availableToEquip: !!row.automaticReplacement || !['blocked', 'replace_on_source'].includes(row.action),
     })) })),
     unownedHashes: coverage.missingLocations.length ? [] : [...hashes].filter(hash => !all.some(i => i.itemHash === hash)),
     postmasterHashes: [...hashes].filter(hash => all.some(i => i.itemHash === hash && i.location === 'postmaster')),

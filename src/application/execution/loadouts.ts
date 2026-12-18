@@ -28,12 +28,12 @@ export async function saveStyle(client: BungieClient, profile: GearProfile, char
   const subclass = sub && (catalogName(sub.itemHash) ??
     (await client.definition(itemDefinition, sub.itemHash))?.displayProperties?.name);
   const theme = elementOf(subclass);
-  if (sub && !subclass && !data?.selection.appearance?.name && !data?.selection.appearance?.preserve)
+  if (sub && !subclass && !data?.selection.appearance?.name && (data?.selection.overwrite || !data?.selection.appearance?.preserve))
     throw new Error('Subclass data unavailable. Preview again or choose an explicit name.');
   const requested = data?.selection.expectedSubclass;
   if (requested && ![subclass, theme].some(s => s?.toLowerCase() === requested.toLowerCase()))
     throw new Error('Expected ' + requested + ' but found ' + (subclass ?? 'an unverified subclass') + '. No snapshot was sent.');
-  const result = chooseStyle(p, row, used, theme, data?.selection.appearance, data?.selection.appearance?.preserve ?? !theme);
+  const result = chooseStyle(p, row, used, theme, data?.selection.appearance, data?.selection.overwrite ? false : (data?.selection.appearance?.preserve ?? !theme));
   if (data) data.presets = result;
   return result;
 }

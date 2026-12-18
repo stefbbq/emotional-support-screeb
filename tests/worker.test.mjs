@@ -400,7 +400,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal(nativeUsage.countries.find(row=>row.name==='VN')?.calls,(afterSave.countries.find(row=>row.name==='VN')?.calls??0)+1);
     assert.equal(nativeUsage.totals.players,2);
     assert.deepEqual(writes, [{ member: '200', characterId: '300', membershipType: 3, loadoutIndex: 0,
-      nameHash: 2, colorHash: 3, iconHash: 4 }]);
+      nameHash: 12, colorHash: 13, iconHash: 14 }]);
 
     const call = async (token, name, args) => {
       const result = await mcp(token, 'tools/call', { name, arguments: args });

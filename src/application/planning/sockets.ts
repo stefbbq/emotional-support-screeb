@@ -59,7 +59,7 @@ export async function socketChoices(
   return [...unique.values()];
 }
 
-async function describePlug(client: BungieClient, hash?: number | null) {
+export async function describePlug(client: BungieClient, hash?: number | null) {
   if (!hash) return null;
   // Resolve manifest-backed names without a separate remote request per rolled perk.
   const known = catalogPlug(hash);

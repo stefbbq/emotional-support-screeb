@@ -72,3 +72,38 @@ test('a ten-item queue verifies the artifact and restores the original perk for 
     assert.equal(batch.entries[i].verifiedPlugs,1);
   }
 });
+
+test('comparison includes only available matching artifact choices and respects opt-out',async t=>{
+  const {compareBuilds}=await import('../src/application/planning/compare.ts');
+  const {client,definitions,change,sim,plugs}=setup(t);
+  definitions.get(101).displayProperties={name:'Flint Striker',description:'Solar abilities grant Radiant.'};
+  definitions.get(102).displayProperties={name:'Reset',description:'Solar bonus'};
+  definitions.get(102).plug.plugCategoryIdentifier='artifact_reset';
+  const args={characterId:'1',goal:'PvE',limit:1,armorMods:false};
+  const compare=async options=>(await compareBuilds(client,member,{...args,...options})).options[0];
+  const result=await compare({});
+  assert.equal(result.artifactStatus,'planned');
+  assert.deepEqual(result.selection.sockets.filter(s=>s.itemId===change.itemId),[change]);
+  assert.equal(result.artifactMods[0].name,'Flint Striker');
+  assert.equal(result.selection.itemIds.length,10);
+  assert.deepEqual((await compare({artifactMods:false})).artifactMods,[]);
+  for(const socket of plugs) socket[1].canInsert=false;
+  assert.deepEqual((await compare({})).artifactMods,[]);
+  assert.equal(sim.commits.length,0);
+});
+
+test('full Queensfoil Censer keeps useful perks and replaces launcher-only bonuses for Solar precision weapons',async()=>{
+  const {matchArtifact}=await import('../src/application/planning/artifact.ts');
+  const {catalogPlug}=await import('../src/application/planning/search.ts');
+  const perk=h=>({...catalogPlug(h),plugHash:h});
+  const rays={plugHash:42,name:'Rays of Precision',effect:'While radiant, Solar precision final blows cause combatants to ignite.'};
+  const sockets=[3153265450,3547711349,2903198437,51032914,51032915,2317325398,2317325399]
+    .map((h,socketIndex)=>({socketIndex,current:perk(h),choices:socketIndex===6?[rays]:[]}));
+  const artifact={installed:sockets.map(s=>s.current.plugHash),sockets};
+  const guns=[{type:'Sniper Rifle',damage:'Stasis'},{type:'Scout Rifle',damage:'Solar'},{type:'Machine Gun',damage:'Solar'}];
+  const changes=matchArtifact(artifact,'Solar',guns,false);
+  assert.deepEqual(changes.map(p=>[p.replaces,p.name]),[['Blast Radius','Rays of Precision']]);
+  assert.deepEqual(matchArtifact(artifact,'Solar',guns,true),[]);
+  guns[2].type='Rocket Launcher';
+  assert.deepEqual(matchArtifact(artifact,'Solar',guns,false),[]);
+});

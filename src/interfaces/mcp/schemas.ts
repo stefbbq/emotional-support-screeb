@@ -17,7 +17,7 @@ export const statTargets = z.object({ Health:z.number().int().min(0).max(200), G
 export const armorGoals = { minimum:statTargets.optional(), prioritize:z.array(z.enum(stats)).max(6).optional(),
   exclude:z.array(id).max(50).optional(), setName:textFilter, minPieces:z.number().int().min(1).max(5).optional() };
 export const journalPage = { membershipId, characterId:characterId.optional(), className:z.enum(['Warlock','Hunter','Titan']).optional(), ...page };
-export const appearance = z.object({ preserve: z.boolean().optional().describe('Keep unspecified occupied-slot presets. Otherwise build overwrites use the new subclass.'), name: textFilter, color: textFilter, icon: textFilter })
+export const appearance = z.object({ preserve: z.boolean().optional().describe('Overwrites always restyle all three fields. Manual customization preserves unspecified fields.'), name: textFilter, color: textFilter, icon: textFilter })
   .describe('Bungie preset labels or decimal hashes as strings. For example name Void, color Purple, icon Void.');
 export const filters = {
   kind: z.enum(['weapon', 'armor', 'subclass', 'artifact']).optional(), slot: slotName.optional(), name: textFilter,

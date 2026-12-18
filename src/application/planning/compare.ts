@@ -1,3 +1,4 @@
+import { availableArtifact, matchArtifact } from './artifact.ts';
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import { inventory, catalogPlug, type Candidate } from './search.ts';
@@ -23,14 +24,13 @@ export const requirements: Record<string, RegExp> = {
 const normal = (value?: string) => value?.toLowerCase().replaceAll('’', "'");
 const exotic = (r: Candidate) => r.rarity === 'Exotic';
 const kitSlots = ['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item'];
-const reachable = (r: Candidate) => !['replace_on_source', 'blocked', 'retrieve'].includes(r.action);
 const brief = (r: Candidate) => ({ itemId: r.itemId!, name: r.name, type:r.type, slot: r.slot, power: r.power, damage: r.damage,
-  ammo: r.ammo, action: r.action, source: r.characterId });
+  ammo: r.ammo, action: r.action, automaticReplacement:r.automaticReplacement, source: r.characterId });
 
 interface Request {
   statGoals?: Goals;
   characterId: string; subclass?: string; goal: string; activity?: string; retain?: string[]; limit: number;
-  equippedOnly?: boolean; armorMods?: boolean; excludeSaved?: boolean; avoidExotics?: string[];
+  equippedOnly?: boolean; artifactMods?: boolean; armorMods?: boolean; excludeSaved?: boolean; avoidExotics?: string[];
 }
 
 export async function compareBuilds(client: BungieClient, membership: Membership, args: Request) {
@@ -42,6 +42,8 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 300, 304, 305, ...(args.statGoals || explosions ? [310] : [])]);
   const { rows, coverage } = await inventory(client, profile, { characterId });
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped';
+  const reachable=(r:Candidate)=>r.action==='replace_on_source' ? !equippedOnly && !!r.automaticReplacement :
+    !['blocked','retrieve'].includes(r.action);
   const subclasses = rows.filter(r => r.kind === 'subclass' && r.characterId === characterId);
   const elementOf = (r: Candidate) => subclassElement(r.name);
   const sub = subclasses.find(r => (!args.subclass || equippedOnly) ? on(r) :
@@ -55,7 +57,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       itemId:artifact.itemInstanceId, name:rows.find(r=>r.itemId===artifact.itemInstanceId)?.name,
       sockets:profile.itemComponents?.sockets?.data?.[artifact.itemInstanceId]?.sockets.flatMap((s,socketIndex)=>
         s.isVisible===false ? [] : [{socketIndex,plugHash:s.plugHash,enabled:s.isEnabled}]),
-      guidance:'Inspect available artifact perks on this character. Include the artifact item ID and approved socket changes in the build. Omitted perks stay as equipped.'
+      guidance:'Include verified perk changes with the build. Show any replacements. Check perk conditions in the supplied effects.'
     } : undefined, savedExotics: saved && [...savedAnchors],
     inspected: 'Active rolls where reported. Mod changes use insertable standard sockets only. Preview to validate current gear.' };
   if (!equippedOnly && args.excludeSaved && !saved) return { ...context, options: [], reason: 'Saved loadouts are unavailable.' };
@@ -66,6 +68,8 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       new Set(keep.map(r => r?.slot)).size !== keep.length) {
     return { ...context, options: [], reason: 'Retained items must be accessible, class compatible and in distinct slots.' };
   }
+  const artifactChoices=artifact?.itemInstanceId && !equippedOnly && args.artifactMods!==false ?
+    await availableArtifact(client,membership,profile,characterId,artifact).catch(()=>undefined) : undefined;
   const fixed = new Map(keep.map(r => [r!.slot, r!]));
   const pinned = (r: Candidate) => !fixed.has(r.slot) || fixed.get(r.slot) === r;
   const profileSockets = profile.itemComponents?.sockets?.data ?? {};
@@ -251,6 +255,12 @@ export async function compareBuilds(client: BungieClient, membership: Membership
     const loop = [...(intrinsic ? [intrinsic] : []), ...selected].filter(p => p.effect);
     const guide = (pattern: RegExp) => loop.filter(p => pattern.test(p.effect)).map(p => p.name);
     const itemIds = [...set.map(x => x.r.itemId!), sub.itemId!];
+    const artifactMods=artifactChoices ? matchArtifact(artifactChoices,element,best.map(x=>x.r),mode==='pvp') : [];
+    if (artifactChoices && artifactMods.length) {
+      itemIds.push(artifactChoices.itemId);
+      for (const {socketIndex,plugHash} of artifactMods)
+        sockets.push({itemId:artifactChoices.itemId,socketIndex,plugHash});
+    }
     const primary = best.find(x => x.r.ammo === 'Primary' && x.r.damage === element)
       ?? best.find(x => x.r.ammo === 'Primary') ?? best.find(x => x.r.slot === 'energy');
     const priority = preferences(aim + ' ' + (intrinsic?.effect ?? ''), primary?.r.damage,
@@ -264,7 +274,9 @@ export async function compareBuilds(client: BungieClient, membership: Membership
       traitEffects: x.r.kind==='weapon' ? active.get(x.r)!.filter(p=>/trait|weapon perk/i.test(p.type))
         .map(p=>({name:p.name,effect:p.effect || undefined})) : undefined,
       activeTraits: active.get(x.r)!.filter(p => /trait|intrinsic|weapon perk/i.test(p.type)).map(p => p.name) }));
-    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization,
+    options.push({ anchor: name || 'No exotic armor', gear: reasons, missingSlots, subclass: sub.name, armorMods, optimization, artifactMods,
+      artifactStatus: !artifact?.itemInstanceId ? 'unavailable' : equippedOnly || args.artifactMods===false ? 'unchanged' :
+        !artifactChoices ? 'unverified' : artifactMods.length ? 'planned' : 'no verified improvement',
       armorTradeoffs: optimization ? undefined : armorTradeoffs(profile, characterId, armor.map(x => x.r),
         [priority[0].replace(/ Mod$/, '')], !coverage.catalogVersion),
       abilities: selected.map(p => p.name), unverifiedAbilities: desired.filter(n => !selected.some(p => p.name === n)),

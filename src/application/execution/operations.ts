@@ -21,6 +21,7 @@ export interface Observation {
   readAt: number;
 }
 export interface Operation {
+  gearPlan?: import('../planning/replacements.ts').GearPlan;
   vaultMoves?: VaultMove[];
   makeRoom?: boolean;
   automaticMoves?: VaultMove[];
