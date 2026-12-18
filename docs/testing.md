@@ -74,3 +74,9 @@ An operator with Wrangler access can run `npm run report:queue` for today or `np
 - Retries count scheduled backoffs. Stale reads count rejected observations. Interruption categories cover pauses and blocks. Resumes contribute only newly confirmed slots and additional counters.
 - Histogram values are counts per bucket in the order shown by `upperBoundsSeconds`. The last bucket also includes overflow. Slot time spans the first execution step through confirmation, including pauses. Save confirmation time is an observed proxy for replication delay and includes the polling interval.
 - A dedicated Durable Object merges numeric fields and publishes daily totals to private KV after about 30 seconds plus KV propagation. Both stores expire them within 30 days. There are no account IDs, items, labels, free-text errors or prompts in these reports. Demo sessions are excluded. Reporting is best effort and cannot block a game action.
+
+## Build design
+
+Run `node --experimental-transform-types --test tests/design.test.mjs tests/artifact.test.mjs`. The small 20-slot fixture measures cold and warm design, serialized response size, client reads for one grid versus independent calls and fresh preview time. Counts include catalog and definition calls, including ones that a real client might serve from cache. The regression gate requires one inventory snapshot, fewer reads than independent designs and deterministic output. The execution soak covers 2,000 seeded scenarios and 16 grids with a simulated p95 budget of 90 seconds. These measurements do not estimate Bungie network latency.
+
+The Solar Titan scenario checks exact validation, locked fill, optimization, full bags and a verified save. The artifact fixture checks all seven local instances, locked perks, automated swaps, restoration and opt-out. Worker integrations exercise preferences across clients and accounts. Hosted checks use only the fictional reviewer account.

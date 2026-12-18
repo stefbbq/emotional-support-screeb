@@ -1,3 +1,4 @@
+import {resolveArtifacts} from '../planning/snapshot.ts';
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, listOwned, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { completeGear } from '../planning/replacements.ts';
@@ -116,6 +117,12 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   if (target && occupied(target) && !overwrite) return blocked('save', 'The requested loadout slot is occupied.');
   const presets = slot && target ? await saveStyle(client, profile, characterId, slot, journal, itemIds) : undefined;
   if (!journal.data.gearPlan && (preview || !byId) && !Object.keys(writes).length) {
+    if(preview && !byId && !journal.data.batchId) {
+      const [resolved]=await resolveArtifacts(client,membership,profile,characterId,[args]);
+      itemIds.splice(0,itemIds.length,...resolved.itemIds);
+      sockets.splice(0,sockets.length,...resolved.sockets);
+      journal.data.selection.sockets=sockets;
+    }
     journal.data.gearPlan=await completeGear(client,profile,characterId,itemIds,[],
       new Set([...(planning?.keep ?? []),...(planning?.future ?? [])]),args.replacements);
     itemIds.splice(0,itemIds.length,...journal.data.gearPlan.itemIds);

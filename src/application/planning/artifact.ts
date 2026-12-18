@@ -44,13 +44,13 @@ export async function availableArtifact(client:BungieClient, member:Membership, 
       const perk=await resolve(h);
       if (perk) choices.push(perk);
     }
-    if (choices.length) sockets.push({socketIndex,choices,current});
+    if (current || choices.length) sockets.push({socketIndex,choices,current});
   }
   return {itemId,sockets,installed};
 }
 
 const families=/\b(linear fusion rifle|fusion rifle|auto rifle|pulse rifle|scout rifle|sniper rifle|trace rifle|machine gun|submachine gun|rocket launcher|grenade launcher|hand cannon|sidearm|shotgun|sword|glaive|bow)s?\b/gi;
-function assess(perk:Perk, element:string|undefined, weapons:Weapon[], pvp:boolean) {
+function assess(perk:Perk, element:string|undefined, weapons:Weapon[], pvp:boolean, effects="") {
   const text=(perk.name+' '+perk.effect).toLowerCase();
   const types=[...text.matchAll(families)].map(m=>m[1]);
   const type=weapons.find(w=>w.type && types.includes(w.type.toLowerCase()))?.type;
@@ -64,29 +64,77 @@ function assess(perk:Perk, element:string|undefined, weapons:Weapon[], pvp:boole
     (matches.length>0 && !!element && element!=='Prismatic' && !subclass &&
       weapons.length===3 && weapons.every(w=>w.damage && !matches.includes(w.damage)) &&
       /weapon|precision final blow/.test(text));
-  const unsuitable=mismatch || (types.length && !type) ||
+  const chill=/creeping chill|slowed or frozen/.test(text);
+  const inactive=chill && (!weapons.some(w=>w.damage==='Stasis') || !/slow|freeze|frozen|chill clip/i.test(effects));
+  const unsuitable=inactive || mismatch || (types.length && !type) ||
     (pvp && /champion|combatant|barrier|overload|unstoppable/.test(text)) ||
     (/champion|anti-barrier|overload|unstoppable/.test(text) && !type) ||
     (matches.length && !subclass && !weapon) ||
     (matches.length && /(?:solar|void|arc|stasis|strand) (?:weapon|precision)/.test(text) && !weapon);
   const score=unsuitable ? 0 : (type?4:0)+(weapon?3:0)+(subclass?2:0);
-  return {mismatch,score,match:type || weapon?.damage || element};
+  return {mismatch,score,unsuitable,match:type || weapon?.damage || element};
 }
 
-export function matchArtifact(available:Available, element:string|undefined, weapons:Weapon[], pvp:boolean) {
+export function matchArtifact(available:Available, element:string|undefined, weapons:Weapon[], pvp:boolean, effects="", preferred:string[] = []) {
   const used=new Set(available.installed);
   const selected=[];
-  const fit=(p:Perk)=>assess(p,element,weapons,pvp);
+  const fit=(p:Perk)=>{
+    const result=assess(p,element,weapons,pvp,effects);
+    if(!result.unsuitable && preferred.includes(p.name.toLowerCase())) result.score+=50;
+    return result;
+  };
   const ordered=[...available.sockets].sort((a,b)=>Number(!!a.current)-Number(!!b.current) || a.choices.length-b.choices.length);
   for (const {socketIndex,choices,current} of ordered) {
-    if (current && !fit(current).mismatch) continue;
+    if (current && !fit(current).mismatch && !preferred.length) continue;
     const ranked=choices.filter(p=>!used.has(p.plugHash)).map(p=>({...p,...fit(p)}))
       .filter(p=>p.score>0).sort((a,b)=>b.score-a.score || a.plugHash-b.plugHash);
     const pick=ranked[0];
-    if (!pick) continue;
+    if (!pick || (current && fit(current).score>=pick.score)) continue;
     used.add(pick.plugHash);
     selected.push({socketIndex,name:pick.name,effect:pick.effect,match:pick.match,plugHash:pick.plugHash,
       replaces:current?.name,previousPlug:current?.plugHash});
   }
   return selected;
+}
+
+export type ArtifactOption = Available & {name:string; equipped:boolean};
+export const disabledArtifact=(activity?:string)=>/\b(trials|glory)\b/i.test(activity ?? '');
+export const localArtifacts=(profile:GearProfile,id:string)=>[
+  ...(profile.characterEquipment?.data?.[id]?.items ?? []),
+  ...(profile.characterInventories?.data?.[id]?.items ?? [])
+].filter(r=>r.bucketHash===artifactBucket && r.itemInstanceId);
+
+export async function artifactPool(client:BungieClient,member:Membership,profile:GearProfile,id:string) {
+  const items=localArtifacts(profile,id);
+  const pool:ArtifactOption[]=[];
+  for(let i=0;i<items.length;i+=3) {
+    await Promise.all(items.slice(i,i+3).map(async item=>{
+      try {
+        const available=await availableArtifact(client,member,profile,id,item);
+        if(!available?.sockets.length) return;
+        const name=(await client.definition(itemDefinition,item.itemHash))?.displayProperties?.name;
+        pool.push({...available,name:name || item.itemInstanceId!,equipped:
+          !!profile.characterEquipment?.data?.[id]?.items.some(s=>s.itemInstanceId===item.itemInstanceId)});
+      } catch { /* Unreadable artifacts are counted as unverified, never selected. */ }
+    }));
+  }
+  return pool.sort((a,b)=>Number(b.equipped)-Number(a.equipped)||a.itemId.localeCompare(b.itemId));
+}
+
+export function chooseArtifact(pool:ArtifactOption[],element:string|undefined,weapons:Weapon[],
+  pvp:boolean,effects:string,preferred:string[]=[],required:string[]=[]) {
+  const wanted=[...required,...preferred].map(n=>n.toLowerCase());
+  return pool.flatMap(a=>{
+    const changes=matchArtifact(a,element,weapons,pvp,effects,wanted);
+    const active=a.sockets.flatMap(s=>{
+      const picked=changes.find(c=>c.socketIndex===s.socketIndex) ?? s.current;
+      if(!picked) return [];
+      const fit=assess(picked,element,weapons,pvp,effects);
+      return [{name:picked.name,condition:picked.effect,fit:fit.score,eligible:!fit.unsuitable}];
+    });
+    const names=[a.name,a.itemId,...active.filter(p=>p.eligible).map(p=>p.name)].map(n=>n.toLowerCase());
+    if(required.some(n=>!names.includes(n.toLowerCase()))) return [];
+    const score=active.reduce((n,p)=>n+p.fit,0)+wanted.filter(n=>names.includes(n)).length*30;
+    return [{itemId:a.itemId,name:a.name,changes,active,score,equipped:a.equipped}];
+  }).sort((a,b)=>b.score-a.score || Number(b.equipped)-Number(a.equipped) || a.changes.length-b.changes.length)[0];
 }

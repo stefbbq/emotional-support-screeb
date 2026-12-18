@@ -10,7 +10,7 @@ export interface Slot { index: number; current: Mod; choices: Mod[] }
 export interface Change { itemId: string; socketIndex: number; plugHash: number; from: string; to: string; delta: number }
 type Energy = { energyCapacity: number; energyUsed: number };
 export function isCrucible(goal:string) {
-  return /\b(?:p[ -]?v[ -]?p|crucible|trials|iron banner|competitive|quickplay|clash|rumble)\b/i.test(goal);
+  return /\b(?:p[ -]?v[ -]?p|crucible|trials|glory|iron banner|competitive|quickplay|clash|rumble)\b/i.test(goal);
 }
 export function preferences(goal: string, damage?: string, heavy?: string, special?:string, pvp=isCrucible(goal)) {
   if (pvp) {

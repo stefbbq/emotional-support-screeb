@@ -4,6 +4,7 @@ import type { SocketChange } from '../planning/sockets.ts';
 import type { Appearance, PresetIds } from './loadouts.ts';
 
 export interface Selection {
+  activity?:string; artifact?:'auto'|'keep';
   characterId: string; itemIds: string[]; sockets: SocketChange[]; slot?: number; overwrite: boolean;
   appearance?: Appearance;
   expectedSubclass?: string;

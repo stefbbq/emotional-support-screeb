@@ -14,6 +14,7 @@ function run(args,env={}) {
 }
 const worker='node_modules/wrangler/bin/wrangler.js';
 if (mode!=='soak') {
+  run(['scripts/strategies.mjs']);
   run(['node_modules/typescript/bin/tsc','--noEmit']);
   run(['scripts/dashboard.mjs']);
   run([worker,'deploy','--dry-run','--outdir','dist']);

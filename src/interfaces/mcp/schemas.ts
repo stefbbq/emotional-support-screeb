@@ -29,3 +29,6 @@ export const filters = {
 export const socketIndex = z.number().int().min(0).max(100);
 export const socketChange = z.object({ itemId: id, socketIndex, plugHash: hash });
 export const expectedBuild = z.object({ itemIds: z.array(id).max(10).optional(), sockets: z.array(socketChange).max(60).optional() });
+
+export const artifactPolicy={activity:textFilter,artifact:z.enum(['auto','keep']).optional()
+  .describe('Omitted artifact is optimized in preview. Use keep to leave it untouched. Glory and Trials always skip artifacts.')};

@@ -34,6 +34,22 @@ You need a Bungie.net account with a Destiny 2 character and an assistant that s
 | A vault cleanup | “Compare my copies of Hung Jury across all characters, the vault and Postmaster. Which rolls should I keep for PvE?” |
 | A new build | “Give me two fun Void Warlock builds from my gear. Include armor mods, what I’m missing and how to play each one.” |
 
+### Who designs the loadout?
+
+You can ask your assistant to pick the gear itself or have Screeb design the build. Either way, you see a preview before anything moves.
+
+| What you want | What to ask |
+|---|---|
+| Your assistant’s build | “Use your own build. Preview these exact weapons and sockets and leave my artifact alone.” |
+| Just a check | “Check this build against my gear and unlocks. Keep my choices.” |
+| Help finishing a build | “Keep my Phoenix Cradle and Sol Invictus. Fill the empty slots.” |
+| A recommendation | “Design a Solar Titan support build. I need Phoenix Cradle and would like Sunshot.” |
+| A collection | “Plan my full 20-slot grid. Prefer explosive weapons in PvE and a different Exotic weapon when practical.” |
+
+Ask Screeb to remember a build preference to use it across connected assistants. You can view or clear these defaults anytime. A one-off request leaves the saved settings alone.
+
+[Build design tools, request examples and limits](docs/build-design.md)
+
 ### From a recommendation to a saved build
 
 > Preview the second build in my first empty slot. Show me the gear you’ll move, the mods you’ll change and whether another character is affected. Wait for my approval.

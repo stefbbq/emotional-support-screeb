@@ -13,11 +13,13 @@ import {
 import { recentLoot, type LootStore } from '../../application/loot/loot.ts';
 import type { OperationStorage } from '../../application/execution/operations.ts';
 import type { BatchTools } from '../../application/queue/batch.ts';
-export type ToolContext = LootStore & OperationStorage & {batch: BatchTools};
+import {registerDesign,type PreferenceStore} from './design.ts';
+export type ToolContext = PreferenceStore & LootStore & OperationStorage & {batch: BatchTools};
 import { inspectItem } from '../../application/planning/sockets.ts';
 import { inventory, searchInventory } from '../../application/planning/search.ts';
 import { observation } from '../../application/execution/equipment.ts';
 import { operation } from '../../application/execution/operations.ts';
+import { artifactPolicy } from './schemas.ts';
 import { compareBuilds } from '../../application/planning/compare.ts';
 import { customize, describeStyle, elementPosition, presetMenu, verifyLoadout } from '../../application/execution/loadouts.ts';
 import { nextSteps, questPage, type Milestone, type Profile } from '../../application/progression/progress.ts';
@@ -41,7 +43,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.12.1',
+    name: 'emotional-support-screeb', version: '0.13.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -281,6 +283,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     inputSchema:{...journalPage,limit:z.number().int().min(1).max(5).default(5)},annotations:{...readOnly,title:'Plan around the weekly reset'},
   }, (args)=>respond(async()=>weekly(client,await client.membership(args.membershipId),args,sample)));
 
+  registerDesign(server,browse,state,review);
   if (!canWrite) return server;
 
   registerQueue(server,client,state.batch,review,nativeTasks);
@@ -296,15 +299,15 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('apply_build', {
-    description: 'Direct foreground preview and application. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Compatible Legendary replacements are automatic for equipped items on other characters. Omit the old conflicting Exotic. Override replacements only by request. Overwrites require separate approval.',
-    inputSchema: { membershipId, characterId, planId: z.string().min(10).max(64).optional(),
+    description: 'Direct foreground preview and application. Pass your own item IDs and sockets directly, with no design or evaluation step required. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Compatible Legendary replacements are automatic for equipped items on other characters. Omit the old conflicting Exotic. Override replacements only by request. Overwrites require separate approval.',
+    inputSchema: { membershipId, characterId, ...artifactPolicy, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(10).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
       appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: { ...write, title: 'Preview or apply a build' },
   }, (args) => mutate(async () => {
     const member = await client.membership(args.membershipId);
     const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args;
-    if (planId && (itemIds || sockets || replacements || args.slot || overwrite || firstEmpty || args.appearance))
+    if (planId && (args.activity || args.artifact || itemIds || sockets || replacements || args.slot || overwrite || firstEmpty || args.appearance))
       throw new Error('Send just the plan ID, character, membership and preview flag. Preview changes as a new build.');
     let slot = args.slot;
     if (firstEmpty) {
@@ -318,7 +321,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       slot = index + 1;
     }
     const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false,
-      replacements, appearance: args.appearance };
+      activity: args.activity, artifact: args.artifact, replacements, appearance: args.appearance };
     const journal = await operation(state, member, selection, planId, false, preview);
     if (journal.data.batchId) throw new Error('Use batch controls for a queued build.');
     if (preview || !planId) journal.data.makeRoom=true;

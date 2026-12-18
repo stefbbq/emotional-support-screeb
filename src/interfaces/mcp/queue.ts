@@ -2,12 +2,12 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { BungieClient } from '../../domain/game.ts';
 import type { BatchTools } from '../../application/queue/batch.ts';
-import { id, membershipId, characterId, textFilter, socketChange, appearance, slotNumber, readOnly, write } from './schemas.ts';
+import { artifactPolicy, id, membershipId, characterId, textFilter, socketChange, appearance, slotNumber, readOnly, write } from './schemas.ts';
 import { progressView } from '../../application/queue/progress.ts';
 import { toolResult } from './result.ts';
 
 const selection = z.object({
-  label:textFilter, itemIds:z.array(id).min(1).max(10), sockets:z.array(socketChange).max(60).default([]),
+  ...artifactPolicy, label:textFilter, itemIds:z.array(id).min(1).max(10), sockets:z.array(socketChange).max(60).default([]),
   appearance:appearance.optional(), slot:slotNumber.optional(), overwrite:z.boolean().default(false)
 }).strict();
 
@@ -17,7 +17,7 @@ export function registerQueue(server:McpServer, client:Pick<BungieClient,'member
   review:boolean, nativeTasks:boolean) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   server.registerTool('preview_build_queue', {
-    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character. For a full grid include up to ten more in nextBuilds. Both batches are planned together and run in order under one approval. Background execution handles stale reads automatically once approved and started. Include the artifact instance as a tenth item for artifact perks. Use sockets for free perk changes. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Equip requests include necessary vault moves. Report them afterward without asking separately. Includes automatic Legendary swaps for items equipped on other characters. Omit the conflicting worn Exotic to resolve its slot automatically. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
+    description: 'Preferred for saving even one build with mods. Preview one to ten builds for one character. For a full grid include up to ten more in nextBuilds. Both batches are planned together and run in order under one approval. Background execution handles stale reads automatically once approved and started. Accepts hand-built or generated selections directly. Include the artifact instance as a tenth item for artifact perks. Use sockets for free perk changes. Unspecified slots default to distinct empty slots. Plans the minimum vault moves needed to free full inventory slots. Equip requests include necessary vault moves. Report them afterward without asking separately. Includes automatic Legendary swaps for items equipped on other characters. Omit the conflicting worn Exotic to resolve its slot automatically. Shows gear origins, Exotic release order, mod costs, style changes and overwrites. A blocked preview may include free alternatives and in-game upgrade options.',
     inputSchema: { membershipId, characterId, nextBuilds:group.optional(), keepOnCharacter: z.array(id).max(100).optional()
       .describe('Instance IDs to exclude from proposed vault moves.'), builds: group }, annotations: { ...write, title: 'Preview a loadout collection' },
   }, (args) => respond(async () => {

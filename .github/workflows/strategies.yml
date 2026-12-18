@@ -1,0 +1,42 @@
+name: Review Screeb strategy updates
+on:
+  schedule:
+    - cron: '17 9 * * 2,5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['strategies/*.json', 'src/domain/inventory/catalog.json']
+permissions:
+  contents: write
+concurrency:
+  group: strategy-library
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24
+      - name: Refresh the game catalog when a manifest key is configured
+        env:
+          BUNGIE_API_KEY: ${{ secrets.BUNGIE_API_KEY }}
+        run: |
+          if [ -n "$BUNGIE_API_KEY" ]; then node scripts/catalog.mjs; fi
+      - name: Check creator submissions and flag changed mechanics
+        run: |
+          set -o pipefail
+          node scripts/strategies.mjs --publish 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify and publish compatible data to the next release
+        run: |
+          if git diff --quiet -- src/domain; then exit 0; fi
+          npm ci
+          npm ci --prefix dashboard
+          npm run check:release
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- src/domain/builds/library.json src/domain/inventory/catalog.json src/domain/builds/mod-costs.json src/domain/builds/armor-energy.json src/domain/progression/indexes.json
+          git commit -m "Refresh verified Destiny strategy data"
+          git push origin HEAD:main

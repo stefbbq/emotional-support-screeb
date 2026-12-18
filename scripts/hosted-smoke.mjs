@@ -64,7 +64,7 @@ try {
   }
   assert.equal(init.serverInfo.version,expectedVersion);
   assert.ok(init.instructions.includes('Reviewer sandbox'));
-  const catalog = (await rpc('tools/list')).tools; console.log('Hosted version',init.serverInfo.version,'tools',catalog.length,catalog.filter(t=>t.name.includes('loadout')).map(t=>t.name)); assert.equal(catalog.length,33);
+  const catalog = (await rpc('tools/list')).tools; console.log('Hosted version',init.serverInfo.version,'tools',catalog.length,catalog.filter(t=>t.name.includes('loadout')).map(t=>t.name)); assert.equal(catalog.length,38);
   assert.equal((await call('get_account')).bungieName,'Screeb Demo');
   assert.ok(catalog.every(t=>t.annotations.title)); console.log('Unique tool titles', new Set(catalog.map(t=>t.annotations.title)).size);
   const [character] = await call('get_characters');
@@ -80,6 +80,13 @@ try {
   assert.equal((await call('compare_builds',{...target,activity:'Crucible'})).mode,'pvp');
   console.log('Hosted simulated discovery, armor and progression tests passed.');
   const choice=(await call('compare_builds',{...target,goal:'support',subclass:'Solar'})).options[0];
+  const designed=await call('design_build',{...target,goal:'Support',subclass:'Solar'});
+  assert.ok(designed.builds.length,JSON.stringify(designed.gaps));
+  const checked=await call('evaluate_build',{...designed.builds[0],mode:'validate'});
+  assert.deepEqual(checked.builds,designed.builds);
+  const group=await call('design_collection',{...target,requests:[{subclass:'Solar',slot:2},{subclass:'Solar',slot:3}]});
+  assert.deepEqual(group.builds.map(b=>b.slot),[2,3]);
+  console.log('Hosted simulated design, hand-built validation and collection passed.');
   assert.ok(choice.selection.sockets.length);
   const linked=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:2}],nextBuilds:[{...choice.selection,slot:3}]});
   assert.deepEqual(linked.batches,[[2],[3]]);
@@ -106,7 +113,7 @@ try {
   };
   const details=await modern('server/discover');
   assert.ok(details.capabilities.extensions['io.modelcontextprotocol/tasks']);
-  assert.equal((await modern('tools/list')).tools.length,33);
+  assert.equal((await modern('tools/list')).tools.length,38);
   assert.ok(catalog.find(t=>t.name==='get_build_queue').inputSchema.properties.full);
   const control=catalog.find(row=>row.name==='control_build_queue');
   assert.ok(control.inputSchema.properties.action.enum.includes('revise'));

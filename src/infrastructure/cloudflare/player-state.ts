@@ -86,6 +86,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         if (keys.size) await tx.delete([...keys.keys()]);
         for (const [index,key] of await tx.list<string>({prefix:'expiry:'})) if (disconnect || key.startsWith('loot:')) await tx.delete(index);
         if (disconnect) {
+          await tx.delete('build-preferences:v1');
           const now = Date.now();
           await tx.put('revokedThrough', now);
           const plans = await tx.list({ prefix: 'plan:' });
@@ -146,6 +147,11 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     const plans = this.runner.plans(since);
     const services: ToolContext = {
       ...plans,
+      readPreferences:()=>this.ctx.storage.get('build-preferences:v1'),
+      savePreferences:async value=>{
+        if(value) await this.ctx.storage.put('build-preferences:v1',value);
+        else await this.ctx.storage.delete('build-preferences:v1');
+      },
       batch: this.runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
       storePlan: async (id, value) => {
         if (!canWrite) throw new Error('Gear permission required.');

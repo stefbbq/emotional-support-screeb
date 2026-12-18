@@ -26,7 +26,7 @@ function setup(t) {
   const change={itemId,socketIndex:0,plugHash:perk};
   const client=sim.connect();
   const run=(changes,preview=false)=>setSockets(client,store,{characterId:'1',changes,preview});
-  return {sim,state,client,store,change,run,plugs,definitions,empty};
+  return {sim,state,client,store,change,run,plugs,definitions,empty,details};
 }
 
 test('artifact discovery, preview, free insert, readback and clear',async t=>{
@@ -106,4 +106,56 @@ test('full Queensfoil Censer keeps useful perks and replaces launcher-only bonus
   assert.deepEqual(matchArtifact(artifact,'Solar',guns,true),[]);
   guns[2].type='Rocket Launcher';
   assert.deepEqual(matchArtifact(artifact,'Solar',guns,false),[]);
+});
+
+test('seven local artifacts, automatic A to B to A, then no automatic changes for Trials or keep',async t=>{
+  const {client,sim,store,state,definitions,details,change}=setup(t);
+  const {design}=await import('../src/application/planning/design.ts');
+  const a=change.itemId;
+  const b='9992';
+  definitions.get(101).displayProperties={name:'Flint Striker',description:'Solar abilities grant Radiant.'};
+  definitions.get(102).displayProperties={name:'Arc Surge',description:'Arc abilities grant energy.'};
+  for(let i=2;i<=7;i++){
+    const id='999'+i;
+    definitions.set(900+i,{...definitions.get(900),displayProperties:{name:'Artifact '+i}});
+    state.carried[1].push({itemInstanceId:id,bucketHash:artifactBucket,itemHash:900+i});
+    state.plugs[id]=[100,100];
+    details[id]={instance:{data:{}},reusablePlugs:{data:{plugs:[[{plugItemHash:102,canInsert:i===2}]]}}};
+  }
+  details[a].reusablePlugs.data.plugs[0].pop();
+  const solar=state.worn[1][8].itemInstanceId;
+  const arc='7000';
+  const subclass=state.worn[1][8];
+  definitions.set(800,{...definitions.get(subclass.itemHash),displayProperties:{name:'Arcstrider'}});
+  state.carried[1].push({...subclass,itemHash:800,itemInstanceId:arc});
+  state.plugs[arc]=[500];details[arc]=structuredClone(details[solar]);
+  sim.external(()=>{});
+  const reads=new Map();
+  const counted={...client,item:async(m,id,c)=>{
+    reads.set(id,1+(reads.get(id)??0));return client.item(m,id,c);
+  }};
+  const designed=await design(counted,member,'1',[{subclass:'Solar'},{subclass:'Arc',required:['Arc Surge']}],'design',{});
+  assert.equal(designed.artifacts.reported,7);
+  assert.equal(designed.artifacts.verified,2);
+  assert.ok(designed.builds[1].itemIds.includes(b));
+  for(let i=1;i<=7;i++) assert.equal(reads.get('999'+i),1);
+  const builds=[solar,arc,solar,arc,arc].map((id,i)=>({slot:i+1,itemIds:[id],sockets:[],overwrite:false,
+    activity:i===3?'Trials of Osiris':undefined,artifact:i===4?'keep':undefined}));
+  const {batch}=await previewBatch(client,member,'1',builds,1,store);
+  batch.status='running';
+  for(let i=0;i<35 && batch.status==='running';i++)await stepBatch(batch,sim.connect(),store);
+  assert.equal(batch.status,'completed',batch.reason);
+  const arts=state.slots[1].slice(0,5).map(slot=>slot.items.find(r=>[a,b].includes(r.itemInstanceId)));
+  assert.deepEqual(arts.map(r=>r?.itemInstanceId),[a,b,a,a,a]);
+  assert.deepEqual(arts.map(r=>r?.plugItemHashes[0]),[101,102,101,101,101]);
+  assert.equal(sim.commits.filter(c=>c.action==='InsertSocketPlugFree').length,2);
+});
+test('Creeping Chill needs both a Stasis gun and a way to slow or freeze',async()=>{
+  const {chooseArtifact}=await import('../src/application/planning/artifact.ts');
+  const pool=[{name:'Frost',itemId:'1',installed:[],sockets:[{socketIndex:0,choices:[
+    {name:'Creeping Chill',plugHash:1,effect:'Stasis weapon final blows against slowed or frozen targets.'}]}]}];
+  const score=(damage,effects)=>chooseArtifact(pool,'Stasis',[{damage}],false,effects).score;
+  assert.equal(score('Stasis',''),0);
+  assert.equal(score('Void','freeze'),0);
+  assert.ok(score('Stasis','freeze')>0);
 });

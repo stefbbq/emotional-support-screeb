@@ -1,3 +1,5 @@
+import { currentArtifact, resolveArtifacts, skipArtifact } from '../planning/snapshot.ts';
+import { artifactBucket } from '../../domain/inventory/inventory.ts';
 import { completeGear } from '../planning/replacements.ts';
 import { validateDestinations } from '../../domain/builds/validation.ts';
 import { progressMessage, vaultQuestion } from './progress.ts';
@@ -78,6 +80,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     created: now, expires: now + 15 * 60_000, next: 0, previewTiming: {} };
   const profile = await measure(batch.previewTiming, 'profile', () => base.profile<GearProfile>(member, [...inventoryComponents, 206, 305,
     ...(builds.some(b => b.sockets.some(s => armorMod(s.plugHash))) ? [103,300,304] : [])],'approval'));
+  builds=await resolveArtifacts(base,member,profile,characterId,builds);
   const slots = profile.characterLoadouts?.data?.[characterId]?.loadouts;
   if (!slots) throw new Error('Loadout slots unavailable.');
   const recent = await store.recentPlans?.() ?? [];
@@ -119,7 +122,10 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       throw new Error('Slot ' + slot + ' is reserved or occupied. Explicit approval is required to overwrite.');
     taken.add(slot);
     const buckets = requestedBuckets[i];
-    const inherited=initial.filter(r=>!buckets.includes(r.bucket)).map(r=>r.id);
+    const unchanged=skipArtifact(input);
+    const current=unchanged ? currentArtifact(client.snapshot,characterId) : undefined;
+    const inherited=initial.filter(r=>!buckets.includes(r.bucket) && !(unchanged && r.bucket===artifactBucket)).map(r=>r.id);
+    if(current) inherited.push(current);
     const gearPlan=await completeGear(client,client.snapshot,characterId,input.itemIds,inherited,
       new Set([...protectedIds,...builds.slice(i+1).flatMap(b=>b.itemIds)]));
     const ids=new Set(gearPlan.itemIds);
@@ -127,12 +133,13 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
       client.snapshot.characterEquipment?.data?.[characterId]?.items.some(i => i.itemInstanceId === id) ? 'retained' : 'restored';
     const sockets = [...input.sockets];
     for (const id of ids) {
+      if(id===current) continue;
       for (const [socketIndex, plugHash] of originals.get(id) ?? []) {
         if (!sockets.some(s => s.itemId === id && s.socketIndex === socketIndex)) sockets.push({ itemId: id, socketIndex, plugHash });
       }
     }
     if (sockets.length > 60) throw new Error('Build exceeds 60 socket changes including restorations.');
-    const op: Operation = { gearPlan, membershipId: member.membershipId, selection: { characterId, itemIds: [...ids], sockets,
+    const op: Operation = { gearPlan, membershipId: member.membershipId, selection: { characterId, activity:input.activity, artifact:input.artifact, itemIds: [...ids], sockets,
       appearance: input.appearance, slot, overwrite: input.overwrite }, expiresAt: batch.expires, writes: {}, batchId: batch.id,
       profileMint:profile.responseMintedTimestamp };
     const id = runtime.id();

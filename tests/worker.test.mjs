@@ -280,7 +280,8 @@ test('players can review loot and safely build and save gear with their own Bung
     const { client_id } = await clientResponse.json();
 
     const refreshTokens = new Map();
-    async function signIn(member, write) {
+    const firstClient=client_id;
+    async function signIn(member, write,client_id=firstClient) {
       const params = new URLSearchParams({ client_id, redirect_uri: callback, response_type: 'code',
         code_challenge: challenge, code_challenge_method: 'S256', state: 'test-client-state', resource,
         scope: 'destiny.read' });
@@ -335,10 +336,10 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
       ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
-    assert.equal(catalog.length, 33);
+    assert.equal(catalog.length, 38);
     assert.deepEqual(catalog.map(tool=>tool.name).sort(),toolNames);
     assert.equal(new Set(catalog.map(tool => tool.annotations.title)).size, catalog.length);
-    const writesData = new Set(['preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
+    const writesData = new Set(['set_build_preferences','preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
       'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
     const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},
       clientInfo: { name: 'Catalog reviewer', version: '1' } });
@@ -407,6 +408,16 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.ok(!result.isError, result.content[0].text);
       return JSON.parse(result.content[0].text);
     };
+    const secondClient=await request('/register',jsonPost({client_name:'Test MCP',redirect_uris:[callback],
+      token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']}));
+    const secondReader=await signIn('100',false,(await secondClient.json()).client_id);
+    const defaults={explosivePve:true,prefer:['Sunshot']};
+    await call(reader,'set_build_preferences',{action:'update',values:defaults});
+    assert.deepEqual(await call(secondReader,'get_build_preferences',{}),defaults);
+    assert.deepEqual(await call(builder,'get_build_preferences',{}),{});
+    await call(secondReader,'set_build_preferences',{action:'clear'});
+    assert.deepEqual(await call(reader,'get_build_preferences',{}),{});
+    await call(reader,'set_build_preferences',{action:'update',values:defaults});
     players.get('100').testingProgress = true;
     const plan = await call(reader, 'get_next_steps', {});
     assert.equal(plan.character.className, 'Warlock');
@@ -558,6 +569,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal((await revokedRefresh.json()).error, 'invalid_grant');
     assert.equal((await call(builder, 'get_recent_loot', {})).baselineCreated, false);
     const reconnected = await signIn('100', false);
+    assert.deepEqual(await call(reconnected,'get_build_preferences',{}),{});
     assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, true);
     assert.equal((await manage(erase)).status, 303);
     assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, false);

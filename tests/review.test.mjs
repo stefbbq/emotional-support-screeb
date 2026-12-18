@@ -98,6 +98,14 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   const sets = await call(read, 'compare_builds', { ...target, subclass: 'Solar', goal: 'Support' });
   assert.equal(sets.options[0].anchor, 'Phoenix Protocol');
   assert.ok(sets.options[0].selection.sockets.some(s => s.itemId === '1005' && s.plugHash === 2485657760));
+  await call(read,'set_build_preferences',{action:'update',values:{explosivePve:true}});
+  assert.deepEqual(await call(read,'get_build_preferences',{}),{explosivePve:true});
+  const designed=await call(read,'design_build',{...target,goal:'Support',subclass:'Solar'});
+  assert.ok(designed.builds.length,JSON.stringify(designed.gaps));
+  const checked=await call(read,'evaluate_build',{...designed.builds[0],mode:'validate'});
+  assert.deepEqual(checked.builds,designed.builds,JSON.stringify(checked.gaps));
+  const group=await call(read,'design_collection',{...target,requests:[{subclass:'Solar',slot:2},{subclass:'Solar',slot:3}]});
+  assert.deepEqual(group.builds.map(b=>b.slot),[2,3]);
   const noMods = await call(read, 'compare_builds', { ...target, subclass: 'Solar', armorMods: false });
   assert.ok(!noMods.options[0].selection.sockets.some(s => s.itemId === '1005'));
   assert.ok(sets.options[0].abilities.includes('Well of Radiance'));
@@ -166,7 +174,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.ok((await slots(full)).every(s => !s.empty));
   assert.equal((await call(full, 'apply_build', { ...build, preview: false })).status, 'blocked');
   assert.deepEqual(await equipped(full), original);
-  assert.equal((await rpc(read, 'tools/list')).tools.length, 22);
+  assert.equal((await rpc(read, 'tools/list')).tools.length, 27);
   const forbidden = await rpc(read, 'tools/call', { name: 'save_loadout', arguments: { ...target, slot: 2 } });
   assert.ok(!forbidden || forbidden.isError);
   const preview = await call(builder, 'apply_build', { ...build, slot: undefined, firstEmpty: true });
@@ -294,7 +302,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
   assert.ok(info.capabilities.extensions['io.modelcontextprotocol/tasks']);
   assert.equal(info.resultType,'complete');
   const list=(await modern(chat,'tools/list')).result.tools;
-  assert.equal(list.length,33);
+  assert.equal(list.length,38);
   assert.ok(list.every(t=>!t.execution));
   assert.equal((await modern(read,'server/discover')).result.capabilities.extensions,undefined);
   const start=(id,action='start')=>({name:'control_build_queue',arguments:{batchId:id,action}});
