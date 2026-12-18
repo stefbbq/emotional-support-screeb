@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
+import { toolNames } from '../src/interfaces/mcp/usage.ts';
 import { example } from './src/model.ts';
 
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL??'msedge',headless:true});
@@ -48,7 +49,9 @@ try {
   await page.setViewportSize({width:1440,height:1100});
   await button('14 days').click();
   await snap('usage');
-  assert.equal(await page.locator('.tool-list tbody tr').count(),33);
+  assert.equal(await page.locator('.tool-list tbody tr').count(),toolNames.length);
+  await page.getByLabel('Find a tool').fill('design');
+  assert.equal(await page.locator('.tool-list tbody tr').count(),2);
   await page.getByLabel('Find a tool').fill('get gear');
   assert.equal(await page.locator('.tool-list tbody tr').count(),1);
   await page.getByLabel('Sort tools').selectOption('errors');
