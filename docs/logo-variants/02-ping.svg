@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Ping</title>
+  <defs>
+    <linearGradient id="mint" x1="0" y1="0" x2="0.25" y2="1">
+      <stop stop-color="#73ffda"/>
+      <stop offset="1" stop-color="#00bdad"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#mint)">
+    <path d="M10 49Q11 44 16 47C28 55 42 52 51 42Q64 50 77 42C86 52 100 55 112 47Q117 44 118 49Q121 56 121 67C121 92 104 106 79 106H61L33 122Q27 125 28 118L31 101Q7 91 7 67Q7 56 10 49Z"/>
+    <circle cx="64" cy="22" r="17"/>
+    <circle cx="29" cy="31" r="13"/>
+    <circle cx="99" cy="31" r="13"/>
+  </g>
+  <path fill="none" stroke="#07313d" stroke-width="13" stroke-linecap="round" d="M46 68v11M82 68v11"/>
+</svg>

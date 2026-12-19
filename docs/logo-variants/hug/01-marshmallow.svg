@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Hug · Marshmallow</title>
+  <g stroke="#211837" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="17" y="86" width="30" height="29" rx="12" fill="#ae86e9"/>
+    <rect x="81" y="86" width="30" height="29" rx="12" fill="#ae86e9"/>
+    <path fill="#e0c4ff" d="M36 26H92Q123 26 123 56V78Q123 104 98 104H30Q5 104 5 78V56Q5 26 36 26Z"/>
+    <path fill="#b28def" stroke="none" d="M14 35L29 29H99L114 35C113 48 91 52 81 41C75 53 53 53 47 41C37 52 15 48 14 35Z"/>
+    <g fill="#56ceff">
+      <circle cx="30" cy="30" r="14"/>
+      <circle cx="98" cy="30" r="14"/>
+      <circle cx="64" cy="26" r="18"/>
+    </g>
+    <path fill="none" stroke="#e2fcff" d="M56 23Q57 19 61 18M25 28L26 27M93 28L94 27"/>
+    <path stroke-width="12" d="M33 57v5M95 57v5"/>
+    <path stroke="#ff8cad" stroke-width="6" d="M19 72h8M101 72h8"/>
+    <path fill="#ff547d" d="M64 118C55 112 32 100 32 84C32 67 52 61 64 75C76 61 96 67 96 84C96 100 73 112 64 118Z"/>
+    <path fill="none" stroke="#ffbccb" d="M45 80Q47 76 51 77"/>
+    <path fill="#e0c4ff" d="M5 78Q5 104 30 104H37C52 104 52 84 39 84H26M123 78Q123 104 98 104H91C76 104 76 84 89 84H102"/>
+  </g>
+</svg>

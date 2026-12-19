@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Skitter</title>
+  <g fill="#1c1c29" stroke="#1c1c29" stroke-linejoin="round" stroke-width="4">
+    <path fill="#a4cb37" d="M26 65L14 108L42 80ZM76 78L96 107L94 70Z"/>
+    <path fill="#cdff42" d="M45 39L27 49L5 79L32 68Z"/>
+    <path d="M25 74C25 46 44 34 71 34L103 51L93 76L66 88L42 91Q25 91 25 74Z"/>
+    <path fill="#cdff42" d="M49 37C30 49 26 68 31 79Q34 85 47 84L76 78L98 57L72 34Z" stroke="none"/>
+    <circle cx="56" cy="33" r="13" fill="#caff41"/>
+    <circle cx="107" cy="40" r="14" fill="#caff41"/>
+    <circle cx="84" cy="28" r="20" fill="#caff41"/>
+    <path fill="#cdff42" d="M68 77L91 55L111 61L123 93L99 75L83 80Z"/>
+    <path fill="#cdff42" d="M43 119L55 81L79 60L97 69L69 89Z"/>
+  </g>
+  <path fill="#1c1c29" d="M34 58L42 61L41 69C40 77 32 77 33 69ZM48 62L62 56L60 67C58 76 47 77 48 68Z"/>
+  <path fill="#fff" d="M75 24C76 17 85 14 90 18Q81 19 75 24Z"/>
+  <path fill="#cdff42" d="M6 33L32 37L26 43ZM17 17L40 28L34 33Z"/>
+</svg>

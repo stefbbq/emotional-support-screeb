@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Hug</title>
+  <g stroke="#211837" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#ad8beb" d="M26 90C13 112 34 126 49 111L55 98M102 90C115 112 94 126 79 111L73 98"/>
+    <path fill="#e0c4ff" d="M64 20C30 20 10 43 10 74Q10 79 11 83C16 110 47 113 47 99L81 99C81 113 112 110 117 83Q118 79 118 74C118 43 98 20 64 20Z"/>
+    <path fill="#ac86ec" stroke="none" d="M20 45Q32 23 64 23T108 45Q97 57 83 47Q64 62 45 47Q30 56 20 45"/>
+    <g fill="#56ceff">
+      <circle cx="33" cy="31" r="14"/>
+      <circle cx="95" cy="31" r="14"/>
+      <circle cx="64" cy="25" r="20"/>
+    </g>
+    <path stroke="#e2fcff" fill="none" d="M55 21Q56 17 61 16M28 29L29 28M90 29L91 28"/>
+    <g stroke="none" fill="#211837">
+      <rect x="32" y="52" width="12" height="17" rx="6" transform="rotate(-7 38 61)"/>
+      <rect x="84" y="52" width="12" height="17" rx="6" transform="rotate(7 90 61)"/>
+      <path stroke="#ff8cad" stroke-width="6" d="M24 74h6M98 74h6"/>
+    </g>
+    <path fill="#ff547d" d="M64 122C56 116 34 104 34 90C34 74 54 68 64 82C74 68 94 74 94 90C94 104 72 116 64 122Z"/>
+    <path fill="none" stroke="#ffbccb" d="M46 87Q47 84 51 84"/>
+    <path fill="#e0c4ff" d="M11 83C16 110 47 113 47 99C47 91 40 90 34 89M117 83C112 110 81 113 81 99C81 91 88 90 94 89"/>
+  </g>
+</svg>

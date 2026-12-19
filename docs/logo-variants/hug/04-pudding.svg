@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Hug · Pudding</title>
+  <g stroke="#211837" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="5" y="24" width="118" height="84" rx="27" fill="#e0c4ff"/>
+    <path fill="#b28def" stroke="none" d="M11 38L26 27H102L117 38Q108 56 85 44Q64 57 43 44Q20 56 11 38Z"/>
+    <g fill="#56ceff">
+      <rect x="15" y="15" width="35" height="28" rx="14" transform="rotate(-9 32 29)"/>
+      <rect x="78" y="15" width="35" height="28" rx="14" transform="rotate(9 96 29)"/>
+      <rect x="43" y="8" width="42" height="35" rx="17.5"/>
+    </g>
+    <path stroke="#e2fcff" fill="none" d="M54 22Q56 17 61 17M25 27L28 25M94 25L97 25"/>
+    <path stroke-width="12" d="M23 55l1 4M105 55l-1 4"/>
+    <path stroke="#ff8cad" stroke-width="6" d="M15 69h7M106 69h7"/>
+    <path fill="#ff547d" d="M64 114C52 107 30 92 30 76C30 56 52 51 64 66C76 51 98 56 98 76C98 92 76 107 64 114Z"/>
+    <path fill="none" stroke="#ffbccb" d="M42 73Q43 68 49 68"/>
+    <path fill="#e0c4ff" d="M5 81C5 96 30 109 40 87C42 77 31 74 23 78M123 81C123 96 98 109 88 87C86 77 97 74 105 78"/>
+    <g fill="#c199f4">
+      <ellipse cx="33" cy="104" rx="18" ry="13" transform="rotate(12 33 104)"/>
+      <ellipse cx="95" cy="104" rx="18" ry="13" transform="rotate(-12 95 104)"/>
+    </g>
+    <path stroke="#edcaff" stroke-width="8" d="M30 103l6 1M98 103l-6 1"/>
+  </g>
+</svg>

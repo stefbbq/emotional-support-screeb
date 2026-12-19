@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 148 148">
+  <title>Emotional Support Screeb — Cube · Tucked</title>
+  <rect x="-10" y="-10" width="148" height="148" fill="#241f33"/>
+  <g stroke="#150f25" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#aa82e1" d="M18 91H110V108Q110 121 97 121Q84 121 84 108H44Q44 121 31 121Q18 121 18 108Z"/>
+    <rect x="6" y="25" width="116" height="83" rx="19" fill="#dfc1ff"/>
+    <path fill="#b28def" stroke="none" d="M9 36L22 30H106L119 36Q116 52 96 43Q86 49 77 41Q64 54 51 41Q42 49 32 43Q12 52 9 36Z"/>
+    <path fill="#56ceff" d="M7 30C7 22 15 16 25 19C28 9 41 6 50 13C56 2 72 2 78 13C87 6 100 9 103 19C113 16 121 22 121 30C121 41 108 46 100 37C94 44 82 42 78 34C71 45 57 45 50 34C46 42 34 44 28 37C20 46 7 41 7 30Z"/>
+    <path fill="none" stroke-width="4" d="M25 19Q24 22 24 24M50 13Q48 16 48 19M78 13Q80 16 80 19M103 19Q104 22 104 24"/>
+    <path stroke="#e2fcff" fill="none" stroke-width="4.5" d="M15 28l1 -1M34 21l2 -1M57 20Q58 17 62 16M89 19l2 1M110 27l1 1"/>
+    <path fill="none" stroke-width="11" d="M36 55v7M92 55v7"/>
+    <path stroke="#ff8cad" stroke-width="6" d="M21 70h7M100 70h7"/>
+    <path fill="#ff547d" d="M64 120C57 116 36 102 36 87C36 71 53 65 64 78C75 65 92 71 92 87C92 102 71 116 64 120Z"/>
+    <path fill="none" stroke="#ffbccb" stroke-width="4" d="M47 82Q49 79 53 80"/>
+    <path fill="#dfc1ff" d="M6 89C6 99.49 14.51 108 25 108H37C52 108 53 86 38 86H29M122 89C122 99.49 113.49 108 103 108H91C76 108 75 86 90 86H99"/>
+  </g>
+</svg>

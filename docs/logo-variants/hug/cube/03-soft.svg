@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 148 148">
+  <title>Emotional Support Screeb — Cube · Soft</title>
+  <rect x="-10" y="-10" width="148" height="148" fill="#241f33"/>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#56ceff"/>
+      <stop offset=".4" stop-color="#61d1ff"/>
+      <stop offset=".78" stop-color="#b1bcff"/>
+      <stop offset="1" stop-color="#dfc1ff"/>
+    </linearGradient>
+  </defs>
+  <g stroke="#150f25" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#aa82e1" d="M18 91H110V108Q110 121 97 121Q84 121 84 108H44Q44 121 31 121Q18 121 18 108Z"/>
+    <rect x="6" y="25" width="116" height="83" rx="19" fill="#dfc1ff"/>
+    <path fill="url(#sky)" stroke="none" d="M6 54V37Q6 17 25 19C29 10 40 8 49 14C56 4 72 4 79 14C88 8 99 10 103 19Q122 17 122 37V54Z"/>
+    <path fill="none" d="M6 60V37Q6 17 25 19C29 10 40 8 49 14C56 4 72 4 79 14C88 8 99 10 103 19Q122 17 122 37V60"/>
+    <path stroke="#e2fcff" fill="none" stroke-width="4.5" d="M16 32l2 -2M34 23l3 -1M57 22Q59 18 64 18M89 22l3 1M110 30l2 2"/>
+    <path fill="none" stroke-width="11" d="M36 55v7M92 55v7"/>
+    <path stroke="#ff8cad" stroke-width="6" d="M21 70h7M100 70h7"/>
+    <path fill="#ff547d" d="M64 120C57 116 36 102 36 87C36 71 53 65 64 78C75 65 92 71 92 87C92 102 71 116 64 120Z"/>
+    <path fill="none" stroke="#ffbccb" stroke-width="4" d="M47 82Q49 79 53 80"/>
+    <path fill="#dfc1ff" d="M6 89C6 99.49 14.51 108 25 108H37C52 108 53 86 38 86H29M122 89C122 99.49 113.49 108 103 108H91C76 108 75 86 90 86H99"/>
+  </g>
+</svg>

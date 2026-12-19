@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Orbit</title>
+  <defs>
+    <linearGradient id="suit" x2=".3" y2="1">
+      <stop stop-color="#fff0ff"/>
+      <stop offset=".58" stop-color="#c4aaff"/>
+      <stop offset="1" stop-color="#8154e8"/>
+    </linearGradient>
+    <linearGradient id="visor" x2=".2" y2="1">
+      <stop stop-color="#161335"/>
+      <stop offset="1" stop-color="#472081"/>
+    </linearGradient>
+    <linearGradient id="air" x2=".2" y2="1">
+      <stop stop-color="#bfffff"/>
+      <stop offset="1" stop-color="#268bff"/>
+    </linearGradient>
+    <clipPath id="helmet"><circle cx="64" cy="68" r="45"/></clipPath>
+  </defs>
+  <g transform="translate(-3 4) rotate(-14 64 66)">
+    <ellipse cx="64" cy="78" rx="60" ry="16" fill="none" stroke="#a285ff" stroke-width="5"/>
+    <g stroke="#201343" stroke-width="4">
+      <path fill="url(#suit)" d="M64 22C93 22 110 42 110 69C110 92 91 113 64 113S18 92 18 69C18 42 35 22 64 22Z"/>
+      <g fill="url(#air)">
+        <circle cx="38" cy="30" r="11"/>
+        <circle cx="90" cy="30" r="11"/>
+        <circle cx="64" cy="22" r="16"/>
+      </g>
+      <rect fill="url(#visor)" x="28" y="45" width="72" height="40" rx="20"/>
+    </g>
+    <path stroke="#74fffa" stroke-width="10" stroke-linecap="round" d="M50 60v9M78 60v9"/>
+    <path clip-path="url(#helmet)" fill="none" stroke="#462588" stroke-width="6" d="M4 81C4 103 124 103 124 81"/>
+    <path fill="none" stroke="#faacff" stroke-width="5" d="M4 78C4 100 124 100 124 78"/>
+    <circle fill="#ffeb98" cx="97" cy="91.4" r="6"/>
+  </g>
+  <path fill="#ffd875" d="M104 4Q105 15 115 16Q105 17 104 28Q103 17 93 16Q103 15 104 4ZM11 11Q12 18 19 19Q12 20 11 27Q10 20 3 19Q10 18 11 11Z"/>
+</svg>

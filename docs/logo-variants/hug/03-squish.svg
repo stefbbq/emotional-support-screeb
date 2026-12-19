@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <title>Emotional Support Screeb — Hug · Squish</title>
+  <g stroke="#211837" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+    <path fill="#af89e7" d="M16 87H112V101C112 118 83 118 83 101H45C45 118 16 118 16 101Z"/>
+    <path fill="#e0c4ff" d="M4 78C4 44 16 32 43 32H85C112 32 124 44 124 78Q124 103 98 103H30Q4 103 4 78Z"/>
+    <path fill="#b28def" stroke="none" d="M13 49L32 35H96L115 49Q100 62 83 50Q64 63 45 50Q28 62 13 49Z"/>
+    <path fill="#56ceff" d="M45 31C48 11 79 11 83 31C96 17 115 26 113 40C111 53 91 54 83 42C76 56 52 56 45 42C37 54 17 53 15 40C13 26 32 17 45 31Z"/>
+    <path fill="none" stroke="#e2fcff" d="M55 30Q57 26 62 26M25 37Q26 34 30 34M94 36Q96 33 99 34"/>
+    <path fill="none" stroke-width="6.5" d="M18 65Q25 54 32 65M96 65Q103 54 110 65"/>
+    <path stroke="#ff8cad" stroke-width="6" d="M17 76H26M102 76H111"/>
+    <path fill="#ff547d" d="M64 113C58 113 35 96 35 80C35 65 54 57 64 72C74 57 93 65 93 80C93 96 70 113 64 113Z"/>
+    <path fill="none" stroke="#ffbccb" d="M46 75Q48 72 51 73"/>
+    <path fill="#e0c4ff" d="M4 78Q4 103 30 103H36C61 103 59 78 43 78Q34 78 28 83M124 78Q124 103 98 103H92C67 103 69 78 85 78Q94 78 100 83"/>
+  </g>
+</svg>
