@@ -6,7 +6,7 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 | --- | --- |
 | Name | Emotional Support Screeb |
 | Publisher | stefbbq |
-| Directory icon | `dist/screeb-512.png` |
+| Directory icon | `dist/plugins/screeb-512.png` |
 | Hosted SVG | https://emotional-support-screeb.stefbbq.workers.dev/assets/screeb.svg |
 | Hosted PNG | https://emotional-support-screeb.stefbbq.workers.dev/favicon.png |
 | Website | https://emotional-support-screeb.stefbbq.workers.dev/ |
@@ -18,7 +18,7 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 | Authentication | User-delegated OAuth authorization code with PKCE and dynamic client registration |
 | Scope | `destiny.read`. Gear changes require the player to grant `destiny.write` on the consent screen. |
 
-Run `pwsh -File apps/package.ps1` on Windows to build the two plugin ZIPs and the Google icon in `dist/`. The Claude package shares the ChatGPT skill and derives its single remote connector from the same server configuration.
+Run `npm run package:plugins` to build the two plugin ZIPs and the Google icon in `dist/plugins/`. The sources live in [plugins/](../plugins/): `chatgpt/` holds the manifest and server configuration, `claude/` the README, and `shared/` the skill both packages ship. The Claude manifest is derived from the ChatGPT one, and the icon is the mark the site serves at `public/assets/screeb.svg`. Plugin versions follow directory submissions and are independent of the server version.
 
 ## Claude
 

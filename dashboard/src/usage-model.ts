@@ -1,4 +1,4 @@
-import { toolNames } from '../../src/interfaces/mcp/usage.ts';
+import { toolNames } from '../../src/application/usage/calls.ts';
 import type { Day } from './model.ts';
 
 type Totals={calls:number;players:number;ms:number;errors:number};

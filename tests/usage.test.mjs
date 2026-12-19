@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { recordCall, usageReport, playerKey, forgetPlayer, expireUsage } from '../src/infrastructure/storage/usage.ts';
-import { platform, country, toolFailed, toolName, clientHint } from '../src/interfaces/mcp/usage.ts';
+import { platform, country, toolName } from '../src/application/usage/calls.ts';
+import { toolFailed, clientHint } from '../src/interfaces/mcp/usage.ts';
 
 test('only known clients, network countries and registered tools are reported',async()=>{
   assert.equal(platform('private laptop','codex_cli_rs/7'),'Codex');

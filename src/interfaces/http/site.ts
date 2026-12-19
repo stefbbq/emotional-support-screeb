@@ -228,3 +228,10 @@ export function noticePage(title: string, message: string, status: number, optio
     <div class="actions"><a class="button ${options.siteSignIn ? 'primary' : 'secondary'}" href="${options.siteSignIn ? '/signin' : '/'}">${options.siteSignIn ? 'Sign in with Bungie' : 'Back to Screeb'}</a></div>
   </section>`, { title, status, headers: options.headers });
 }
+
+export function redirect(location: string, headers = new Headers()) {
+  headers.set('Location', location);
+  headers.set('Cache-Control', 'no-store');
+  headers.set('Referrer-Policy', 'no-referrer');
+  return new Response(null, { status: 303, headers });
+}

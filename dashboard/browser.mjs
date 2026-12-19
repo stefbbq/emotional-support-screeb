@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { toolNames } from '../src/interfaces/mcp/usage.ts';
+import { toolNames } from '../src/application/usage/calls.ts';
 import { example } from './src/model.ts';
 
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL??'msedge',headless:true});

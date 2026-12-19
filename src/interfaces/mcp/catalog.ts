@@ -4,7 +4,8 @@ import type { handlers } from './tools.ts';
 import { type Result } from './result.ts';
 import { instructions } from './instructions.ts';
 import { characterId, expectedBuild, hash, id, membershipId, page, slotNumber, textFilter, socketChange } from './schemas.ts';
-import { type Tool, toolNames } from './usage.ts';
+import { type Tool, toolNames } from '../../application/usage/calls.ts';
+import release from '../../../package.json' with { type: 'json' };
 
 
 type Shape = z.ZodRawShape;
@@ -69,7 +70,7 @@ function describe(name:Tool,entry:Entry){
 }
 
 export function publishCatalog(h:ReturnType<typeof handlers>,resource:string,canWrite:boolean,review:boolean) {
-  const server=new McpServer({name:'emotional-support-screeb',version:'0.15.0',
+  const server=new McpServer({name:'emotional-support-screeb',version:release.version,
     icons:[
       {src:new URL('/assets/screeb.svg',resource).href,mimeType:'image/svg+xml'},
       {src:new URL('/favicon.png',resource).href,mimeType:'image/png',sizes:['512x512']}

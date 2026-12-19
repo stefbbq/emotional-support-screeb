@@ -22,7 +22,8 @@
     "check:release": "node scripts/check.mjs",
     "test:model": "node --experimental-transform-types scripts/conversations.mjs",
     "test:hosted": "node scripts/hosted-smoke.mjs",
-    "report:queue": "node scripts/queue-report.mjs"
+    "report:queue": "node scripts/queue-report.mjs",
+    "package:plugins": "node scripts/package-plugins.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2",

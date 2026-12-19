@@ -18,10 +18,10 @@ The tests build the Worker locally and exercise authentication, inventory search
 | Start here | What it does |
 | --- | --- |
 | [dashboard/](../dashboard/) | SolidJS and SolidStart dashboard, served by the same Worker at `/dashboard/`. |
-| [src/index.ts](../src/index.ts) | Routes HTTP requests and manages OAuth grants. |
+| [src/worker/routes.ts](../src/worker/routes.ts) | Lists every browser route. [oauth.ts](../src/worker/oauth.ts) beside it manages OAuth grants and forwards MCP requests. |
 | [src/interfaces/mcp/tools.ts](../src/interfaces/mcp/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
 | [src/infrastructure/bungie/bungie.ts](../src/infrastructure/bungie/bungie.ts) | Calls Bungie’s API. |
-| [src/infrastructure/cloudflare/player-state.ts](../src/infrastructure/cloudflare/player-state.ts) | Keeps each player’s operations and loot history separate. |
+| [src/worker/player-base.ts](../src/worker/player-base.ts) | Keeps each player’s operations and loot history separate. |
 | [tests/review.test.mjs](../tests/review.test.mjs) | Exercises the whole tool catalog against a simulated account. |
 
 ## Configure a separate deployment
@@ -68,13 +68,13 @@ ONBOARDING_SESSION_KEY=
 REVIEW_PASSWORD_SHA256=
 ```
 
-`REVIEW_PASSWORD_SHA256` is optional. It enables the [reviewer sandbox](../apps/listings.md#reviewer-sandbox). Live sign-in needs a Bungie redirect URL matching the environment exactly.
+`REVIEW_PASSWORD_SHA256` is optional. It enables the [reviewer sandbox](directory-listings.md#reviewer-sandbox). Live sign-in needs a Bungie redirect URL matching the environment exactly.
 
 Check the deployed endpoint with the [first call example](../README.md#make-a-first-call), replacing the URL with your own. Confirm the character list with gear permission off before testing changes.
 
 ## Code organization
 
-Game rules and data live in [domain](../src/domain). [Application workflows](../src/application) combine those rules with typed clients, a write journal and the queue. [Infrastructure](../src/infrastructure) provides the live and simulated clients, per-player state and cache. [HTTP and MCP adapters](../src/interfaces) validate requests and format results. The architecture test enforces the dependency direction.
+Game rules and data live in [domain](../src/domain). [Application workflows](../src/application) combine those rules with typed clients, a write journal and the queue. [Infrastructure](../src/infrastructure) provides the live and simulated clients, per-player state and cache. [HTTP and MCP adapters](../src/interfaces) validate requests and format results. [src/worker](../src/worker) wires them together as the Worker and its Durable Object. The architecture test enforces the dependency direction.
 
 The queue stores its current collection under the existing Durable Object key. Version 2 adds protected items and decision metadata. Existing records are indexed for expiry on first use. Deployment leaves paused and blocked collections stopped. When diagnosing delays, compare the observed game timestamp, last write, pending item results and retry timing before attributing a delay to Bungie.
 
@@ -84,4 +84,4 @@ The Worker bundles English gear, armor cost, quest and progression indexes gener
 
 Run `npm run wishlist` to rebuild the bundled community roll index from the pinned [Voltron revision](../scripts/indexes.mjs). Review the upstream license and update [LICENSE-VOLTRON](../LICENSE-VOLTRON) when changing revisions. Only numeric combinations and mode tags enter the index. No external wishlist service is called at runtime.
 
-[Directory setup](../apps/listings.md) covers the optional reviewer simulation and plugin packages. The supplied package metadata points to the hosted Screeb service. Update the URLs, artwork and publisher information for a separate service before packaging it.
+[Directory setup](directory-listings.md) covers the optional reviewer simulation and plugin packages. The supplied package metadata points to the hosted Screeb service. Update the URLs, artwork and publisher information for a separate service before packaging it.

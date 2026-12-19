@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { UsageCall } from '../../interfaces/mcp/usage.ts';
+import type { UsageCall } from '../../application/usage/calls.ts';
 
 export const usageName='ops:tools:v1';
 const day=86400000;

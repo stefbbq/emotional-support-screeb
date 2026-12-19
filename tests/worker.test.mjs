@@ -1,9 +1,10 @@
-import { toolNames } from '../src/interfaces/mcp/usage.ts';
+import { toolNames } from '../src/application/usage/calls.ts';
 import { emptyMetrics, report } from '../src/application/queue/metrics.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
+import release from '../package.json' with { type: 'json' };
 
 const site = 'https://screeb.example';
 const resource = `${site}/mcp`;
@@ -203,6 +204,12 @@ test('players can review loot and safely build and save gear with their own Bung
 
     const landing = await request('/');
     assert.equal((await request('/review')).status, 404);
+    assert.equal((await request('/constructor')).status, 404);
+    for (const [path, method, allow] of [['/', 'POST', 'GET'], ['/signout', 'GET', 'POST'], ['/account', 'PUT', 'GET, POST'], ['/authorize', 'DELETE', 'GET, POST']]) {
+      const refused = await request(path, { method });
+      assert.equal(refused.status, 405, path);
+      assert.equal(refused.headers.get('Allow'), allow);
+    }
     assert.equal(await (await request('/.well-known/openai-apps-challenge')).text(), 'openai-proof');
     assert.deepEqual(await (await request('/.well-known/google-connected-apps')).json(), { verification_tokens: ['google-proof'] });
     assert.ok((await (await request('/support')).text()).includes(resource));
@@ -335,6 +342,7 @@ test('players can review loot and safely build and save gear with their own Bung
         { src: site + '/assets/screeb.svg', mimeType: 'image/svg+xml' },
         { src: site + '/favicon.png', mimeType: 'image/png', sizes: ['512x512'] },
       ]);
+      assert.equal(initialized.serverInfo.version, release.version);
       assert.ok(initialized.capabilities.tools);
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>

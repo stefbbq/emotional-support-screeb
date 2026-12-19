@@ -37,7 +37,7 @@ Ship this alongside inventory search. Both `save_loadout` and `apply_build` use 
 ## 4. Make approved changes resumable
 
 - Preview exact item instances, source and destination characters, replacements, socket changes and save target. Bind a short-lived plan ID to the player, membership, character and exact changes. If “move it” could refer to two proposals, identify the intended change before writing. Replacing gear on another character must be included in the approved preview.
-- Use the existing serialized player state in `src/infrastructure/cloudflare/player-state.ts` to record requested, acknowledged and verified steps. Recheck permissions and current state on resume. Invalidate changed plans, expire operation data and clear it on disconnect or deletion.
+- Use the existing serialized player state in `src/worker/player-base.ts` to record requested, acknowledged and verified steps. Recheck permissions and current state on resume. Invalidate changed plans, expire operation data and clear it on disconnect or deletion.
 - Process ordered batches within the request budget. When Bungie reads lag, poll with bounded backoff and report progress. Resume using the operation ID. After repeated unchanged reads, stop with the exact pending step. Never blindly replay an acknowledged or uncertain write. A failed save can resume at verification without reapplying gear.
 
 **Acceptance test** — Simulate four socket changes with stale reads after the first three. The first three must be sent once each. Verify recovery after an interruption, a duplicate request, a blocked socket, an expired plan and a change to the source character. No write may run under a different player or a revoked grant.
