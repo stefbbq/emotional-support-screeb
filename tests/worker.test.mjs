@@ -331,7 +331,10 @@ test('players can review loot and safely build and save gear with their own Bung
       const initialized = await mcp(reader, 'initialize', { protocolVersion, capabilities: {},
         clientInfo: { name: 'Generic MCP client', version: '1.0.0' } });
       assert.equal(initialized.protocolVersion, protocolVersion);
-      assert.deepEqual(initialized.serverInfo.icons, [{ src: site + '/favicon.png', mimeType: 'image/png', sizes: ['512x512'] }]);
+      assert.deepEqual(initialized.serverInfo.icons, [
+        { src: site + '/assets/screeb.svg', mimeType: 'image/svg+xml' },
+        { src: site + '/favicon.png', mimeType: 'image/png', sizes: ['512x512'] },
+      ]);
       assert.ok(initialized.capabilities.tools);
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>

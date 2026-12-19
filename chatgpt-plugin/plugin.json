@@ -26,8 +26,8 @@
         ],
         "brandColor": "#7652A0",
         "brandColorDark": "#DABAFB",
-        "composerIcon": "./assets/screeb-v6.png",
-        "logo": "./assets/screeb-v6.png"
+        "composerIcon": "./assets/screeb.svg",
+        "logo": "./assets/screeb.svg"
       },
       "review": {
         "commerce": false,

@@ -1,4 +1,4 @@
-<img src="public/favicon.png" width="88" alt="Screeb" align="right">
+<img src="public/assets/screeb.svg" width="88" alt="Screeb" align="right">
 
 # Emotional Support Screeb
 

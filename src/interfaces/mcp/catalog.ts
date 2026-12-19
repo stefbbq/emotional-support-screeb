@@ -70,7 +70,10 @@ function describe(name:Tool,entry:Entry){
 
 export function publishCatalog(h:ReturnType<typeof handlers>,resource:string,canWrite:boolean,review:boolean) {
   const server=new McpServer({name:'emotional-support-screeb',version:'0.15.0',
-    icons:[{src:new URL('/favicon.png',resource).href,mimeType:'image/png',sizes:['512x512']}]},
+    icons:[
+      {src:new URL('/assets/screeb.svg',resource).href,mimeType:'image/svg+xml'},
+      {src:new URL('/favicon.png',resource).href,mimeType:'image/png',sizes:['512x512']}
+    ]},
     {instructions:(review?'Reviewer sandbox. Label sample data and changes as simulated. ':'')+instructions});
   const entries=new Map<Tool,Entry>();
   function add<S extends Shape>(name:Tool,title:string,description:string,effect:Entry['effect'],shape:S,

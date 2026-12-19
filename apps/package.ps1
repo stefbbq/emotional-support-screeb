@@ -39,8 +39,8 @@ function Write-ScreebPackage([string]$platform, [hashtable]$files) {
 }
 
 $skill = 'skills/destiny-loadouts/SKILL.md'
-$iconPath = $manifest.extensions.'com.openai'.interface.logo -replace '^\./', ''
-if ($iconPath -notmatch '^assets/[a-z0-9-]+\.png$') { throw 'Invalid plugin logo path' }
+$iconPath = $listing.logo -replace '^\./', ''
+if ($iconPath -notmatch '^assets/[a-z0-9-]+\.svg$' -or $listing.composerIcon -ne $listing.logo) { throw 'Invalid plugin logo path' }
 $icon = Join-Path $source $iconPath
 $claudeManifest = Join-Path $dist 'claude-plugin.json'
 $claude | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $claudeManifest -Encoding utf8NoBOM
@@ -58,4 +58,4 @@ Write-ScreebPackage 'chatgpt' @{
 }
 
 # The directory portals accept the same transparent 512px mark.
-Copy-Item -LiteralPath $icon -Destination (Join-Path $dist 'screeb-512.png') -Force
+Copy-Item -LiteralPath (Join-Path $root 'public/favicon.png') -Destination (Join-Path $dist 'screeb-512.png') -Force
