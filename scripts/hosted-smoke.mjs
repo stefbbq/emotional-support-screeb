@@ -144,7 +144,9 @@ try {
   assert.equal(current.status,'completed');
   assert.ok(current.result.content[1].text.includes('Sandbox simulation'));
   assert.deepEqual(JSON.parse(current.result.content[0].text).confirmedSlots,[3]);
-  console.log('Hosted task completed with one verified simulated save.');
+  const stored=(await call('get_loadouts',{...target,inspectSlot:3}))[2];
+  assert.ok(stored.savedSockets.some(i=>i.reported && i.plugs.some(p=>p.kind==='shader')));
+  console.log('Hosted task completed with one verified simulated save and readable cosmetics.');
   const extra=await call('preview_build_queue',{...target,builds:[{...choice.selection,slot:1,overwrite:true}]});
   const job3=await modern('tools/call',{name:'control_build_queue',arguments:{batchId:extra.batchId,action:'start'}});
   const paused=await call('control_build_queue',{batchId:extra.batchId,action:'pause'});

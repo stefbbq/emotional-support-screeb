@@ -56,7 +56,12 @@ export async function socketChoices(
     if (!previous || (choice.canInsert === true && previous.source === 'unlocks')) unique.set(choice.plugHash, choice);
   }
   if (current) unique.set(current, { plugHash: current, canInsert: true, source: 'installed' });
-  return [...unique.values()];
+  // Shared unlock sets also include disabled subclass sockets. Their plug
+  // eligibility alone cannot tell us whether that socket is usable.
+  const socket=item.sockets?.data?.sockets[index];
+  const disabled=socket?.isEnabled===false || socket?.isVisible===false;
+  return [...unique.values()].map(choice=>disabled || choice.failureIndexes?.length ?
+    {...choice,canInsert:false}:choice);
 }
 
 export async function describePlug(client: BungieClient, hash?: number | null) {

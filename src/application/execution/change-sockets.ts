@@ -1,4 +1,5 @@
-import { BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
+import { catalogPlug } from '../planning/search.ts';
+import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import { cosmetic } from '../../domain/inventory/fashion.ts';
 import { socketChoices, type SocketChange } from '../planning/sockets.ts';
@@ -139,6 +140,44 @@ export async function planBuildSockets(client: BungieClient, membership: Members
       problems.push({ ...change, name, alternatives, reason: 'Bungie did not list this option on the owned item or its socket. Check the roll, unlock, and socket index.' });
       continue;
     }
+    // A recent queue entry can leave a stale duplicate flag in a shared
+    // unlock set even after its old plug is no longer installed.
+    if (choice.canInsert===false && choice.failureIndexes?.length===1 && choice.failureIndexes[0]===1 &&
+        history?.[socketKey(change)]?.includes(change.plugHash) &&
+        !row.item.sockets?.data?.sockets.some(s=>s.plugHash===change.plugHash)) {
+      lagging='Rechecking availability of a previous selection on '+(name??change.itemId)+', socket '+change.socketIndex+'.';
+      continue;
+    }
+    if (row.definition.itemType===16) {
+      const plug=catalogPlug(change.plugHash);
+      const label=plug?.name??'Subclass option '+change.plugHash;
+      const fragment=plug?.category.endsWith('.fragments') && !label.startsWith('Empty ');
+      const sockets=row.item.sockets?.data?.sockets??[];
+      if(socket.isEnabled===false || (fragment && socket.isEnabled!==true)) {
+        let alternative;
+        for(const [index,s] of sockets.entries()) {
+          if(s.isEnabled!==true || !s.isVisible || !s.plugHash ||
+              !catalogPlug(s.plugHash)?.name.startsWith('Empty ') ||
+              changes.some(c=>c.itemId===change.itemId && c.socketIndex===index)) continue;
+          const choices=await socketChoices(client,row.definition,row.item,profile,characterId,index,false);
+          if(choices.some(c=>c.plugHash===change.plugHash && c.canInsert===true && !c.failureIndexes?.length && c.source!=='definition')){
+            alternative={...change,socketIndex:index};break;
+          }
+        }
+        problems.push({...change,name,alternative,reason:label+' needs an enabled socket.'+
+          (alternative?' Preview empty socket '+alternative.socketIndex+' instead.':' Check the equipped aspects and available fragment slots.')});
+        continue;
+      }
+      if (fragment && (sockets.some((s,index)=>index!==change.socketIndex && s.isEnabled && s.plugHash===change.plugHash) ||
+          changes.some(c=>c.itemId===change.itemId && c.socketIndex!==change.socketIndex && c.plugHash===change.plugHash))) {
+        problems.push({...change,name,reason:label+' already occupies another socket or was requested twice.'});
+        continue;
+      }
+      if(!choice.canInsert || choice.failureIndexes?.length || choice.source==='definition'){
+        problems.push({...change,name,failureIndexes:choice.failureIndexes,reason:label+' is locked or unverified in this socket.'});
+        continue;
+      }
+    }
     if (artifact) {
       const plug=await client.definition(itemDefinition,change.plugHash);
       const equipped=profile.characterEquipment?.data?.[characterId]?.items.some(
@@ -197,13 +236,6 @@ export async function planBuildSockets(client: BungieClient, membership: Members
   }
   // Free energy before spending it. Preserve the order of prerequisite subclass plugs.
   plan.sort((a, b) => (a.mod?.delta ?? 0) - (b.mod?.delta ?? 0));
-  if (history) for (const p of plan) {
-    if (p.alreadyInstalled || p.canInsert!==false || p.failureIndexes?.length!==1 || p.failureIndexes[0]!==1 ||
-        !history[socketKey(p)]?.includes(p.plugHash)) continue;
-    const sockets=loaded.get(p.itemId)?.item.sockets?.data?.sockets;
-    if (sockets && !sockets.some(s=>s.plugHash===p.plugHash))
-      lagging='Rechecking availability of a previous selection on '+(p.name ?? p.itemId)+', socket '+p.socketIndex+'.';
-  }
   return { ready: problems.length === 0, plan, problems, pending, armor, lagging };
 }
 
@@ -212,7 +244,7 @@ export async function setBuildSockets(client: BungieClient, membership: Membersh
   const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 103, 300, 304, 305]);
   const prepared = await planBuildSockets(client, membership, characterId, changes, profile, [], journal);
   if (prepared.pending.length) return {complete:false,pending:prepared.pending,installed:[],retryAfterMs:2000};
-  if (preview || !prepared.ready) return { preview, ...prepared };
+  if (preview || !prepared.ready) return { preview, ...prepared, ...(!prepared.ready && {complete:false}) };
   if (expected) {
     const equipped=new Set(profile.characterEquipment?.data?.[characterId]?.items.map(i=>i.itemInstanceId));
     if (prepared.plan.some(p=>!equipped.has(p.itemId) || expected[p.itemId+':'+p.socketIndex]!==p.previousPlug))
@@ -296,7 +328,8 @@ export async function writeBuildSockets(client: BungieClient, membership: Member
       else returned.delete(change.itemId);
       installed.push(change);
     } catch (error) {
-      return { complete: false, installed, failed: { ...change, error: message(error) }, recheckSockets: true };
+      return { complete: false, installed, failed: { ...change, plugName:catalogPlug(change.plugHash)?.name??cosmetic(change.plugHash)?.name,
+        code:error instanceof BungieRejection?error.code:undefined,error:message(error) }, recheckSockets: true };
     }
   }
   const remaining = pending.length - installed.length;

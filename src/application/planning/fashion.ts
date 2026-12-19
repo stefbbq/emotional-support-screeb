@@ -1,4 +1,6 @@
-import type {BungieClient} from '../../domain/game.ts';
+import {catalogVersion,planningDefinition} from './search.ts';
+import {delay} from '../../shared/runtime.ts';
+import {BungieRejection,BungieThrottle,PendingProfile,type BungieClient} from '../../domain/game.ts';
 import {gearSlots,inventoryComponents,itemDefinition,listOwned,requireCharacter,type GearProfile,type ItemDetails} from '../../domain/inventory/inventory.ts';
 import {cosmetic,designLook,kinds,normalize,planLook,slots,type Kind,type Look,type Piece,type Preset,type Slot} from '../../domain/inventory/fashion.ts';
 import {socketChoices,type SocketChange} from './sockets.ts';
@@ -16,19 +18,75 @@ type Request={
 
 async function readPieces(client:BungieClient,args:Request,characterId:string) {
   const membership=await client.membership(args.membershipId);
-  const profile=await client.profile<GearProfile>(membership,[...inventoryComponents,305],'approval');
+  const [profile,version]=await Promise.all([
+    client.profile<GearProfile>(membership,[...inventoryComponents,305,310],'approval'),
+    client.catalogVersion?.()
+  ]);
   const target=requireCharacter(profile,characterId);
   const owned=listOwned(profile);
-  const equipped=[...owned.values()].filter(i=>i.characterId===characterId && i.location==='equipped' && slots.includes(gearSlots[i.bucketHash] as Slot));
   const selected=args.armorIds??[];
-  const rows=await Promise.all([...new Set([...selected,...equipped.map(i=>i.itemInstanceId)])].map(async itemId=>{
-    const row=owned.get(itemId);
-    if(!row || row.location==='postmaster') throw Error('Armor unavailable: '+itemId);
-    const [def,item]=await Promise.all([client.definition(itemDefinition,row.itemHash),client.item<ItemDetails>(membership,itemId,[300,305,310])]);
-    const slot=gearSlots[def?.inventory?.bucketTypeHash??row.bucketHash] as Slot;
-    if(def?.itemType!==2 || !slots.includes(slot) || (def.classType!==undefined && def.classType<3 && target.classType!==def.classType)
-        || item.item?.data?.itemInstanceId!==itemId || item.item.data.itemHash!==row.itemHash || !item.sockets?.data)
-      throw Error('Cannot confirm compatible armor and sockets for '+itemId+'.');
+  const bySlot=new Map<Slot,string>();
+  const incomplete=(reason:string)=>new PendingProfile(reason,{observed:profile.responseMintedTimestamp});
+  const definitions=new Map<number,Promise<NonNullable<ReturnType<typeof planningDefinition>>>>();
+  function definition(hash:number){
+    if(!definitions.has(hash)) definitions.set(hash,(async()=>{
+      const local=version===catalogVersion?planningDefinition(hash):undefined;
+      if(local?.sockets?.socketEntries?.length) return local;
+      for(let attempt=0;attempt<2;attempt++){
+        if(attempt) await delay(200);
+        const def=await client.definition(itemDefinition,hash);
+        if(def) return def;
+      }
+      throw incomplete('Armor definition '+hash+' is unavailable. Retry this preview.');
+    })());
+    return definitions.get(hash)!;
+  }
+  for(const row of owned.values()){
+    const slot=gearSlots[row.bucketHash] as Slot;
+    if(row.characterId===characterId && row.location==='equipped' && slots.includes(slot)) bySlot.set(slot,row.itemInstanceId);
+  }
+  // Replace the target first. A stale piece left behind should never block its replacement.
+  const overrides=await Promise.all(selected.map(async id=>{
+    const row=owned.get(id);
+    if(!row || row.location==='postmaster') throw Error('Armor unavailable: '+id);
+    const def=await definition(row.itemHash);
+    return {id,slot:gearSlots[def.inventory?.bucketTypeHash??row.bucketHash] as Slot};
+  }));
+  if(new Set(overrides.map(o=>o.slot)).size!==selected.length) throw Error('Supply at most one armor item per slot.');
+  for(const {id,slot} of overrides) bySlot.set(slot,id);
+  const pieces=await Promise.all([...bySlot].map(async ([slot,itemId])=>{
+    const row=owned.get(itemId)!;
+    const def=await definition(row.itemHash);
+    if(def.itemType!==2 || !slots.includes(slot) || (def.classType!==undefined && def.classType<3 && target.classType!==def.classType))
+      throw Error('Cannot confirm compatible armor for '+itemId+'.');
+    const name=def.displayProperties?.name??slot;
+    // The profile provides both the equipped instance and its sockets in one
+    // observation. Only query individual items for incomplete components.
+    const live=profile.itemComponents?.sockets?.data?.[itemId];
+    const reusable=profile.itemComponents?.reusablePlugs?.data?.[itemId];
+    let item:ItemDetails|undefined;
+    if(live?.sockets?.length && reusable?.plugs) {
+      item={item:{data:row},sockets:{data:live},reusablePlugs:{data:reusable}};
+    } else {
+      for(let attempt=0;attempt<2;attempt++){
+        if(attempt) await delay(250);
+        try {
+          const detail=await client.item<ItemDetails>(membership,itemId,[300,305,310]);
+          if(detail.item?.data?.itemInstanceId!==itemId || detail.item.data.itemHash!==row.itemHash ||
+              !detail.sockets?.data?.sockets?.length) continue;
+          if(live?.sockets.some((s,i)=>s.plugHash && cosmetic(s.plugHash) &&
+              s.plugHash!==detail.sockets!.data!.sockets[i]?.plugHash)) {
+            if(attempt) throw incomplete('Bungie socket snapshots disagree for '+name+'. Preview again shortly.');
+            continue;
+          }
+          item=detail;
+          break;
+        } catch(error) {
+          if(attempt || error instanceof BungieRejection || error instanceof BungieThrottle) throw error;
+        }
+      }
+    }
+    if(!item?.sockets?.data) throw incomplete('Bungie did not confirm the item identity and sockets for '+name+' ('+itemId+'). Retry the preview.');
     const piece:Piece={slot,itemId,name:def.displayProperties?.name??slot,equipped:row.location==='equipped'&&row.characterId===characterId,channels:{}};
     for(const [index,s] of item.sockets.data.sockets.entries()){
       if(s.isVisible===false || s.isEnabled===false || !s.plugHash) continue;
@@ -36,8 +94,6 @@ async function readPieces(client:BungieClient,args:Request,characterId:string) {
       const initial=cosmetic(def.sockets?.socketEntries?.[index]?.singleInitialItemHash??0);
       const kind=current?.kind??initial?.kind;
       if(!kind) continue;
-      const live=profile.itemComponents?.sockets?.data?.[itemId]?.sockets[index];
-      if(live && live.plugHash!==s.plugHash) throw Error('Bungie socket snapshots disagree for '+piece.name+'. Preview again shortly.');
       const choices=await socketChoices(client,def,item,profile,characterId,index,false);
       const options=choices.flatMap(c=>{
         const o=cosmetic(c.plugHash);
@@ -47,9 +103,6 @@ async function readPieces(client:BungieClient,args:Request,characterId:string) {
     }
     return piece;
   }));
-  const overrides=rows.filter(p=>selected.includes(p.itemId));
-  if(new Set(overrides.map(p=>p.slot)).size!==selected.length) throw Error('Supply at most one armor item per slot.');
-  const pieces=slots.flatMap(slot=>rows.find(p=>p.slot===slot)??[]);
   if(!pieces.length) throw Error('No equipped armor was returned.');
   return pieces;
 }

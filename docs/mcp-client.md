@@ -168,6 +168,8 @@ Each MCP client gets its own grant and optional gear permissions. The Worker kee
 
 Sign in on the website and open [Manage Screeb data](https://emotional-support-screeb.stefbbq.workers.dev/account) to clear loot history or delete data and disconnect all assistants. The latter revokes Screeb grants and clears the current browser session. A per-account cutoff timestamp blocks older credentials for 31 days, covering the 30-day grant lifetime. Remove Screeb in your MCP clients and revoke the app under Authorized Applications on Bungie.net. Chats and Destiny loadouts remain with those services.
 
+Use `get_loadouts` with `inspectSlot` to check the plugs Bungie reports for that one saved slot. Match them by item ID and hash. Missing plug data is unverified. Check the live equipped gear separately. A shared unlock does not enable a disabled fragment socket.
+
 ## Armor fashion
 
 Use `fashion_loadout` with a character ID. Omit action to preview the equipped outfit. Add a goal such as "space cowboy" or subclass "Void" to suggest a look. Suggestions use curated pairings and English manifest names. Shaders can render differently by material.

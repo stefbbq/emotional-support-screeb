@@ -18,7 +18,8 @@ import {registerFashion} from './fashion.ts';
 import type {Wardrobe} from '../../application/planning/fashion.ts';
 export type ToolContext = Wardrobe & PreferenceStore & LootStore & OperationStorage & {batch: BatchTools};
 import { inspectItem } from '../../application/planning/sockets.ts';
-import { inventory, searchInventory } from '../../application/planning/search.ts';
+import {cosmetic} from '../../domain/inventory/fashion.ts';
+import { inventory, searchInventory, catalogPlug } from '../../application/planning/search.ts';
 import { observation } from '../../application/execution/equipment.ts';
 import { operation } from '../../application/execution/operations.ts';
 import { artifactPolicy } from './schemas.ts';
@@ -45,7 +46,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.14.0',
+    name: 'emotional-support-screeb', version: '0.14.1',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -215,8 +216,8 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }));
 
   server.registerTool('get_loadouts', {
-    description: 'List in-game slots, timestamps and appearance. Reserved slots are unavailable. Optional elementRows labels positions in four columns, with Solar, Arc, Void, Stasis and Strand rows. These labels describe intended roles only.',
-    inputSchema: { membershipId, characterId, layout:z.enum(['elementRows']).optional() }, annotations: { ...readOnly, title: 'List loadout slots' },
+    description: 'List in-game slots, timestamps and appearance. Use inspectSlot to read saved cosmetics, subclass and artifact plugs for one slot. Missing plug data is unverified. Reserved slots are unavailable. Optional elementRows labels positions in four columns, with Solar, Arc, Void, Stasis and Strand rows. These labels describe intended roles only.',
+    inputSchema: { membershipId, characterId, layout:z.enum(['elementRows']).optional(),inspectSlot:slotNumber.optional() }, annotations: { ...readOnly, title: 'List loadout slots' },
   }, (args) => respond(async () => {
     const member = await client.membership(args.membershipId);
     const profile = await client.profile<Profile>(member, [200, 206]);
@@ -233,7 +234,14 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       ...(occupied(slot) && describeStyle(slot).name==='Alpha' && describeStyle(slot).icon==='Prismatic' &&
         {styleNote:'Saved as Alpha with a Prismatic icon. Offer to preview customize_loadout for the name only. Do not replace the saved gear.'}),
       nameHash: slot.nameHash, name: occupied(slot) ? (await client.definition('DestinyLoadoutNameDefinition', slot.nameHash))?.name : undefined,
-      itemIds: slot.items.map((item) => item.itemInstanceId).filter(usableId) })));
+      itemIds: slot.items.map((item) => item.itemInstanceId).filter(usableId),
+      savedSockets: args.inspectSlot===index+1?slot.items.filter(i=>usableId(i.itemInstanceId)).map(i=>({
+        itemId:i.itemInstanceId,reported:!!i.plugItemHashes?.length,
+        plugs:i.plugItemHashes?.filter(h=>h>0 && h!==0xffffffff).map(hash=>{
+          const look=cosmetic(hash),other=catalogPlug(hash);
+          return look??{hash,name:other?.name,kind:other?.type||other?.category};
+        })
+      })):undefined })));
   }));
 
   server.registerTool('get_loadout_presets', {
