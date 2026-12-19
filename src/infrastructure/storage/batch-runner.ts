@@ -5,6 +5,7 @@ import { PreviewBlocked, previewBatch, advanceQueue, stopBatch, summary, receipt
 import { attemptMetrics, counters, type QueueMetrics } from '../../application/queue/metrics.ts';
 import { phase } from '../../application/queue/transitions.ts';
 import { ensureIndex, indexExpiry } from './expiry.ts';
+import { wake } from './alarm.ts';
 
 const key = 'buildQueue';
 const accessKey = 'buildQueueAccess';
@@ -74,9 +75,9 @@ export class BatchRunner {
     await tx.delete([key, accessKey, signalKey]);
   }
 
-  async schedule(at: number) {
-    const alarm = await this.storage.getAlarm();
-    if (alarm === null || at < alarm) await this.storage.setAlarm(at);
+  // A running batch advances only on its alarm. Restore one lost to repeated alarm failures.
+  private async rearm(b: Batch) {
+    if (b.status === 'running' && b.expires > Date.now()) await wake(this.storage, Math.max(b.next, Date.now()));
   }
 
   plans(since: number): OperationStorage {
@@ -153,6 +154,7 @@ export class BatchRunner {
         let version = this.generation;
         let b = await get(id);
         await renew(b).catch(()=>{});
+        await this.rearm(b).catch(()=>{});
         const run = b.run?.id;
         while (b.status === 'running' && Date.now() < deadline && b.run?.id === run) {
           await this.changed(version,deadline-Date.now());
@@ -277,8 +279,7 @@ export class BatchRunner {
             await this.storage.transaction(async tx => {
               await this.clear(tx);
               await tx.put(key,batch);
-              const alarm = await tx.getAlarm();
-              if (alarm === null || batch.expires < alarm) await tx.setAlarm(batch.expires);
+              await wake(tx,batch.expires);
             });
             this.notify();
             return {...summary(batch),preview:previews,nextStep:'Review all remaining moves and overwrites with the player. Obtain fresh approval before starting this new batch.'};
@@ -289,7 +290,10 @@ export class BatchRunner {
             await this.finish(b);
             return summary(b);
           }
-          if (b.status === 'running' || b.status === 'completed') return summary(b);
+          if (b.status === 'running' || b.status === 'completed') {
+            await this.rearm(b);
+            return summary(b);
+          }
           if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
             throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
           if(b.conflictSlot && action==='resume'){
@@ -390,8 +394,7 @@ export class BatchRunner {
       }
       await tx.put(key, b);
       await tx.delete([accessKey, signalKey]);
-      const alarm = await tx.getAlarm();
-      if (alarm === null || b.expires < alarm) await tx.setAlarm(b.expires);
+      await wake(tx,b.expires);
       return first;
     });
     this.notify();
@@ -429,7 +432,8 @@ export class BatchRunner {
         }
       };
       if (!await signal()) await advanceQueue(b, client, plans);
-    } catch {
+    } catch (error) {
+      console.warn('Queue tick stopped:', error instanceof Error ? error.message : 'unknown error');
       stopBatch(b, 'paused', 'Could not validate access or resume the task. Check this connection and resume with the same batch ID.');
     }
     const action = await signal();

@@ -24,11 +24,8 @@ export class PlayerState extends PlayerBase<Env> {
     return playerKey(this.env.ONBOARDING_SESSION_KEY,this.ctx.id.toString());
   }
 
-  protected async reportCall(call:UsageCall,since:number) {
-    await this.serialize(async()=>{
-      if (await this.authorized(since))
-        await this.env.PLAYER_STATE.getByName(usageName).addUsage(this.usageActor(),call);
-    });
+  protected async reportCall(call:UsageCall) {
+    await this.env.PLAYER_STATE.getByName(usageName).addUsage(this.usageActor(),call);
   }
 
   protected async forgetUsage() {

@@ -1,4 +1,7 @@
 import { BungieRejection, BungieThrottle, type Membership, type BungieAccount, type Definition, type DefinitionCache, type LoadoutPresets } from '../../domain/game.ts';
+
+// Memberships rarely change. A caller may keep them across requests for one grant.
+export interface AccountCache { get(): BungieAccount | undefined; set(value: BungieAccount): void }
 export * from '../../domain/game.ts';
 const BUNGIE_ORIGIN = 'https://www.bungie.net';
 
@@ -56,14 +59,19 @@ export abstract class BungieClient {
   private readonly definitions = new Map<string, Promise<Definition | undefined>>();
   private accountRequest?: Promise<BungieAccount>;
 
-  constructor(private readonly definitionCache: DefinitionCache = new Map()) {}
+  constructor(private readonly definitionCache: DefinitionCache = new Map(), private readonly accounts?: AccountCache) {}
   abstract request<T>(path: string, body?: object, authenticated?: boolean): Promise<T>;
   abstract loadoutPresets(): Promise<LoadoutPresets>;
   // Synthetic clients only use their own definitions.
   catalogVersion(): Promise<string | undefined> { return Promise.resolve(undefined); }
 
   account(): Promise<BungieAccount> {
-    return this.accountRequest ??= this.request('/User/GetMembershipsForCurrentUser/');
+    const known = this.accounts?.get();
+    if (known) return Promise.resolve(known);
+    return this.accountRequest ??= this.request<BungieAccount>('/User/GetMembershipsForCurrentUser/').then(account => {
+      this.accounts?.set(account);
+      return account;
+    });
   }
 
   async membership(id?: string): Promise<Membership> {
@@ -84,7 +92,12 @@ export abstract class BungieClient {
     const version = await this.catalogVersion();
     const key = (version ?? 'local') + '/' + path;
     const cached = this.definitionCache.get(key);
-    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (cached && cached.expiresAt > Date.now()) {
+      // Evict the least recently used definition, not the oldest.
+      this.definitionCache.delete(key);
+      this.definitionCache.set(key, cached);
+      return cached.value;
+    }
     let lookup = this.definitions.get(key);
     if (!lookup) {
       lookup = this.request<Definition>(`/Destiny2/Manifest/${path}/`, undefined, false)
@@ -137,8 +150,8 @@ export class LiveBungieClient extends BungieClient {
   private activeConnections = 0;
 
   constructor(private readonly apiKey: string, private readonly accessToken: string,
-    definitionCache: DefinitionCache = new Map()) {
-    super(definitionCache);
+    definitionCache: DefinitionCache = new Map(), accounts?: AccountCache) {
+    super(definitionCache, accounts);
     this.shared = publicData.get(definitionCache) ?? {};
     publicData.set(definitionCache,this.shared);
   }

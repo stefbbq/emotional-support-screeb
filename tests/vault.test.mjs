@@ -233,8 +233,29 @@ function simulateRunner(f,batch,resolve=async()=>f.client) {
     await (restart?create():runner).tick();
     return tools.status();
   };
-  return {rows,tools,tick,runner,reports};
+  return {rows,tools,tick,runner,reports,storage};
 }
+
+test('checking a running batch restores a lost alarm and leaves a stopped batch alone',async()=>{
+  const f=fixture(3);
+  const {batch}=await f.preview([build(3,10),build(4,11)],['2']);
+  const {rows,tools,storage}=simulateRunner(f,batch);
+  await tools.control(batch.id,'start');
+  const next=rows.get('buildQueue').next=Date.now()+60000;
+  await storage.setAlarm(null);
+  assert.equal((await tools.status(batch.id)).status,'running');
+  assert.equal(await storage.getAlarm(),next);
+  await storage.setAlarm(5);
+  await tools.status(batch.id);
+  assert.equal(await storage.getAlarm(),5);
+  await storage.setAlarm(null);
+  assert.equal((await tools.control(batch.id,'start')).status,'running');
+  assert.equal(await storage.getAlarm(),next);
+  assert.equal((await tools.control(batch.id,'pause')).status,'paused');
+  await storage.setAlarm(null);
+  await tools.status(batch.id);
+  assert.equal(await storage.getAlarm(),null);
+});
 
 test('slot 3 confirmed, 1642 on slot 4 replans without silently moving anything',async()=>{
   const f=fixture(3);

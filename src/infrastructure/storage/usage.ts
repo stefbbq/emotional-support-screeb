@@ -9,13 +9,16 @@ export const playerKey=(secret:string,id:string)=>createHmac('sha256',secret)
 type Totals={calls:number;errors:number;players:number;ms:number};
 type Group=Totals & {name:string};
 
+const ready=new WeakSet<DurableObjectStorage>();
 function database(storage:DurableObjectStorage) {
   const sql=storage.sql;
+  if (ready.has(storage)) return sql;
   sql.exec(`CREATE TABLE IF NOT EXISTS usage (
     day TEXT, actor TEXT, tool TEXT, client TEXT, country TEXT,
     calls INTEGER, errors INTEGER, ms INTEGER,
     PRIMARY KEY (day,actor,tool,client,country)
   ) WITHOUT ROWID`);
+  ready.add(storage);
   return sql;
 }
 

@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import { playerReads, profileReaders } from '../src/infrastructure/cache/player-reads.ts';
 import { collectExpired,ensureIndex } from '../src/infrastructure/storage/expiry.ts';
+import { wake } from '../src/infrastructure/storage/alarm.ts';
 import { BungieClient } from '../src/infrastructure/bungie/bungie.ts';
 import { PendingProfile } from '../src/domain/game.ts';
 import { requiredDefinitions } from '../src/application/queue/simulation.ts';
@@ -209,4 +210,49 @@ test('a matching manifest resolves Gjallarhorn without the remote lookup and kee
   const full=await requiredDefinitions(client,[1363886209],new Set([1363886209]));
   assert.ok(full.get(1363886209).sockets);
   assert.equal(calls,1);
+});
+
+test('memberships are read once per grant, copied on reuse and read again once the cache empties',async()=>{
+  let requests=0, saved;
+  const accounts={get:()=>saved && structuredClone(saved),set:value=>{saved=structuredClone(value);}};
+  class Client extends BungieClient {
+    constructor(cache){super(new Map(),cache);}
+    async request(){requests++;return {primaryMembershipId:'19',destinyMemberships:[member],bungieNetUser:{}};}
+  }
+  const first=new Client(accounts);
+  assert.equal((await first.membership()).membershipId,'19');
+  await first.account();
+  assert.equal((await new Client(accounts).membership('19')).membershipId,'19');
+  assert.equal(requests,1);
+  await assert.rejects(new Client(accounts).membership('20'),/does not belong/);
+  saved=undefined;
+  await new Client(accounts).account();
+  assert.equal(saved.primaryMembershipId,'19');
+  await new Client().account();
+  assert.equal(requests,3);
+});
+
+test('a full definition cache evicts the least recently used entry',async()=>{
+  const cache=new Map();
+  let requests=0;
+  class Client extends BungieClient {
+    constructor(){super(cache);}
+    async catalogVersion(){return 'v';}
+    async request(){requests++;return {name:'x'};}
+  }
+  const client=new Client();
+  for(let hash=0;hash<512;hash++) await client.definition('item',hash);
+  await client.definition('item',0);
+  await client.definition('item',512);
+  assert.equal(requests,513);
+  assert.equal(cache.size,512);
+  assert.ok(cache.has('v/item/0') && !cache.has('v/item/1'));
+});
+
+test('the shared alarm only moves earlier',async()=>{
+  let alarm=null;
+  const sets=[];
+  const storage={getAlarm:async()=>alarm,setAlarm:async at=>{alarm=at;sets.push(at);}};
+  for(const at of [500,900,500,100]) await wake(storage,at);
+  assert.deepEqual(sets,[500,100]);
 });

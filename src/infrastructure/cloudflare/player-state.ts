@@ -1,7 +1,7 @@
 import { ProposalCache } from '../cache/proposals.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
-import { LiveBungieClient, type BungieClient, type DefinitionCache } from '../bungie/bungie.ts';
+import { LiveBungieClient, type AccountCache, type BungieAccount, type BungieClient, type DefinitionCache } from '../bungie/bungie.ts';
 import type { QueueMetrics } from '../../application/queue/metrics.ts';
 import { BatchRunner } from '../storage/batch-runner.ts';
 import type { LootState } from '../../application/loot/loot.ts';
@@ -23,8 +23,35 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
   private readonly proposals = new ProposalCache();
   private readonly cache = playerReads();
   private readonly platforms = new Map<number,string>();
-  protected abstract reportCall(call:UsageCall,since:number): Promise<void>;
+  protected abstract reportCall(call:UsageCall): Promise<void>;
   protected abstract forgetUsage(): Promise<void>;
+  // Usage reports stay out of the player queue, so a slow ledger cannot delay
+  // batch ticks. Deletion drains the reports in flight and holds back new ones
+  // until the revocation cutoff is stored.
+  private readonly reports = new Set<Promise<void>>();
+  private clearing = 0;
+  private async report(call:UsageCall,since:number) {
+    while (this.clearing) await this.serialize(async()=>{});
+    const task = (async()=>{ if (await this.authorized(since)) await this.reportCall(call); })();
+    const settled = task.then(()=>{},()=>{});
+    this.reports.add(settled);
+    void settled.then(()=>this.reports.delete(settled));
+    return task;
+  }
+  private readonly accounts = new Map<number,{value:BungieAccount;expires:number}>();
+  private knownAccount(since:number): AccountCache {
+    return {
+      get:()=>{
+        const hit = this.accounts.get(since);
+        return hit && hit.expires > Date.now() ? structuredClone(hit.value) : undefined;
+      },
+      set:value=>{
+        this.accounts.delete(since);
+        if (this.accounts.size>=8) this.accounts.delete(this.accounts.keys().next().value!);
+        this.accounts.set(since,{value:structuredClone(value),expires:Date.now()+600000});
+      },
+    };
+  }
   private evidence(since:number): EvidenceStore {
     return {
       update: (key, reduce) => this.ctx.storage.transaction(async tx => {
@@ -75,13 +102,16 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
   }
 
   async clearPlayerData(disconnect: boolean, signedInAt: number) {
+    if (disconnect) this.clearing++;
     return this.serialize(async () => {
       if (!await this.authorized(signedInAt)) return false;
       this.cache.invalidate();
       if (disconnect) {
         this.platforms.clear();
         this.proposals.clear();
+        this.accounts.clear();
         this.runner.discardDrafts();
+        await Promise.all(this.reports);
         await this.forgetUsage();
       }
       const storage = this.ctx.storage;
@@ -107,7 +137,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         }
       });
       return true;
-    });
+    }).finally(() => { if (disconnect) this.clearing--; });
   }
 
   async alarm() {
@@ -147,7 +177,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       });
     }
     const base = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
-      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions);
+      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions, this.knownAccount(since));
     const { fresh:client, browse } = profileReaders(base,this.cache,this.evidence(since),JSON.stringify([review,since,canWrite]));
     const plans = this.runner.plans(since);
     const services: ToolContext = {
@@ -187,7 +217,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         const fields={tool,platform:clientName,country:country(request.headers.get('x-screeb-country')),ms:Date.now()-start};
         this.ctx.waitUntil((async()=>{
           const failed=response ? await toolFailed(response.clone()) : true;
-          await this.reportCall({...fields,failed},since);
+          await this.report({...fields,failed},since);
         })().catch(()=>console.warn('Usage report unavailable')));
       };
       const server = createDestinyMcp(client, canWrite, services, this.env.MCP_RESOURCE, Boolean(review),native,browse);

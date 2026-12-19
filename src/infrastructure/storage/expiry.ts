@@ -1,5 +1,7 @@
 // One ordered deadline per retained record. Existing records are indexed once
 // when their player first wakes after deployment.
+import { wake } from './alarm.ts';
+
 type Row = { expiresAt: number; writes?: { save?: string } };
 const prefix = 'expiry:';
 const indexKey = (key: string, at: number) => prefix + String(at).padStart(14,'0') + ':' + key;
@@ -8,8 +10,7 @@ export async function indexExpiry(tx: DurableObjectTransaction, key: string, row
   if (old?.expiresAt === row.expiresAt) return;
   if (old) await tx.delete(indexKey(key,old.expiresAt));
   await tx.put(indexKey(key,row.expiresAt),key);
-  const alarm = await tx.getAlarm();
-  if (alarm === null || alarm > row.expiresAt) await tx.setAlarm(row.expiresAt);
+  await wake(tx, row.expiresAt);
 }
 
 export async function ensureIndex(storage: DurableObjectStorage) {
