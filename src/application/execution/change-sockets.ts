@@ -1,5 +1,6 @@
 import { BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
+import { cosmetic } from '../../domain/inventory/fashion.ts';
 import { socketChoices, type SocketChange } from '../planning/sockets.ts';
 import { dispatch, type Journal } from './operations.ts';
 import { assessPiece } from '../planning/armor-advice.ts';
@@ -156,6 +157,13 @@ export async function planBuildSockets(client: BungieClient, membership: Members
         continue;
       }
     }
+    const style=cosmetic(change.plugHash);
+    if (row.definition.itemType===2 && style && socket.plugHash!==change.plugHash &&
+        (socket.isEnabled===false || choice.source==='definition' || choice.canInsert!==true || choice.failureIndexes?.length ||
+          style.kind!==cosmetic(socket.plugHash??0)?.kind)) {
+      problems.push({...change,name,reason:'This armor cosmetic is locked, incompatible or unverified. Preview the outfit again.'});
+      continue;
+    }
     const before = armorMod(socket.plugHash), after = armorMod(change.plugHash);
     const mod = row.definition.itemType === 2 && after && before ?
       { from: before.name, to: after.name, cost: after.cost, delta: after.cost - before.cost } : undefined;
@@ -200,11 +208,16 @@ export async function planBuildSockets(client: BungieClient, membership: Members
 }
 
 export async function setBuildSockets(client: BungieClient, membership: Membership, characterId: string,
-  changes: SocketChange[], preview: boolean, journal?: Journal) {
+  changes: SocketChange[], preview: boolean, journal?: Journal, expected?:Record<string,number>) {
   const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 103, 300, 304, 305]);
   const prepared = await planBuildSockets(client, membership, characterId, changes, profile, [], journal);
   if (prepared.pending.length) return {complete:false,pending:prepared.pending,installed:[],retryAfterMs:2000};
   if (preview || !prepared.ready) return { preview, ...prepared };
+  if (expected) {
+    const equipped=new Set(profile.characterEquipment?.data?.[characterId]?.items.map(i=>i.itemInstanceId));
+    if (prepared.plan.some(p=>!equipped.has(p.itemId) || expected[p.itemId+':'+p.socketIndex]!==p.previousPlug))
+      throw Error('Equipped armor or cosmetics changed. Preview the outfit again.');
+  }
   if (journal) journal.data.previousPlugs ??= Object.fromEntries(prepared.plan.map(p=>[socketKey(p),p.previousPlug]));
   const result = await writeBuildSockets(client, membership, characterId, prepared.plan, Infinity, Infinity, journal);
   if (journal && result.complete) {

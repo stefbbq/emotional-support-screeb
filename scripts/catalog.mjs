@@ -1,5 +1,6 @@
 // Rebuild the small, public English item index. Never read or store player profiles here.
 import { readFile, writeFile } from 'node:fs/promises';
+import { writeFashion } from './fashion-catalog.mjs';
 import { writeArmorEnergy } from './armor-energy.mjs';
 import { buildIndexes } from './indexes.mjs';
 const origin = 'https://www.bungie.net';
@@ -20,6 +21,7 @@ const db = await read('DestinyInventoryItemDefinition', paths.DestinyInventoryIt
 const perks = await read('DestinySandboxPerkDefinition', paths.DestinySandboxPerkDefinition);
 await buildIndexes(read, manifest, db, perks);
 await writeArmorEnergy(db);
+await writeFashion(db);
 const gear = {}, plugs = {}, other = [];
 const costs = {};
 // Compact layouts for read-only planning. Unlocks always come from the player profile.

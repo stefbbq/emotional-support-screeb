@@ -22,6 +22,10 @@ You need a Bungie.net account with a Destiny 2 character and an assistant that s
 
 ### Try these in chat
 
+- “Give my Hunter a space cowboy outfit using unlocked shaders and ornaments. Show me the changes first.”
+- “Save what I’m wearing as Midnight. Preview it again after I switch armor.”
+
+
 | What you want | What to ask |
 | --- | --- |
 | A short session | “I have 30 minutes on my Hunter. What’s one quest step I can finish, and where do I start?” |

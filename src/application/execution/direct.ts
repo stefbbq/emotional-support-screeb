@@ -139,7 +139,7 @@ export async function equipSlot(client:BungieClient, state:OperationStorage,
 }
 
 export async function setSockets(client:BungieClient, state:OperationStorage,
-  args: Target & { changes:SocketChange[]; preview:boolean }) {
+  args: Target & { changes:SocketChange[]; preview:boolean; expected?:Record<string,number> }) {
   const membership = await client.membership(args.membershipId);
   if (args.preview) return setBuildSockets(client,membership,args.characterId,args.changes,true);
   const journal = await operation(state,membership,{characterId:args.characterId,
@@ -149,7 +149,7 @@ export async function setSockets(client:BungieClient, state:OperationStorage,
     journal.data.completed=false;
     delete journal.data.previousPlugs;
   }
-  return setBuildSockets(client,membership,args.characterId,args.changes,false,journal);
+  return setBuildSockets(client,membership,args.characterId,args.changes,false,journal,args.expected);
 }
 
 export async function equipSelection(client:BungieClient, state:OperationStorage,

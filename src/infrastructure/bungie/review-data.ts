@@ -76,6 +76,9 @@ export const gear: Record<string, Gear> = {};
 function add(id: string, hash: number, bucket: number, name: string, type: string, power: number,
   choices: number[][], damage?: number, ammoType?: number, exotic = false) {
   const subclass = bucket === 3284755031;
+  if (!damage && !subclass) {
+    choices.push([2325217837,1335424935,2653012761],[702981643,...(bucket===3448274439?[2014814167]:[])]);
+  }
   gear[id] = { hash, bucket, power, choices, damage };
   define(itemDefinition, hash, name, {
     itemType: subclass ? 16 : damage ? 3 : 2, itemTypeDisplayName: type, classType: damage ? 3 : 2,

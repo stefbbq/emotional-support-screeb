@@ -37,6 +37,6 @@ jobs:
           npm run check:release
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- src/domain/builds/library.json src/domain/inventory/catalog.json src/domain/builds/mod-costs.json src/domain/builds/armor-energy.json src/domain/progression/indexes.json
+          git add -- src/domain/inventory/fashion.json src/domain/builds/library.json src/domain/inventory/catalog.json src/domain/builds/mod-costs.json src/domain/builds/armor-energy.json src/domain/progression/indexes.json
           git commit -m "Refresh verified Destiny strategy data"
           git push origin HEAD:main

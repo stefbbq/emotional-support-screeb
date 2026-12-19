@@ -12,6 +12,7 @@ export const toolNames = [
   'equip_loadout',
   'evaluate_build',
   'evaluate_loot',
+  'fashion_loadout',
   'get_account',
   'get_build_inventory',
   'get_build_preferences',

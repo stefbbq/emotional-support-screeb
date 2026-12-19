@@ -14,7 +14,9 @@ import { recentLoot, type LootStore } from '../../application/loot/loot.ts';
 import type { OperationStorage } from '../../application/execution/operations.ts';
 import type { BatchTools } from '../../application/queue/batch.ts';
 import {registerDesign,type PreferenceStore} from './design.ts';
-export type ToolContext = PreferenceStore & LootStore & OperationStorage & {batch: BatchTools};
+import {registerFashion} from './fashion.ts';
+import type {Wardrobe} from '../../application/planning/fashion.ts';
+export type ToolContext = Wardrobe & PreferenceStore & LootStore & OperationStorage & {batch: BatchTools};
 import { inspectItem } from '../../application/planning/sockets.ts';
 import { inventory, searchInventory } from '../../application/planning/search.ts';
 import { observation } from '../../application/execution/equipment.ts';
@@ -43,7 +45,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
   const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.13.1',
+    name: 'emotional-support-screeb', version: '0.14.0',
     icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
   }, {
     instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
@@ -284,6 +286,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
   }, (args)=>respond(async()=>weekly(client,await client.membership(args.membershipId),args,sample)));
 
   registerDesign(server,browse,state,review);
+  registerFashion(server,client,state,review,canWrite);
   if (!canWrite) return server;
 
   registerQueue(server,client,state.batch,review,nativeTasks);

@@ -31,7 +31,7 @@ function details(state: Inventory, id: string): ItemDetails {
   const row = gear[id];
   if (!row) throw new Error('Item not found in this sample inventory.');
   const armor = !row.damage && row.power > 0;
-  const used = state.sockets[id].reduce((sum, hash) => sum + (hash === 1285086138 ? 0 : hash === 3726719281 ? 2 : 3), 0);
+  const used = state.sockets[id].slice(0,2).reduce((sum, hash) => sum + (hash === 1285086138 ? 0 : hash === 3726719281 ? 2 : 3), 0);
   const vault = state.vault.includes(id);
   const bucketHash = id === postmaster ? postmasterBucket : vault ? 138197802 : row.bucket;
   return {

@@ -114,7 +114,7 @@ export function accountPage(account: SiteAccount, hasLoot: boolean) {
     ${confirmation('loot', 'I understand this history cannot be restored.', 'Clear loot history')}` :
     '<p role="status">No loot history is stored. Your next loot refresh will start a new history.</p>'}
     <h2>Delete data and disconnect</h2>
-    <p>Erase saved build preferences, loot history and usage counts, revoke all Screeb connections and sign out of this site. You’ll need to authorize each assistant again. A temporary security timestamp blocks old connections for 31 days.</p>
+    <p>Erase saved fashion presets, build preferences, loot history and usage counts, revoke all Screeb connections and sign out of this site. You’ll need to authorize each assistant again. A temporary security timestamp blocks old connections for 31 days.</p>
     ${confirmation('all', 'I want to delete my Screeb data and disconnect every assistant.', 'Delete data and disconnect')}
     <div class="actions"><a href="/setup">Back to setup</a><a href="/privacy">Privacy</a></div>
   </article>`, { title: 'Manage Screeb data' });
@@ -138,7 +138,7 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
   return frame(`<section class="panel narrow">
     <h1>Approve MCP access</h1>
     <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, Guardian Rank progress, quests, unlocks, inventory, and loadouts.</p>
-    <p class="caption">Your assistant receives the requested results. Build preferences you ask to save are shared across your connected assistants until you clear them or delete your data. Screeb keeps pseudonymous tool usage counts by client and request country for up to 30 days. Recent loot checks can save private item IDs and first-seen times for seven days after the last refresh. <a class="text-button" href="/privacy" target="_blank" rel="noopener">Privacy and deletion</a></p>
+    <p class="caption">Your assistant receives the requested results. Fashion presets and build preferences you ask to save are shared across your connected assistants until you clear them or delete your data. Screeb keeps pseudonymous tool usage counts by client and request country for up to 30 days. Recent loot checks can save private item IDs and first-seen times for seven days after the last refresh. <a class="text-button" href="/privacy" target="_blank" rel="noopener">Privacy and deletion</a></p>
     <form method="post" action="/authorize" class="consent-form">
       <input type="hidden" name="handle" value="${escapeHtml(handle)}">
       <label class="check-option"><input type="checkbox" name="allowGear">
@@ -200,7 +200,7 @@ export function termsPage() {
 export function privacyPage() {
   return frame(`<article class="panel narrow prose">
     <h1>Account access and privacy</h1>
-    <p>Build preferences are optional. If you explicitly ask to save them, Screeb stores structured choices on your Bungie account across connected assistants until you ask to clear them or choose Delete data and disconnect. These choices are separate from gear changes and loot history. Usage reports exclude their values.</p>
+    <p>Fashion presets and build preferences are optional. Presets store a name and cosmetic identifiers for each armor slot. If you explicitly ask to save them, Screeb stores structured choices on your Bungie account across connected assistants until you ask to clear them or choose Delete data and disconnect. These choices are separate from gear changes and loot history. Usage reports exclude their values.</p>
     <h2>Signing in on the website</h2>
     <p>Screeb uses an encrypted sign-in cookie for up to ten minutes. An encrypted session cookie keeps your Bungie account ID, primary membership ID and display name for one hour so you can view setup and manage your data. Signing out clears both cookies on this browser. Screeb discards the Bungie tokens from website sign-in.</p>
     <h2>Connecting an MCP client</h2>

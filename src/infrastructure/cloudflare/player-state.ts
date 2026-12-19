@@ -87,6 +87,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         for (const [index,key] of await tx.list<string>({prefix:'expiry:'})) if (disconnect || key.startsWith('loot:')) await tx.delete(index);
         if (disconnect) {
           await tx.delete('build-preferences:v1');
+          await tx.delete('fashion:v1');
           const now = Date.now();
           await tx.put('revokedThrough', now);
           const plans = await tx.list({ prefix: 'plan:' });
@@ -147,6 +148,11 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     const plans = this.runner.plans(since);
     const services: ToolContext = {
       ...plans,
+      readLooks:()=>this.ctx.storage.get('fashion:v1'),
+      saveLooks:async looks=>{
+        if(looks.length) await this.ctx.storage.put('fashion:v1',looks);
+        else await this.ctx.storage.delete('fashion:v1');
+      },
       readPreferences:()=>this.ctx.storage.get('build-preferences:v1'),
       savePreferences:async value=>{
         if(value) await this.ctx.storage.put('build-preferences:v1',value);
