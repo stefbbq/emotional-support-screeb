@@ -57,7 +57,18 @@ npx wrangler secret put ONBOARDING_SESSION_KEY
 npm run deploy
 ```
 
-For local development, copy [.dev.vars.example](../.dev.vars.example) to `.dev.vars`, populate the local values and run `npm run dev`. Keep credentials out of Git. Live sign-in needs a Bungie redirect URL matching the environment exactly.
+For local development, create a `.dev.vars` file in the repository root with these values and run `npm run dev`. Git ignores the file. Keep credentials out of Git.
+
+```sh
+MCP_RESOURCE=http://localhost:8787/mcp
+BUNGIE_API_KEY=
+BUNGIE_CLIENT_ID=
+BUNGIE_CLIENT_SECRET=
+ONBOARDING_SESSION_KEY=
+REVIEW_PASSWORD_SHA256=
+```
+
+`REVIEW_PASSWORD_SHA256` is optional. It enables the [reviewer sandbox](../apps/listings.md#reviewer-sandbox). Live sign-in needs a Bungie redirect URL matching the environment exactly.
 
 Check the deployed endpoint with the [first call example](../README.md#make-a-first-call), replacing the URL with your own. Confirm the character list with gear permission off before testing changes.
 
