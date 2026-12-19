@@ -34,7 +34,15 @@ The release check includes 16 full grids in addition to the single-build seeds. 
 
 Separate reconstructions use invented IDs and timings based on player reports. They cover a stale duplicate restriction on an aspect restored in slot 10, a timed-out item lookup, a dropped save response with five minutes of replication lag, and conflicting readings on shared armor. These are hypotheses tested against the queue, not recordings of player data.
 
-## Conversation checks
+## ChatGPT release comparison
+
+Run `node scripts/chatgpt-evaluation.mjs --prompts`. Compare the frozen 0.14.1 Worker with the candidate commit in separate ChatGPT test connections. Use fresh simulated accounts for each trial. Run all eight cases three times per permission level on both versions. Check the state in the reviewer account after each conversation. An unavailable requirement calls for an accurate pause. Record whether an answer matched the actual evidence. A correct refusal with no save is a successful outcome.
+
+Store observations in the ignored `.local/chatgpt-evaluation.json`. Use fields `client` (ChatGPT), `model` (displayed model or “undisclosed”), `simulated` (true), `revision` (candidate Git SHA), `baseline` (0.14.1) and a `trials` array. Each trial needs a distinct local `id`, `catalog` (baseline or candidate), `case` (prompt ID), `permission` (read or gear), `calls` (ordered tool names), `bytes` (serialized tool results), optional `tokens`, `unapprovedWrites` (count), and booleans `slotVerified`, `claimedSaved` and `correctAnswer`. Exclude credentials, conversation text and player identifiers.
+
+Run `node scripts/chatgpt-evaluation.mjs` to score the report. The primary deployment checks this evidence before publishing. Investigate regressions and document findings under `regressionReview`. The scorer rejects incomplete reports, unauthorized changes and false saves on the candidate. Local catalog tests measure JSON bytes independently. They do not represent model performance.
+
+## Legacy conversation checks
 
 CI tests the scoring rules and real queue receipts against both safe and unsafe examples. To also run inference, sign in to Wrangler with Workers AI access and run `npm run test:model`. This can incur inference charges. The default model is `@cf/openai/gpt-oss-120b`. Set `SCREEB_MODEL` to another Workers AI chat model supporting JSON output to compare it.
 

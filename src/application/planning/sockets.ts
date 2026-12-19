@@ -15,7 +15,7 @@ async function namedStats(client: BungieClient, stats?: ItemStats) {
 }
 
 export interface SocketChoice { plugHash: number; canInsert?: boolean; failureIndexes?: number[]; source: 'installed' | 'item' | 'unlocks' | 'definition' }
-export interface SocketChange { itemId: string; socketIndex: number; plugHash: number }
+export interface SocketChange { itemId: string; socketIndex: number; plugHash: number; fallbackShader?:number }
 
 function liveChoices(options: Plug[], source: 'item' | 'unlocks'): SocketChoice[] {
   return options.map((plug) => ({ plugHash: plug.plugItemHash, canInsert: plug.canInsert,

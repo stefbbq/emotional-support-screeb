@@ -1,3 +1,4 @@
+import { ProposalCache } from '../cache/proposals.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { LiveBungieClient, type BungieClient, type DefinitionCache } from '../bungie/bungie.ts';
@@ -19,6 +20,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
   private queue: Promise<void> = Promise.resolve();
   protected readonly definitions: DefinitionCache = new Map();
   protected abstract resolveBatch(token: string, since: number, verified?:(grantId:string, expiresAt:number)=>void): Promise<BungieClient>;
+  private readonly proposals = new ProposalCache();
   private readonly cache = playerReads();
   private readonly platforms = new Map<number,string>();
   protected abstract reportCall(call:UsageCall,since:number): Promise<void>;
@@ -78,6 +80,8 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       this.cache.invalidate();
       if (disconnect) {
         this.platforms.clear();
+        this.proposals.clear();
+        this.runner.discardDrafts();
         await this.forgetUsage();
       }
       const storage = this.ctx.storage;
@@ -148,6 +152,8 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     const plans = this.runner.plans(since);
     const services: ToolContext = {
       ...plans,
+      previews: this.runner.previews(since),
+      proposals:this.proposals.forGrant(since),
       readLooks:()=>this.ctx.storage.get('fashion:v1'),
       saveLooks:async looks=>{
         if(looks.length) await this.ctx.storage.put('fashion:v1',looks);

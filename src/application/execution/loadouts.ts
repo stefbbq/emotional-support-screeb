@@ -45,6 +45,30 @@ export function freshness(profile: GearProfile, op: Operation) {
     freshness: !Number.isFinite(time) ? 'unknown' : time <= before || time < (op.submittedAt ?? 0) ? 'stale' : 'newer' };
 }
 
+// Saved plugs are an unordered list. Match duplicates by multiplicity and
+// never count a plug reported on a different copy of the same weapon.
+export function savedEvidence(op:Operation, profile:GearProfile) {
+  const {slot,characterId,sockets}=op.selection;
+  const row=requireLoadout(profile,characterId,slot!);
+  if (!op.savedItems?.length || !op.savedItems.every(id=>row.items.some(i=>i.itemInstanceId===id)))
+    return {conflict:occupied(row)?'The slot shows different items.':'The profile still shows an empty slot.'};
+  if (op.presets && (row.nameHash!==op.presets.nameHash || row.iconHash!==op.presets.iconHash || row.colorHash!==op.presets.colorHash))
+    return {conflict:'The slot does not show the selected appearance yet.'};
+  if (op.writes.save==='sent' && op.beforeSnapshot===JSON.stringify(row))
+    return {uncertain:'The slot is unchanged and Bungie did not acknowledge the overwrite.'};
+  const plugs=new Map(row.items.map(i=>[i.itemInstanceId,[...(i.plugItemHashes??[])]]));
+  let confirmedPlugs=0;
+  for(const s of sockets){
+    const installed=plugs.get(s.itemId);
+    if(!row.items.find(i=>i.itemInstanceId===s.itemId)?.plugItemHashes?.length)continue;
+    const index=installed?.indexOf(s.plugHash)??-1;
+    if(index<0)return {conflict:'The slot does not show the selected plugs yet.'};
+    installed!.splice(index,1);
+    confirmedPlugs++;
+  }
+  return {readback:{itemIds:op.savedItems,confirmedPlugs,unreportedPlugs:sockets.length-confirmedPlugs}};
+}
+
 export async function verifyLoadout(client: BungieClient, member: Membership, journal: Journal, poll = false) {
   const op = journal.data;
   const { characterId, slot, sockets } = op.selection;
@@ -58,24 +82,15 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
     try {
       const profile = await client.profile<GearProfile>(member, [200, 206]);
       observed = freshness(profile, op);
-      const row = requireLoadout(profile, characterId, slot);
-      if (observed.freshness === 'stale') { reason = 'The profile predates the change.'; continue; }
-      if (!op.savedItems.every(id => row.items.some(i => i.itemInstanceId === id))) {
-        reason = occupied(row) ? 'The slot shows different items.' : 'The profile still shows an empty slot.';
-        continue;
-      }
-      if (op.presets && (row.nameHash !== op.presets.nameHash || row.iconHash !== op.presets.iconHash ||
-        row.colorHash !== op.presets.colorHash)) { reason = 'The slot does not show the selected appearance yet.'; continue; }
-      const reported = sockets.filter(s => row.items.find(i => i.itemInstanceId === s.itemId)?.plugItemHashes?.length);
-      if (reported.some(s => !row.items.find(i => i.itemInstanceId === s.itemId)?.plugItemHashes?.includes(s.plugHash))) {
-        reason = 'The slot does not show the selected plugs yet.'; continue;
-      }
+      if (observed.freshness==='stale') {reason='The profile predates the change.';continue;}
+      const evidence=savedEvidence(op,profile);
+      if(!evidence.readback){reason=evidence.conflict??evidence.uncertain;continue;}
       if (!op.completed) {
         op.completed = true;
         await journal.persist();
       }
       return { ...base, ...observed, outcome: 'confirmed' as const, saved: true, savedSlot: slot,
-        readback: { itemIds: op.savedItems, confirmedPlugs: reported.length, unreportedPlugs: sockets.length - reported.length } };
+        detailStatus:evidence.readback.unreportedPlugs?'unverified':'verified',readback:evidence.readback };
     } catch (error) {
       if (op.batchId && (error instanceof ProfileReadError || error instanceof PendingProfile || error instanceof BungieThrottle)) throw error;
       reason = error instanceof Error ? error.message : 'Verification unavailable.'; break; }

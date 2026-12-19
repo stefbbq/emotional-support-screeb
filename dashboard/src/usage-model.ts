@@ -16,8 +16,8 @@ export const region=(code:string)=>code==='Unknown'?code:new Intl.DisplayNames([
 export function sampleUsage(days:Day[]):UsageReport {
   const clients=['Claude','ChatGPT','Claude Code','Codex','Gemini','Unknown'];
   const places=['US','CA','GB','DE','AU','Unknown','JP'];
-  const names=['get_gear','get_loadouts','get_build_queue','get_next_steps','compare_builds','get_gear',
-    'get_account','get_characters','get_gear','get_recent_loot','get_progress','preview_build_queue'];
+  const names=['inventory_search','guardian_inspect','operation_status','progress_guide','build_design',
+    'build_preview','build_execute','gear_move','loadout_save','gear_configure','loadout_equip','progress_guide'];
   type Bucket=Map<string,Group & {ids:Set<number>}>;
   const tools:Bucket=new Map(),platforms:Bucket=new Map(),countries:Bucket=new Map(),daily:Bucket=new Map();
   const people=new Map<number,Person>();

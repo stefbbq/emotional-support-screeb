@@ -25,6 +25,7 @@ if (mode!=='soak') {
 }
 run(['--experimental-transform-types','--test','tests/synthetic.test.mjs'],{SCREEB_SEEDS:'2000',SCREEB_SEED:'1',SCREEB_GRIDS:'16'});
 if (mode==='deploy') {
+  if(primary) run(['scripts/chatgpt-evaluation.mjs']);
   run([worker,'deploy']);
   if (!primary) { console.log('Self-hosted Worker published. The hosted reviewer check is restricted to the primary site.'); process.exit(0); }
   console.log('Published. Checking the hosted reviewer account.');

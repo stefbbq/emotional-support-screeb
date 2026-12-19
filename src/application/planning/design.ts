@@ -176,6 +176,23 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
       }
       const missing=required.filter(n=>!names.includes(normalize(n)));
       if(missing.length){rejects.add('Missing, locked or incompatible: '+missing.join(', '));return}
+      // Installed requirements are part of the approved state even when no insert is needed.
+      // Carry the exact instance and socket forward so later changes cannot go unnoticed.
+      const must = new Set([...required,...(mode==='validate'?[]:strategy?.core??[])].map(normalize));
+      if(must.size){
+        sockets=[...sockets];
+        for(const row of new Set([...effective,...selected])){
+          const itemId=key(row);
+          const active=profile.itemComponents?.sockets?.data?.[itemId]?.sockets??[];
+          for(const [socketIndex,s] of active.entries()){
+            if(!s.plugHash || s.isEnabled===false || sockets.some(c=>c.itemId===itemId&&c.socketIndex===socketIndex))continue;
+            const name=normalize(modName(s.plugHash)??fallback.get(s.plugHash));
+            if(!name||!must.has(name))continue;
+            if(!selected.includes(row))selected.push(row);
+            sockets.push({itemId,socketIndex,plugHash:s.plugHash});
+          }
+        }
+      }
       if(sockets.length>60) {rejects.add('More than 60 socket changes');return}
       const unmet=preferred.filter(n=>!names.includes(normalize(n)));
       const display=unmet.map(n=>{
@@ -193,7 +210,7 @@ export async function design(base:BungieClient,m:Membership,characterId:string,b
         ...sockets.filter(c=>weapons.some(w=>key(w)===c.itemId)).map(c=>modName(c.plugHash))].filter(Boolean);
       const armor=effective.filter(r=>r.kind==='armor').map(r=>r.name);
       const transfers=selected.filter(r=>r.action==='transfer'||r.action==='replace_on_source');
-      return {selection,strategy,school,basis,armor,score:score+Math.min(40,10*(preferred.length-unmet.length)),
+      return {selection,strategy,school,basis,armor,armorIds:effective.filter(r=>r.kind==='armor').map(key),score:score+Math.min(40,10*(preferred.length-unmet.length)),
         models:weapons.map(weaponModel),upgrades:kit.filter(r=>quality.get(r)?.upgrade).length,transfers:transfers.length,changes:sockets.length,swaps:transfers.map(common),
         overwriteNeeded:!!destination && occupied(destination),weapons:weapons.map(r=>r.name),abilities,
         unmet,warnings,artifact:pick?.score?{name:pick.name,perks:pick.active,changes:pick.changes}:

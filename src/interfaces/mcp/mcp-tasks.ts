@@ -35,8 +35,8 @@ function taskResult(outcome:Receipt, review:boolean, initial=false, forms=false)
   const {awaitingChoice, ...result} = outcome;
   const nextStep = outcome.requestedAction
     ? outcome.requestedAction==='defer' ? 'Leave this collection paused. Do not cancel or resume it.' :
-      outcome.requestedAction==='approveVaultMoves' ? 'The player approved exactly the listed vault moves. Call control_build_queue with decision.vaultApproval. If anything changes, ask again.' :
-      'The player selected '+outcome.requestedAction+'. Use control_build_queue with this batch ID and decision revision. Get approval before starting any revised preview.'
+      outcome.requestedAction==='approveVaultMoves' ? 'The player approved exactly the listed vault moves. Call operation_update with decision.vaultApproval. If anything changes, ask again.' :
+      'The player selected '+outcome.requestedAction+'. Use operation_update with this batch ID and decision revision. Get approval before starting any revised preview.'
     : outcome.decision?.question;
   const content = [{type:'text',text:JSON.stringify({...result,nextStep})}];
   if (review) content.push({type:'text',text:'Sandbox simulation. No live gear was changed.'});
@@ -112,9 +112,9 @@ export async function handleMcp(request:Request, batch:BatchTools, canWrite:bool
     _meta:{[prefix+'serverInfo']:result.serverInfo}, instructions:result.instructions}});
   // The 2025 SDK's execution.taskSupport is specific to the older task protocol.
   if (method==='tools/list') for (const tool of result.tools ?? []) delete tool.execution;
-  if (native && method==='tools/call' && name==='control_build_queue' && !result.isError &&
-      ['start','resume'].includes(params?.arguments?.action ?? '')) {
-    const outcome = JSON.parse(result.content![0].text).outcome as Receipt|undefined;
+  if (native && method==='tools/call' && !result.isError &&
+      (name==='build_execute'||(name==='operation_update' && params?.arguments?.action==='resume'))) {
+    const outcome = JSON.parse(result.content![0].text).data.outcome as Receipt|undefined;
     if (outcome?.run && outcome.status==='running') return json({result:taskResult(outcome,review,true)});
   }
   return json({result:{...result,resultType:'complete'}});

@@ -90,7 +90,7 @@ Launch the [MCP Inspector](https://modelcontextprotocol.io/docs/tools/inspector)
 npx @modelcontextprotocol/inspector --server-url https://emotional-support-screeb.stefbbq.workers.dev/mcp --transport http
 ```
 
-Connect through OAuth, list the tools and run `get_characters` with `{}`. Then try `get_next_steps` with the following arguments. Substitute one of your classes or omit `className` to use your most recently played character.
+Connect through OAuth, list the tools and run `guardian_inspect` with `{}`. Then try `progress_guide` with the following arguments. Substitute one of your classes or omit `className` to use your most recently played character.
 
 ```json
 { "className": "Warlock", "focus": "rank" }
@@ -100,14 +100,14 @@ With a connected JavaScript MCP SDK client, the same call looks like this.
 
 ```js
 const result = await client.callTool({
-  name: "get_next_steps",
+  name: "progress_guide",
   arguments: { className: "Warlock", focus: "rank" }
 });
 const body = result.content[0];
 if (body?.type !== "text") throw new Error("Expected a text result from Screeb");
 if (result.isError) throw new Error(body.text);
 
-const { character, recommendations, guardianRank } = JSON.parse(body.text);
+const { character, recommendations, guardianRank } = JSON.parse(body.text).data;
 console.log(character.className, recommendations, guardianRank);
 ```
 
@@ -115,19 +115,21 @@ console.log(character.className, recommendations, guardianRank);
 
 | Task | Start with | Important detail |
 | --- | --- | --- |
-| Find a character | `get_account`, `get_characters` | Keep character, membership and item instance IDs as decimal strings. |
-| Recommend an activity | `get_next_steps`, `get_progress`, `get_rotation` | The planner supports `overview`, `rank`, `unlocks` and `aspects`. |
-| Check the week and quest chains | `get_weekly_opportunities`, `get_quest_path` | Check deadlines and the current quest step. Possible overlaps need confirmation. |
-| Find unfinished goals | `get_triumph_progress`, `get_collection_progress` | Check titles, triumphs, Collections, catalysts and patterns. An unlock can outlast the item in your vault. |
-| Find every copy | `search_inventory` | Counts cover all matching pages. If `complete` is false, they’re lower bounds. |
-| Evaluate a drop | `get_recent_loot`, `evaluate_loot` | Compare copies, selectable perks and community picks. Use `refresh: false` on the loot check to leave history unchanged. |
-| Tune armor | `optimize_armor` | Set stat minimums and priorities, pin pieces and inspect energy costs and shortfalls. |
-| Check saved builds | `audit_loadouts` | Review missing items, shared gear and potential mod issues. |
-| Suggest builds | `compare_builds` | Pass a `characterId`, goal and activity. Preserve the chosen option’s `selection`, including sockets. |
-| Equip and save | `apply_build`, `verify_loadout` | Preview first. After approval, use the plan ID. Verify uncertain writes without resending them. |
-| Save several builds | `preview_build_queue`, `control_build_queue`, `get_build_queue` | Show all destinations and get approval before starting the batch. |
+| Find a character or saved slot | `guardian_inspect` | Character, membership and item instance IDs are decimal strings. |
+| Find a less familiar task | `screeb_discover` | Optional. Known requests go straight to their tool. |
+| Decide what to do next | `progress_guide` | Choose rank, aspects, weekly, quests or catalyst progress. |
+| Find or compare gear | `inventory_search` | Search all locations before paging. Ask for sockets or rolls by instance ID. |
+| Track new drops | `loot_checkpoint` | Record a private baseline only when asked. Recent searches leave it unchanged. |
+| Suggest builds | `build_design` | Request a goal, armor, outfit or coordinated grid. |
+| Use a hand-built kit | `build_preview` | Supply the exact items and sockets directly. A generated kit can pass its proposal ID. |
+| Execute a plan | `build_execute` | Approve the preview and destinations first. Follow progress with `operation_status` and control the run with `operation_update`. |
+| Change one piece | `gear_move`, `gear_configure` | Specify the destination or exact sockets. |
+| Manage a saved slot | `loadout_save`, `loadout_equip`, `loadout_style` | Overwriting requires explicit permission. Styling keeps the slot's gear. |
+| Remember defaults | `preferences_update` | Only on explicit request. |
 
-**Building a client?** See the [integration guide](docs/mcp-client.md) for configuration examples, pagination, approvals, retries and background jobs. The [tool definitions](src/interfaces/mcp/tools.ts) and [end-to-end tests](tests/review.test.mjs) show the full request and response flows.
+Upgrading from 0.14? See the [migration guide](docs/mcp-migration.md). Refresh cached tools when switching versions.
+
+**Building a client?** See the [integration guide](docs/mcp-client.md) for configuration examples, pagination, approvals, retries and background jobs. The [tool definitions](src/interfaces/mcp/catalog.ts) and [end-to-end tests](tests/review.test.mjs) show the full request and response flows.
 
 **Working on the server?** See [local development and deployment](docs/self-hosting.md), [tests and queue monitoring](docs/testing.md), [directory packaging](apps/listings.md) and the [Claude plugin repository](https://github.com/stefbbq/screeb-claude).
 

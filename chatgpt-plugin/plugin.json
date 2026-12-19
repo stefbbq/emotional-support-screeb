@@ -1,9 +1,11 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
-  "author": { "name": "stefbbq" },
+  "author": {
+    "name": "stefbbq"
+  },
   "homepage": "https://emotional-support-screeb.stefbbq.workers.dev/",
   "extensions": {
     "com.openai": {
@@ -35,49 +37,49 @@
             {
               "description": "Recommend an activity based on character progress",
               "prompt": "What should I play next on my Warlock? Use my quest progress and the current rotation.",
-              "tools_triggered": "get_next_steps, get_rotation",
+              "tools_triggered": "progress_guide",
               "expected_behavior": "Uses the review account's actual quests and public rotation to suggest a next activity. Explains when a rotation detail is unavailable."
             },
             {
               "description": "Find a missing Prismatic aspect",
               "prompt": "Which adventures do I need for my Warlock’s remaining Prismatic aspects?",
-              "tools_triggered": "get_next_steps",
+              "tools_triggered": "progress_guide",
               "expected_behavior": "Matches locked aspects to their adventures. Reports unknown unlocks separately and omits already unlocked rewards from the recommendations."
             },
             {
               "description": "Check Guardian Rank",
               "prompt": "What else do I need to do to rank up?",
-              "tools_triggered": "get_next_steps",
+              "tools_triggered": "progress_guide",
               "expected_behavior": "Shows remaining seasonal Guardian Rank objectives, counts and any completed objectives awaiting a claim."
             },
             {
               "description": "Review Postmaster and recently observed gear",
               "prompt": "Check my recent loot and tell me which duplicates are worth keeping.",
-              "tools_triggered": "get_recent_loot, evaluate_loot, inspect_build_item",
+              "tools_triggered": "inventory_search",
               "expected_behavior": "Reports first-run baseline status if applicable and compares available rolls for reviewed items. Highlights worthwhile copies and their perks."
             },
             {
               "description": "Apply and snapshot an approved build",
               "prompt": "Preview a Grandmaster Warlock build using gear I own. Explain the rolls and any missing pieces. Show me an empty slot. After I approve, equip and save the verified build there.",
-              "tools_triggered": "get_characters, compare_builds, inspect_build_item, apply_build",
+              "tools_triggered": "guardian_inspect, build_design, inventory_search, build_preview, build_execute, operation_status",
               "expected_behavior": "Shows the preview, armor mod costs and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back. Reports delayed updates without resending the save."
             },
             {
               "description": "Prepare two loadouts",
               "prompt": "Prepare two different Warlock builds with armor mods in my first two empty slots. Show them together and wait for me to approve before running them in the background.",
-              "tools_triggered": "get_characters, compare_builds, preview_build_queue",
+              "tools_triggered": "guardian_inspect, build_design, build_preview",
               "expected_behavior": "Shows a single collection with two distinct empty slots, relevant mods and transfers. Explains the background run and waits for approval."
             },
             {
               "description": "Restyle an existing slot",
               "prompt": "Preview renaming my first saved slot Support. Leave the gear alone and wait for approval.",
-              "tools_triggered": "get_characters, get_loadouts, get_loadout_presets, customize_loadout",
+              "tools_triggered": "guardian_inspect, loadout_style",
               "expected_behavior": "Previews the Support preset, preserves the color, icon and items, and waits before writing."
             },
             {
               "description": "Count all matching copies",
               "prompt": "How many Hung Jury rolls do I have including the Postmaster?",
-              "tools_triggered": "search_inventory",
+              "tools_triggered": "inventory_search",
               "expected_behavior": "The demo has three copies including one Postmaster copy. Distinguishes item count from copies and flags any incomplete scan."
             }
           ],
@@ -101,7 +103,7 @@
         }
       },
       "publication": {
-        "release_notes": "Adds personalized next steps, Guardian Rank progress and Prismatic adventure rewards alongside loot review and loadout planning. Includes the new Screeb icon."
+        "release_notes": "Reorganizes 39 tools into 16 focused workflows. Includes optional discovery, independent previews, explicit loot checkpoints and per-slot verification."
       }
     }
   }

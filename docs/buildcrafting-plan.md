@@ -1,5 +1,7 @@
 # Screeb inventory and loadout plan
 
+Historical design notes. For current MCP names and request shapes see the [integration guide](mcp-client.md).
+
 The goal is for a player to ask for a build, understand why it works, approve a specific set of changes and get a verified result. The hosted MCP should do the inventory search and track the operation for any client.
 
 ## 1. Make inventory answers trustworthy

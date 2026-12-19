@@ -175,7 +175,17 @@ export async function fashion(client:BungieClient,store:Wardrobe,args:Request,
     const expected=Object.fromEntries(pieces.flatMap(p=>Object.values(p.channels).map(c=>[p.itemId+':'+c.index,c.current])));
     return apply!(plan.changes,expected);
   }
-  return {...plan,note,equipped,approval:plan.ready&&equipped&&apply?approval:undefined,
+  // Only a broad theme can delegate an alternate. A preset or explicit
+  // shader always stays exact, as does a goal naming the shader itself.
+  const alternatives=brief && !args.shader && !args.preset ? pieces.flatMap(piece=>{
+    const channel=piece.channels.shader;
+    const hash=ideas[piece.slot]?.shader;
+    if(!channel||!hash||args.pieces?.[piece.slot]?.shader||normalize(brief).includes(normalize(cosmetic(hash)?.name??'')))return [];
+    const remaining={...piece,channels:{shader:{...channel,options:channel.options.filter(o=>o.hash!==hash)}}};
+    const fallbackShader=designLook([remaining],brief)[piece.slot]?.shader;
+    return fallbackShader?[{itemId:piece.itemId,socketIndex:channel.index,plugHash:hash,fallbackShader}]:[];
+  }):[];
+  return {...plan,alternatives,note,equipped,approval:plan.ready&&equipped&&apply?approval:undefined,
     next:!plan.ready?'Resolve the listed issues before applying.':!equipped?'Merge sockets into the planned build. No items moved.':
       !apply?'Gear permission required to apply.':plan.changes.length?'After player approval repeat these inputs with action apply and the approval value.':'Already wearing this outfit.'};
 }

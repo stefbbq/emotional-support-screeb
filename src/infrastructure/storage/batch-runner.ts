@@ -1,6 +1,6 @@
 import { PendingProfile, type BungieClient } from '../../domain/game.ts';
 import type { Operation, OperationStorage } from '../../application/execution/operations.ts';
-import { PreviewBlocked, previewBatch, stepBatch, stopBatch, summary, receipt, type BatchTools, type Batch } from '../../application/queue/batch.ts';
+import { PreviewBlocked, previewBatch, advanceQueue, stopBatch, summary, receipt, type BatchTools, type Batch } from '../../application/queue/batch.ts';
 
 import { attemptMetrics, counters, type QueueMetrics } from '../../application/queue/metrics.ts';
 import { phase } from '../../application/queue/transitions.ts';
@@ -30,6 +30,26 @@ async function cipher(secret: string, batch: Batch, value: string, encrypt: bool
 export class BatchRunner {
   private readonly listeners = new Set<() => void>();
   private generation = 0;
+  // Previews are disposable. Only a successful start creates durable work.
+  private drafts = new Map<string,{since:number; expires:number; batch?:Batch; plans:Map<string,Operation>}>();
+  private remember(id:string, draft:{since:number; expires:number; batch?:Batch; plans:Map<string,Operation>}) {
+    for (const [key,value] of this.drafts) if(value.expires<=Date.now()) this.drafts.delete(key);
+    if(this.drafts.size>=12) this.drafts.delete(this.drafts.keys().next().value!);
+    this.drafts.set(id,structuredClone(draft));
+  }
+
+  discardDrafts(){this.drafts.clear();}
+
+  previews(since:number):OperationStorage {
+    return {
+      recentPlans:this.plans(since).recentPlans,
+      getPlan:async id=>{
+        const draft=this.drafts.get(id);
+        return draft?.since===since && draft.expires>Date.now()?structuredClone(draft.plans.get(id)):undefined;
+      },
+      storePlan:async(id,op)=>this.remember(id,{since,expires:op.expiresAt,plans:new Map([[id,op]])}),
+    };
+  }
   private notify() {
     this.generation++;
     for (const wake of this.listeners) wake();
@@ -86,6 +106,9 @@ export class BatchRunner {
   tools(since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools {
     const get = async (id?: string) => {
       const b = await this.storage.get<Batch>(key);
+      const draft=id && this.drafts.get(id);
+      if(draft && draft.since===since && draft.expires>Date.now() && draft.batch && b?.id!==id)
+        return structuredClone(draft.batch);
       if (id && b?.since === since && id !== b.id)
         throw new Error('This preview has been superseded. Review the current collection before starting it.');
       if (!b || b.since !== since || (id && id !== b.id) || b.expires <= Date.now())
@@ -116,8 +139,12 @@ export class BatchRunner {
       });
     };
     const tools: BatchTools = {
-      checkIdle: async () => {
+      checkIdle: async (target) => {
         const b = await this.storage.get<Batch>(key);
+        if (target && b && b.expires>Date.now() && b.characterId===target.characterId &&
+            b.member.membershipId===target.membershipId && ['blocked','paused'].includes(b.status) &&
+            b.entries.slice(b.index).some(e=>e.slot===target.slot))
+          throw Error('A paused build owns this slot. Resume, revise or cancel it before saving here.');
         if (b?.status === 'running' && b.expires > Date.now()) throw new Error('A loadout batch is running. Pause or cancel it before changing gear separately.');
       },
       status: async (id, waitSeconds = 0) => {
@@ -170,13 +197,10 @@ export class BatchRunner {
           return answered;
         });
       },
-      preview: async (member, characterId, builds, keep, nextBuilds) => this.serialize(async () => {
-        await check();
-        const old = await this.storage.get<Batch>(key);
-        if (old && old.expires > Date.now() && (['running', 'paused'].includes(old.status) ||
-            (old.since !== since && ['preview','blocked'].includes(old.status))))
-          throw new Error('Finish or cancel the previous collection first.');
-        const result = await previewBatch(client, member, characterId, builds, since, this.plans(since), keep, undefined, nextBuilds).catch(error => {
+      preview: async (member, characterId, builds, keep, nextBuilds) => {
+        const plans = new Map<string,Operation>();
+        const cache = {...this.previews(since),storePlan:async(id:string,op:Operation)=>{plans.set(id,op)}};
+        const result = await previewBatch(client, member, characterId, builds, since, cache, keep, undefined, nextBuilds).catch(error => {
           if (error instanceof PendingProfile) return { status:'waiting', reason:error.message, freshness:error.details, retryAfterMs:2000, snapshotSent:false };
           if (error instanceof PreviewBlocked) return error;
           throw error;
@@ -186,14 +210,10 @@ export class BatchRunner {
         const { batch, previews } = result;
         // New previews include making room. Older records retain their original scope.
         batch.makeRoom=true;
-        await this.schedule(batch.expires);
-        await this.storage.transaction(async tx => {
-          await this.clear(tx);
-          await tx.put(key, batch);
-        });
+        this.remember(batch.id,{since,expires:batch.expires,batch,plans});
         return { ...summary(batch), preview: previews,
           nextStep:'Start the approved builds by batch ID. The queue automatically vaults the minimum necessary carried gear. Report moves afterward. Obtain explicit approval for overwrites.' };
-      }),
+      },
       control: async (id, action, expectedRun, approveVaultMoves, replacement) => {
         await check();
         if (action === 'pause' || action === 'cancel') {
@@ -204,10 +224,19 @@ export class BatchRunner {
         return this.serialize(async () => {
           await check();
           const b = await get(id);
+          const draft=this.drafts.get(id);
+          if(draft){
+            if(action!=='start'||!draft.batch||draft.since!==since||draft.expires<=Date.now())
+              throw Error('Preview expired or invalid. Preview again.');
+            const active=await this.storage.get<Batch>(key);
+            if(active && active.expires>Date.now() && ['running','paused','blocked'].includes(active.status))
+              throw Error('Finish or explicitly cancel the current collection before starting another.');
+          }
           if (expectedRun && b.run?.id !== expectedRun) throw new Error('This decision has been superseded.');
           if (b.version === 2 && b.status==='blocked' && !expectedRun && (action==='resume' || action==='cancel'))
             throw new Error('Supply decision.revision from the current blocked batch.');
           if (replacement && action !== 'revise') throw new Error('Only revise accepts a replacement.');
+          if (b.conflictSlot && (action==='skip'||action==='revise')) throw Error('Reconcile the saved slot or cancel before revising the collection.');
           if (action === 'skip' || action === 'revise') {
             if (!expectedRun || !['blocked','paused'].includes(b.status))
               throw new Error('Supply the revision of the current paused or blocked run.');
@@ -263,6 +292,10 @@ export class BatchRunner {
           if (b.status === 'running' || b.status === 'completed') return summary(b);
           if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
             throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
+          if(b.conflictSlot && action==='resume'){
+            const conflict=b.entries.find(e=>e.slot===b.conflictSlot);
+            if(conflict){conflict.detailChecks=0;conflict.nextDetailCheck=0;}
+          }
           const current = b.entries[b.index];
           const approving = action==='resume' && approveVaultMoves===true;
           if (approving && (!expectedRun || !receipt(b).decision?.vaultApproval))
@@ -287,7 +320,7 @@ export class BatchRunner {
           // Preserve the no-progress budget across manual resumes.
           const store = this.plans(since);
           for (const e of b.entries.slice(b.index)) {
-            const op = await store.getPlan(e.id);
+            const op = draft ? structuredClone(draft.plans.get(e.id)) : await store.getPlan(e.id);
             if (!op || op.batchId !== b.id || op.expiresAt <= Date.now()) throw new Error('Plan expired. Preview the collection again.');
             if (action==='resume' && e === b.entries[b.index]) { op.reconcileDirect = true; op.lastWriteAt ??= b.created; }
             op.expiresAt = b.expires;
@@ -311,14 +344,17 @@ export class BatchRunner {
               b.vaultApproved=true;
               await tx.put(planKey,op);
             }
-            delete current.vaultReview;
-            delete current.proposedMoves;
-            delete current.reason;
+            if(current){
+              delete current.vaultReview;
+              delete current.proposedMoves;
+              delete current.reason;
+            }
             await tx.delete(signalKey);
             await tx.put(accessKey, access);
             await tx.put(key, b);
             await tx.setAlarm(b.next);
           });
+          this.drafts.delete(id);
           return summary(b);
         });
       },
@@ -392,7 +428,7 @@ export class BatchRunner {
           this.notify();
         }
       };
-      if (!await signal()) await stepBatch(b, client, plans);
+      if (!await signal()) await advanceQueue(b, client, plans);
     } catch {
       stopBatch(b, 'paused', 'Could not validate access or resume the task. Check this connection and resume with the same batch ID.');
     }

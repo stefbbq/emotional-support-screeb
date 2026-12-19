@@ -1,14 +1,13 @@
-import { instructions } from './instructions.ts';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { publishCatalog, handler } from './catalog.ts';
 import { z } from 'zod';
 import { PendingProfile, type BungieClient } from '../../domain/game.ts';
-import { applyBuild } from '../../application/execution/crafting.ts';
+import { applyBuild as executeKit } from '../../application/execution/crafting.ts';
 import { checkEquipped, saveBuild } from '../../application/execution/save.ts';
 import { transferOne, equipCarried, equipSlot, setSockets, equipSelection } from '../../application/execution/direct.ts';
 import { findBuildGear } from '../../application/planning/build-gear.ts';
 import {
   classes, gearSlots, inventoryComponents, itemDefinition, occupied, requireCharacter, usableId,
-  type GearProfile, type Item, type ItemDetails,
+  listOwned, type GearProfile, type Item, type ItemDetails,
 } from '../../domain/inventory/inventory.ts';
 import { recentLoot, type LootStore } from '../../application/loot/loot.ts';
 import type { OperationStorage } from '../../application/execution/operations.ts';
@@ -16,7 +15,7 @@ import type { BatchTools } from '../../application/queue/batch.ts';
 import {registerDesign,type PreferenceStore} from './design.ts';
 import {registerFashion} from './fashion.ts';
 import type {Wardrobe} from '../../application/planning/fashion.ts';
-export type ToolContext = Wardrobe & PreferenceStore & LootStore & OperationStorage & {batch: BatchTools};
+export type ToolContext = Wardrobe & PreferenceStore & LootStore & OperationStorage & {batch: BatchTools; previews: OperationStorage; proposals:{remember(inputs:Record<string,unknown>):string; resolve(id:string):Record<string,unknown>}};
 import { inspectItem } from '../../application/planning/sockets.ts';
 import {cosmetic} from '../../domain/inventory/fashion.ts';
 import { inventory, searchInventory, catalogPlug } from '../../application/planning/search.ts';
@@ -31,7 +30,7 @@ import { evaluateLoot, auditLoadouts } from '../../application/planning/assessme
 import { optimizeArmor } from '../../application/planning/optimizer.ts';
 import { demoJournal } from '../../infrastructure/bungie/review-data.ts';
 
-import { id, membershipId, characterId, slotNumber, page, readOnly, write, slotName, hash, textFilter, statTargets, armorGoals, journalPage, appearance, filters, socketIndex, socketChange, expectedBuild } from './schemas.ts';
+import { id, membershipId, characterId, slotNumber, page, slotName, hash, textFilter, statTargets, armorGoals, journalPage, appearance, filters, socketIndex, socketChange, expectedBuild } from './schemas.ts';
 
 import { registerQueue } from './queue.ts';
 import { toolResult } from './result.ts';
@@ -44,23 +43,17 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
 }
 
 export function createDestinyMcp(client: BungieClient, canWrite: boolean, state: ToolContext, resource: string, review = false, nativeTasks = false, browse = client) {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run, review);
-  const server = new McpServer({
-    name: 'emotional-support-screeb', version: '0.14.1',
-    icons: [{ src: new URL('/favicon.png', resource).href, mimeType: 'image/png', sizes: ['512x512'] }],
-  }, {
-    instructions: (review ? 'Reviewer sandbox. Label all results and changes as simulated, including the sample rotation. ' : '') +
-      instructions,
-  });
+  return publishCatalog(handlers(client,canWrite,state,review,nativeTasks,browse),resource,canWrite,review);
+}
+
+export function handlers(client: BungieClient, canWrite: boolean, state: ToolContext, review: boolean, nativeTasks: boolean, browse: BungieClient) {
+  const respond = <T>(run: () => Promise<T>) => toolResult(run);
   const mutate = <T>(run: () => Promise<T>) => respond(() => state.serialize(async () => {
     await state.batch.checkIdle();
     return run();
   }));
 
-  server.registerTool('get_account', {
-    description: 'List Destiny memberships for the signed-in player and identify the Cross Save primary.',
-    annotations: { ...readOnly, title: 'View Destiny memberships' },
-  }, () => respond(async () => {
+  const getAccount = handler({}, () => respond(async () => {
     const account = await client.account();
     return { bungieName: account.bungieNetUser.displayName,
       primaryMembershipId: account.primaryMembershipId,
@@ -68,36 +61,23 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
         ({ membershipId, membershipType, displayName })) };
   }));
 
-  server.registerTool('get_characters', {
-    description: 'List the player’s characters, classes, power levels and last played dates.',
-    inputSchema: { membershipId }, annotations: { ...readOnly, title: 'List characters' },
-  }, ({ membershipId }) => respond(async () => {
+  const getCharacters = handler({ membershipId }, ({ membershipId }) => respond(async () => {
     const profile = await client.profile<Profile>(await client.membership(membershipId), [200]);
     return Object.values(profile.characters?.data ?? {}).map(({ characterId, classType, light, dateLastPlayed }) =>
       ({ characterId, classType, className: classes[classType], light, dateLastPlayed }));
   }));
 
-  server.registerTool('get_next_steps', {
-    description: 'Plan what to do next in Destiny 2. Returns ranked actions, active quest steps, and Guardian Rank requirements with remaining counts. Focus rank covers ranking up, unlocks covers Prismatic adventures and quest rewards, and aspects covers Prismatic aspects. Defaults to the most recently played character. Accepts className even if Prismatic is unequipped.',
-    inputSchema: { membershipId, characterId: characterId.optional(),
+  const getNextSteps = handler({ membershipId, characterId: characterId.optional(),
       className: z.enum(['Warlock', 'Hunter', 'Titan']).optional(),
-      focus: z.enum(['overview', 'rank', 'unlocks', 'aspects']).default('overview') },
-    annotations: { ...readOnly, title: 'Plan your next activity' },
-  }, (args) => respond(() => nextSteps(client, args)));
+      focus: z.enum(['overview', 'rank', 'unlocks', 'aspects']).default('overview') }, (args) => respond(() => nextSteps(client, args)));
 
-  server.registerTool('get_progress', {
-    description: 'Read the selected character’s tracked quest steps and objectives from Bungie.',
-    inputSchema: { membershipId, characterId, ...page }, annotations: { ...readOnly, title: 'Check quest progress' },
-  }, (args) => respond(async () => {
+  const getProgress = handler({ membershipId, characterId, ...page }, (args) => respond(async () => {
     const profile = await client.profile<Profile>(await client.membership(args.membershipId), [200, 201, 202, 301]);
     requireCharacter(profile, args.characterId);
     return questPage(client, profile, args);
   }));
 
-  server.registerTool('get_rotation', {
-    description: 'List current public milestones and activity rotation details reported by Bungie.',
-    inputSchema: page, annotations: { ...readOnly, title: 'Check activity rotations' },
-  }, (args) => respond(async () => {
+  const getRotation = handler(page, (args) => respond(async () => {
     const data = await client.request<Record<string, Milestone>>('/Destiny2/Milestones/', undefined, false);
     const milestones = Object.values(data);
     const results = await Promise.all(milestones.slice(args.offset, args.offset + args.limit).map(async (milestone) => {
@@ -112,13 +92,10 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     return { milestones: results, nextOffset: args.offset + args.limit < milestones.length ? args.offset + args.limit : null };
   }));
 
-  server.registerTool('get_gear', {
-    description: 'List equipped gear, character inventory, or vault gear by slot. Results include instance IDs for equip and transfer.',
-    inputSchema: { membershipId, characterId: characterId.optional(),
+  const getGear = handler({ membershipId, characterId: characterId.optional(),
       location: z.enum(['equipped', 'inventory', 'vault']).default('equipped'),
       slot: slotName.optional(),
-      ...page }, annotations: { ...readOnly, title: 'List gear by slot' },
-  }, (args) => respond(async () => {
+      ...page }, (args) => respond(async () => {
     const reader = args.location === 'equipped' ? client : browse;
     const component = { vault: 102, inventory: 201, equipped: 205 }[args.location];
     const profile = await reader.profile<Profile>(await client.membership(args.membershipId),
@@ -142,44 +119,31 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       nextOffset: args.offset + args.limit < candidates.length ? args.offset + args.limit : null };
   }));
 
-  server.registerTool('search_inventory', {
-    description: 'Search characters, vault and Postmaster before paging. Filters include active or selectable perks, wishlist matches, locks, saved slots, duplicate definitions and displayed armor stats. Counts include low Power unless filtered. Partial results are lower bounds.',
-    inputSchema: { membershipId, characterId: characterId.optional(), ...filters,
+  const searchInventoryHandler = handler({ membershipId, characterId: characterId.optional(), ...filters,
       perk:textFilter, locked:z.boolean().optional(), inLoadout:z.boolean().optional(), duplicatesOnly:z.boolean().optional(),
       wishlistOnly:z.boolean().optional(), minStats:statTargets.optional(),
-      limit: z.number().int().min(1).max(60).default(30), cursor: z.string().max(100).optional() }, annotations: { ...readOnly, title: 'Search owned gear' },
-  }, (args) => respond(async () => {
+      limit: z.number().int().min(1).max(60).default(30), cursor: z.string().max(100).optional() }, (args) => respond(async () => {
     const member = await browse.membership(args.membershipId);
     const profile = await browse.profile<GearProfile>(member, [...inventoryComponents, ...(args.inLoadout!=null?[206]:[]),
       300,...(args.minStats?[304]:[]),...(args.perk || args.wishlistOnly?[305,310]:[])]);
     return searchInventory(browse, profile, args, member.membershipId);
   }));
 
-  server.registerTool('get_build_inventory', {
-    description: 'Find class-compatible gear, copies and stats across all characters and the vault. Excludes Postmaster items. Returns completeness, definition counts and a nextOffset for additional matches.',
-    inputSchema: { membershipId, characterId, ...filters, location: z.enum(['equipped', 'inventory', 'vault']).optional(),
-      offset: page.offset, limit: z.number().int().min(1).max(22).default(18) }, annotations: { ...readOnly, title: 'Compare class gear' },
-  }, (args) => respond(async () => {
+  const getBuildInventory = handler({ membershipId, characterId, ...filters, location: z.enum(['equipped', 'inventory', 'vault']).optional(),
+      offset: page.offset, limit: z.number().int().min(1).max(22).default(18) }, (args) => respond(async () => {
     const membership = await browse.membership(args.membershipId);
     const profile = await browse.profile<GearProfile>(membership, [...inventoryComponents, 300, 304]);
     return findBuildGear(browse, profile, args);
   }));
 
-  server.registerTool('compare_builds', {
-    description: 'Compare owned exotic builds on one subclass with affordable armor mods and artifact perks matched to the subclass and weapons. Include PvP or Crucible in the goal for competitive scoring and mods. Request explosive perks, an exotic weapon or unique guns in the goal. Shortlists omit other owned items. excludeSaved and avoidExotics filter prior choices. equippedOnly analyzes live gear. Results include estimated rankings, effects, unknowns and socket selections.',
-    inputSchema: { membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
+  const compareBuildsHandler = handler({ membershipId, characterId, subclass: textFilter.describe('Element or subclass name. Defaults to equipped.'),
       goal: z.string().trim().min(1).max(200).default('balanced'), activity: textFilter, retain: z.array(id).max(9).optional(),
       statGoals:z.object(armorGoals).strict().optional().describe('Optional whole-set stat targets. Preserves non-stat mods and plans verified stat mod changes.'),
       equippedOnly: z.boolean().default(false), artifactMods: z.boolean().default(true), armorMods: z.boolean().default(true), excludeSaved: z.boolean().default(false),
-      avoidExotics: z.array(z.string().max(100)).max(30).optional(), limit: z.number().int().min(1).max(5).default(3) },
-    annotations: { ...readOnly, title: 'Compare builds' },
-  }, (args) => respond(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)));
+      avoidExotics: z.array(z.string().max(100)).max(30).optional(), limit: z.number().int().min(1).max(5).default(3) }, (args) => respond(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)));
 
-  server.registerTool('inspect_build_item', {
-    description: 'Read one owned item’s stats, plugs, perk rolls and socket indexes. socketIndex selects candidate perks, artifact mods, weapon mods or abilities for a socket. canInsert=false indicates a block. Definition-only choices are unverified.',
-    inputSchema: { membershipId, characterId: characterId.optional(), itemId: id, socketIndex: socketIndex.optional(),
-      offset: page.offset, limit: z.number().int().min(1).max(20).default(16) }, annotations: { ...readOnly, title: 'Inspect gear and sockets' },
-  }, (args) => respond(async () => {
+  const inspectBuildItem = handler({ membershipId, characterId: characterId.optional(), itemId: id, socketIndex: socketIndex.optional(),
+      offset: page.offset, limit: z.number().int().min(1).max(20).default(16) }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
     const [item, profile] = await Promise.all([
       client.item<ItemDetails>(membership, args.itemId, [300, 304, 305, 307, 310]),
@@ -196,29 +160,19 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     return inspectItem(client, definition, item, profile, target, args);
   }));
 
-  server.registerTool('get_recent_loot', {
-    description: 'Find Postmaster gear and recently observed items, with duplicate counts. The first page saves a private inventory checkpoint by default. The first refresh establishes a baseline. Set refresh=false to read without saving. Later pages default to refresh=false.',
-    inputSchema: { membershipId, offset: page.offset, limit: page.limit,
-      refresh: z.boolean().optional().describe('Defaults to true on the first page. Saves a Screeb-only inventory checkpoint for this player.') },
-    annotations: { ...write, title: 'Check recent loot and update history' },
-  }, (args) => respond(async () => {
+  const getRecentLoot = handler({ membershipId, offset: page.offset, limit: page.limit,
+      refresh: z.boolean().optional().describe('Defaults to true on the first page. Saves a Screeb-only inventory checkpoint for this player.') }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
     return recentLoot(client, state, membership, { ...args, refresh: args.refresh ?? args.offset === 0 });
   }));
 
-  server.registerTool('verify_build', {
-    description: 'Compare expected items and socket plugs with a character’s equipped gear. Reports missing items, mismatches and inactive sockets.',
-    inputSchema: { membershipId, characterId, expected: expectedBuild }, annotations: { ...readOnly, title: 'Verify equipped gear' },
-  }, (args) => respond(async () => {
+  const verifyBuild = handler({ membershipId, characterId, expected: expectedBuild }, (args) => respond(async () => {
     const membership = await client.membership(args.membershipId);
     const profile = await client.profile<GearProfile>(membership, [200, 205]);
     return checkEquipped(client, membership, profile, args.characterId, args.expected);
   }));
 
-  server.registerTool('get_loadouts', {
-    description: 'List in-game slots, timestamps and appearance. Use inspectSlot to read saved cosmetics, subclass and artifact plugs for one slot. Missing plug data is unverified. Reserved slots are unavailable. Optional elementRows labels positions in four columns, with Solar, Arc, Void, Stasis and Strand rows. These labels describe intended roles only.',
-    inputSchema: { membershipId, characterId, layout:z.enum(['elementRows']).optional(),inspectSlot:slotNumber.optional() }, annotations: { ...readOnly, title: 'List loadout slots' },
-  }, (args) => respond(async () => {
+  const getLoadouts = handler({ membershipId, characterId, layout:z.enum(['elementRows']).optional(),inspectSlot:slotNumber.optional() }, (args) => respond(async () => {
     const member = await client.membership(args.membershipId);
     const profile = await client.profile<Profile>(member, [200, 206]);
     requireCharacter(profile, args.characterId);
@@ -232,7 +186,7 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       profileMintedAt: profile.responseMintedTimestamp,
       appearance: occupied(slot) ? describeStyle(slot) : undefined,
       ...(occupied(slot) && describeStyle(slot).name==='Alpha' && describeStyle(slot).icon==='Prismatic' &&
-        {styleNote:'Saved as Alpha with a Prismatic icon. Offer to preview customize_loadout for the name only. Do not replace the saved gear.'}),
+        {styleNote:'Saved as Alpha with a Prismatic icon. Offer to adjust the slot style for the name only. Do not replace the saved gear.'}),
       nameHash: slot.nameHash, name: occupied(slot) ? (await client.definition('DestinyLoadoutNameDefinition', slot.nameHash))?.name : undefined,
       itemIds: slot.items.map((item) => item.itemInstanceId).filter(usableId),
       savedSockets: args.inspectSlot===index+1?slot.items.filter(i=>usableId(i.itemInstanceId)).map(i=>({
@@ -244,78 +198,51 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
       })):undefined })));
   }));
 
-  server.registerTool('get_loadout_presets', {
-    description: 'List available in-game loadout names, icon aliases and color swatches. Only preset labels or their decimal hashes are supported.',
-    annotations: { ...readOnly, title: 'List loadout styles' },
-  }, () => respond(async () => presetMenu(await client.loadoutPresets())));
+  const getLoadoutPresets = handler({}, () => respond(async () => presetMenu(await client.loadoutPresets())));
 
-  server.registerTool('verify_loadout', {
-    description: 'Check a snapshot or customization by operationId without repeating the write. Matching readback confirms it. Stale data may require a later check.',
-    inputSchema: { membershipId, operationId: z.string().min(10).max(64) }, annotations: { ...readOnly, title: 'Verify a saved loadout' },
-  }, (args) => respond(async () => {
+  const verifyLoadoutHandler = handler({ membershipId, operationId: z.string().min(10).max(64) }, (args) => respond(async () => {
     const member = await client.membership(args.membershipId);
-    return verifyLoadout(client, member, await operation(state, member, undefined, args.operationId));
+    const journal=await operation({...state,storePlan:async()=>{}},member,undefined,args.operationId);
+    const {writes,selection}=journal.data;
+    if(writes.save)return verifyLoadout(client,member,journal);
+    const profile=await client.profile<GearProfile>(member,inventoryComponents);
+    const itemId=selection.itemIds[0];
+    if(selection.itemIds.length===1 && !selection.slot && !journal.data.gearPlan &&
+        (writes['vault:'+itemId]||writes['transfer:'+itemId])){
+      const row=listOwned(profile).get(itemId);
+      const verified=writes['vault:'+itemId]?row?.location==='vault':
+        row?.characterId===selection.characterId && ['inventory','equipped'].includes(row.location);
+      return {operationId:journal.id,status:verified?'confirmed':'pending',itemId,location:row?.location};
+    }
+    const verification=await checkEquipped(client,member,profile,selection.characterId,selection);
+    return {operationId:journal.id,status:verification.matches?'confirmed':'pending',verification};
   }));
 
-  server.registerTool('optimize_armor', {
-    description:'Compare complete owned armor sets for the current subclass. Scores stat minimums, priorities, a named exotic or set, retained items and verified stat mod swaps. Reports deficits and search limits. No upgrades or writes.',
-    inputSchema:{ membershipId,characterId,...armorGoals,exotic:textFilter,retain:z.array(id).max(5).optional(),armorMods:z.boolean().default(true) },
-    annotations:{...readOnly,title:'Optimize an armor set'},
-  }, (args)=>respond(async()=>optimizeArmor(browse,await client.membership(args.membershipId),args)));
-  server.registerTool('evaluate_loot', {
-    description:'Compare owned copies by itemId or name. Shows active and selectable perks, community wishlist matches, Power, protected gear and saved slots. Verdicts are advisory and never dismantle items.',
-    inputSchema:{membershipId,itemId:id.optional(),name:textFilter,mode:z.enum(['pve','pvp']).optional(),...page},
-    annotations:{...readOnly,title:'Evaluate loot and duplicates'},
-  }, (args)=>respond(async()=>evaluateLoot(browse,await client.membership(args.membershipId),args)));
-  server.registerTool('audit_loadouts', {
-    description:'Check saved loadouts on one character for missing items, shared gear, blocked transfers, known mod costs, exotic requirements and armor alternatives. Does not equip or change a slot.',
-    inputSchema:{membershipId,characterId},annotations:{...readOnly,title:'Audit saved loadouts'},
-  }, (args)=>respond(async()=>auditLoadouts(browse,await client.membership(args.membershipId),args.characterId)));
+  const optimizeArmorHandler = handler({ membershipId,characterId,...armorGoals,exotic:textFilter,retain:z.array(id).max(5).optional(),armorMods:z.boolean().default(true) }, (args)=>respond(async()=>optimizeArmor(browse,await client.membership(args.membershipId),args)));
+  const evaluateLootHandler = handler({membershipId,itemId:id.optional(),name:textFilter,mode:z.enum(['pve','pvp']).optional(),...page}, (args)=>respond(async()=>evaluateLoot(browse,await client.membership(args.membershipId),args)));
+  const auditLoadoutsHandler = handler({membershipId,characterId}, (args)=>respond(async()=>auditLoadouts(browse,await client.membership(args.membershipId),args.characterId)));
   const sample = review ? demoJournal : undefined;
-  server.registerTool('get_collection_progress', {
-    description:'Find missing collection items, incomplete exotic catalysts or crafting patterns. Includes acquisition source text where reported. Collection unlocks are distinct from current ownership.',
-    inputSchema:{...journalPage,kind:z.enum(['collection','catalyst','pattern']).default('collection'),query:textFilter,
-      type:textFilter,rarity:textFilter,includeCompleted:z.boolean().default(false)},
-    annotations:{...readOnly,title:'Check Collections and catalysts'},
-  }, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
-  server.registerTool('get_triumph_progress', {
-    description:'Find closest active titles by remaining requirements, individual triumphs or seasonal challenges. Query by title or seal for details. Reports claims, hidden or missing coverage and expiration text.',
-    inputSchema:{...journalPage,kind:z.enum(['title','triumph','seasonal']).default('title'),query:textFilter,
-      expiringOnly:z.boolean().default(false).describe('Filter on expiration text. Defaults to triumphs when enabled.'),includeCompleted:z.boolean().default(false)},
-    annotations:{...readOnly,title:'Find titles and triumphs'},
-  }, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
-  server.registerTool('get_quest_path', {
-    description:'Look up a Destiny quest by name or step hash. Returns the ordered steps, prerequisites in that sequence, current counts and remaining steps when known. Without a filter lists active steps.',
-    inputSchema:{...journalPage,hash:hash.optional(),query:textFilter},annotations:{...readOnly,title:'Trace a quest chain'},
-  }, (args)=>respond(async()=>questPath(client,await client.membership(args.membershipId),args)));
-  server.registerTool('get_weekly_opportunities', {
-    description:'Check current character milestones, unclaimed rewards, deadlines, seasonal challenges and possible overlaps with active quests or rank objectives. Separates personal progress from the public rotation.',
-    inputSchema:{...journalPage,limit:z.number().int().min(1).max(5).default(5)},annotations:{...readOnly,title:'Plan around the weekly reset'},
-  }, (args)=>respond(async()=>weekly(client,await client.membership(args.membershipId),args,sample)));
+  const getCollectionProgress = handler({...journalPage,kind:z.enum(['collection','catalyst','pattern']).default('collection'),query:textFilter,
+      type:textFilter,rarity:textFilter,includeCompleted:z.boolean().default(false)}, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
+  const getTriumphProgress = handler({...journalPage,kind:z.enum(['title','triumph','seasonal']).default('title'),query:textFilter,
+      expiringOnly:z.boolean().default(false).describe('Filter on expiration text. Defaults to triumphs when enabled.'),includeCompleted:z.boolean().default(false)}, (args)=>respond(async()=>readJournal(client,await client.membership(args.membershipId),args,sample)));
+  const getQuestPath = handler({...journalPage,hash:hash.optional(),query:textFilter}, (args)=>respond(async()=>questPath(client,await client.membership(args.membershipId),args)));
+  const getWeeklyOpportunities = handler({...journalPage,limit:z.number().int().min(1).max(5).default(5)}, (args)=>respond(async()=>weekly(client,await client.membership(args.membershipId),args,sample)));
 
-  registerDesign(server,browse,state,review);
-  registerFashion(server,client,state,review,canWrite);
-  if (!canWrite) return server;
 
-  registerQueue(server,client,state.batch,review,nativeTasks);
 
-  server.registerTool('customize_loadout', {
-    description: 'Preview changes to a saved loadout’s name, icon or color without changing gear. With preview=false, applies approved Bungie presets and preserves omitted fields.',
-    inputSchema: { membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) }, annotations: { ...write, title: 'Customize a loadout' },
-  }, (args) => mutate(async () => {
+  const customizeLoadout = handler({ membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) }, (args) => mutate(async () => {
     const member = await client.membership(args.membershipId);
+    await state.batch.checkIdle({membershipId:member.membershipId,characterId:args.characterId,slot:args.slot});
     const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot,
       appearance: args.appearance, itemIds: [], sockets: [], overwrite: false }, undefined, 'customize');
     return customize(client, member, journal, args.preview);
   }));
 
-  server.registerTool('apply_build', {
-    description: 'Direct foreground preview and application. Pass your own item IDs and sockets directly, with no design or evaluation step required. For a save with multiple mods prefer a background collection of one. Continue a waiting plan using the same ID after retryAfterMs. Stop on blocked. firstEmpty selects a free slot. Execution and continuation require preview=false, the approved planId, characterId and same membership. Compatible Legendary replacements are automatic for equipped items on other characters. Omit the old conflicting Exotic. Override replacements only by request. Overwrites require separate approval.',
-    inputSchema: { membershipId, characterId, ...artifactPolicy, planId: z.string().min(10).max(64).optional(),
+  const applyBuild = handler({ membershipId, characterId, ...artifactPolicy, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(10).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
-      appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, annotations: { ...write, title: 'Preview or apply a build' },
-  }, (args) => mutate(async () => {
+      appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, (args) => (args.preview ? respond : mutate)(async () => {
     const member = await client.membership(args.membershipId);
     const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args;
     if (planId && (args.activity || args.artifact || itemIds || sockets || replacements || args.slot || overwrite || firstEmpty || args.appearance))
@@ -333,13 +260,22 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     }
     const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false,
       activity: args.activity, artifact: args.artifact, replacements, appearance: args.appearance };
-    const journal = await operation(state, member, selection, planId, false, preview);
+    const storage = preview ? state.previews : {...state,
+      getPlan:async(id:string)=>(await state.getPlan(id))??state.previews.getPlan(id)};
+    const journal = await operation(storage, member, selection, planId, false, preview);
+    if(!preview && (!planId || !journal.data.approvedForeground)) throw Error('A preview is required.');
     if (journal.data.batchId) throw new Error('Use batch controls for a queued build.');
-    if (preview || !planId) journal.data.makeRoom=true;
+    if (preview) journal.data.makeRoom=true;
+    if (!preview && journal.data.selection.slot) await state.batch.checkIdle({membershipId:member.membershipId,characterId,slot:journal.data.selection.slot});
     if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
-    if (journal.data.completed && !planId) return { status: 'blocked', reason: 'Already completed. Preview again to make another change.' };
+    if(journal.data.completed && !journal.data.writes.save)
+      return {status:'applied',planId:journal.id,alreadyCompleted:true};
     try {
-      const result = await applyBuild(client, member, { ...journal.data.selection, preview }, journal, !!planId);
+      const result = await executeKit(client, member, { ...journal.data.selection, preview }, journal, !!planId);
+      if(preview && result.status==='preview'){
+        journal.data.approvedForeground=true;
+        await journal.persist();
+      }
       if (['saved', 'applied'].includes(result.status)) {
         journal.data.completed = true;
         await journal.persist();
@@ -353,53 +289,68 @@ export function createDestinyMcp(client: BungieClient, canWrite: boolean, state:
     }
   }));
 
-  server.registerTool('equip_build', {
-    description: 'Preview class, exotic and availability conflicts. With preview=false, transfers and equips an approved build through the vault as needed. Reports partial progress if Bungie declines an action.',
-    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(10), preview: z.boolean().default(true) },
-    annotations: { ...write, title: 'Preview or equip a build' },
-  }, (args) => mutate(async () => {
+  const equipBuild = handler({ membershipId, characterId, itemIds: z.array(id).min(1).max(10), preview: z.boolean().default(true) }, (args) => mutate(async () => {
     return equipSelection(client,state,args);
   }));
 
-  server.registerTool('set_build_sockets', {
-    description: 'Preview up to 10 changes to perks, artifact mods, armor mods or subclass options using item IDs, socket indexes and plug hashes. With preview=false, applies approved changes in order through Bungie’s free socket action. Prerequisite aspects precede dependent fragments. A failed write stops the batch and returns partial progress.',
-    inputSchema: { membershipId, characterId, changes: z.array(socketChange).min(1).max(10), preview: z.boolean().default(true) },
-    annotations: { ...write, title: 'Preview or change perks and mods' },
-  }, (args) => mutate(async () => {
+  const setBuildSockets = handler({ membershipId, characterId, changes: z.array(socketChange).min(1).max(10), preview: z.boolean().default(true) }, (args) => mutate(async () => {
     return setSockets(client,state,args);
   }));
 
-  server.registerTool('transfer_gear', {
-    description: 'Move one unequipped item from the vault to the chosen character or from that character to the vault.',
-    inputSchema: { membershipId, characterId, itemId: id, toVault: z.boolean(), makeRoom:z.boolean().optional().describe("When withdrawing for an equip request, set true to make room automatically.") }, annotations: { ...write, title: 'Transfer an item' },
-  }, (args) => mutate(async () => {
+  const transferGear = handler({ membershipId, characterId, itemId: id, toVault: z.boolean(), makeRoom:z.boolean().optional().describe("When withdrawing for an equip request, set true to make room automatically.") }, (args) => mutate(async () => {
     return transferOne(client,state,args);
   }));
 
-  server.registerTool('equip_gear', {
-    description: 'Equip owned items directly, including from the vault or another character. Screeb replaces equipped gear with a compatible Legendary automatically. Automatically vault the minimum needed to make room. Report moves afterward.',
-    inputSchema: { membershipId, characterId, itemIds: z.array(id).min(1).max(12) }, annotations: { ...write, title: 'Equip items' },
-  }, (args) => mutate(async () => {
+  const equipGear = handler({ membershipId, characterId, itemIds: z.array(id).min(1).max(12) }, (args) => mutate(async () => {
     return equipCarried(client,state,args);
   }));
 
-  server.registerTool('equip_loadout', {
-    description: 'Equip an existing in-game loadout, automatically releasing gear equipped on other characters. The character must be in orbit, in a social space, or offline.',
-    inputSchema: { membershipId, characterId, slot: slotNumber }, annotations: { ...write, title: 'Equip a saved loadout' },
-  }, (args) => mutate(async () => {
+  const equipLoadout = handler({ membershipId, characterId, slot: slotNumber }, (args) => mutate(async () => {
     return equipSlot(client,state,args);
   }));
 
-  server.registerTool('save_loadout', {
-    description: 'Snapshot equipped gear. expectedSubclass, item IDs and sockets guard against saving the wrong build. Automatic styling follows the subclass, including on overwrite. Overwriting replaces name, color and icon. Overwrites require explicit approval. Accepted or pending results include an operationId for later verification without resubmission.',
-    inputSchema: { membershipId, characterId, slot: slotNumber, appearance: appearance.optional(),
-      overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() }, annotations: { ...write, title: 'Save equipped gear to a loadout' },
-  }, (args) => mutate(async () => {
+  const saveLoadout = handler({ membershipId, characterId, slot: slotNumber, appearance: appearance.optional(),
+      overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() }, (args) => mutate(async () => {
     const member = await client.membership(args.membershipId);
+    await state.batch.checkIdle({membershipId:member.membershipId,characterId:args.characterId,slot:args.slot});
     const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot, overwrite: args.overwrite,
       expectedSubclass: args.expectedSubclass, appearance: args.appearance,
       itemIds: args.expected?.itemIds ?? [], sockets: args.expected?.sockets ?? [] }, undefined, true);
     return saveBuild(client, member, args.characterId, args.slot, args.overwrite, args.expected, journal);
   }));
-  return server;
+  return {
+    proposals:state.proposals,
+    getAccount,
+    getCharacters,
+    getNextSteps,
+    getProgress,
+    getRotation,
+    getGear,
+    searchInventory: searchInventoryHandler,
+    getBuildInventory,
+    compareBuilds: compareBuildsHandler,
+    inspectBuildItem,
+    getRecentLoot,
+    verifyBuild,
+    getLoadouts,
+    getLoadoutPresets,
+    verifyLoadout: verifyLoadoutHandler,
+    optimizeArmor: optimizeArmorHandler,
+    evaluateLoot: evaluateLootHandler,
+    auditLoadouts: auditLoadoutsHandler,
+    getCollectionProgress,
+    getTriumphProgress,
+    getQuestPath,
+    getWeeklyOpportunities,
+    customizeLoadout,
+    applyBuild,
+    equipBuild,
+    setBuildSockets,
+    transferGear,
+    equipGear,
+    equipLoadout,
+    saveLoadout,
+    ...registerDesign(browse,state), ...registerFashion(client,state,canWrite),
+    ...registerQueue(client,state.batch,nativeTasks),
+  };
 }

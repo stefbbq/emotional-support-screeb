@@ -175,6 +175,7 @@ test('players can review loot and safely build and save gear with their own Bung
           return Response.json({ ErrorCode: 35, ErrorStatus: 'PerEndpointRequestThrottleExceeded', ThrottleSeconds: 0.5 });
         }
         player.plugs[itemId] = plug.plugItemHash;
+        if (itemId==='406' && player.disableAfterInsert) player.inactiveItem='402';
         gearActions.push(`plug:${itemId}:${plug.plugItemHash}`);
         return envelope(0);
       }
@@ -334,13 +335,12 @@ test('players can review loot and safely build and save gear with their own Bung
       assert.ok(initialized.capabilities.tools);
     }
     assert.ok(!(await mcp(reader, 'tools/list')).tools.some(({ name }) =>
-      ['save_loadout', 'equip_build', 'set_build_sockets', 'apply_build'].includes(name)));
+      ['loadout_save', 'gear_move', 'gear_configure', 'build_execute'].includes(name)));
     const catalog = (await mcp(builder, 'tools/list')).tools;
-    assert.equal(catalog.length, 39);
+    assert.equal(catalog.length, 16);
     assert.deepEqual(catalog.map(tool=>tool.name).sort(),toolNames);
     assert.equal(new Set(catalog.map(tool => tool.annotations.title)).size, catalog.length);
-    const writesData = new Set(['fashion_loadout','set_build_preferences','preview_build_queue', 'control_build_queue', 'get_recent_loot', 'apply_build', 'equip_build', 'set_build_sockets', 'customize_loadout',
-      'transfer_gear', 'equip_gear', 'equip_loadout', 'save_loadout']);
+    const writesData = new Set(['preferences_update','loot_checkpoint','operation_update','build_execute','loadout_save','loadout_equip','loadout_style','gear_move','gear_configure']);
     const serverInfo = await mcp(builder, 'initialize', { protocolVersion: '2025-11-25', capabilities: {},
       clientInfo: { name: 'Catalog reviewer', version: '1' } });
     for (const tool of catalog) {
@@ -354,10 +354,10 @@ test('players can review loot and safely build and save gear with their own Bung
     }
     assert.deepEqual(new Set(catalog.filter(t => t.annotations.destructiveHint).map(t => t.name)), writesData);
     for (const [token, name] of [[reader, 'Player 100'], [builder, 'Player 200']]) {
-      const result = await mcp(token, 'tools/call', { name: 'get_account', arguments: {} });
-      assert.equal(JSON.parse(result.content[0].text).bungieName, name);
+      const result = await mcp(token, 'tools/call', { name: 'guardian_inspect', arguments: {view:'account'} });
+      assert.equal(JSON.parse(result.content[0].text).data.bungieName, name);
       assert.doesNotMatch(result.content[0].text, /extra-field/);
-      const characters = await mcp(token, 'tools/call', { name: 'get_characters', arguments: {} });
+      const characters = await mcp(token, 'tools/call', { name: 'guardian_inspect', arguments: {} });
       assert.doesNotMatch(characters.content[0].text, /extra-field/);
     }
     const usage = (session=siteSession,days=14)=>request('/api/usage?days='+days,{headers:{Cookie:session}});
@@ -377,23 +377,23 @@ test('players can review loot and safely build and save gear with their own Bung
     const stats=await calls(4);
     assert.equal(stats.totals.calls,4);
     assert.equal(stats.totals.players,2);
-    assert.equal(stats.tools.find(row=>row.name==='get_account').calls,2);
+    assert.equal(stats.tools.find(row=>row.name==='guardian_inspect').calls,4);
     assert.equal(stats.people.length,2);
     assert.equal(stats.people[0].label.length,10);
     assert.doesNotMatch(JSON.stringify(stats),/Player |upstream|refresh-|characterId|membershipId|test-client/);
-    const save = { name: 'save_loadout', arguments: { characterId: '300', slot: 1 } };
+    const save = { name: 'loadout_save', arguments: { characterId: '300', slot: 1 } };
     assert.equal((await mcp(builder, 'tools/call', save)).isError, true);
     assert.deepEqual(writes, []);
     assert.equal((await mcp(builder, 'tools/call', { ...save, arguments: { ...save.arguments, overwrite: true } })).isError, undefined);
     const afterSave=await calls(6);
     assert.equal(afterSave.totals.errors,1);
-    assert.equal(afterSave.tools.find(row=>row.name==='save_loadout').errors,1);
+    assert.equal(afterSave.tools.find(row=>row.name==='loadout_save').errors,1);
     assert.equal(afterSave.totals.calls,6);
     const protocol='2026-07-28';
     const nativeResult=await request('/mcp',{...jsonPost({jsonrpc:'2.0',id:15,method:'tools/call',params:{
-      name:'get_account',arguments:{},_meta:{'io.modelcontextprotocol/protocolVersion':protocol,
+      name:'guardian_inspect',arguments:{view:'account'},_meta:{'io.modelcontextprotocol/protocolVersion':protocol,
         'io.modelcontextprotocol/clientInfo':{name:'Claude Code',version:'1'}}}},
-      {Authorization:'Bearer '+reader,'Mcp-Method':'tools/call','Mcp-Name':'get_account','MCP-Protocol-Version':protocol,
+      {Authorization:'Bearer '+reader,'Mcp-Method':'tools/call','Mcp-Name':'guardian_inspect','MCP-Protocol-Version':protocol,
         'x-screeb-country':'FR','x-screeb-client':'Gemini'}),cf:{country:'VN'}});
     assert.equal(nativeResult.status,200);
     const nativeUsage=await calls(7);
@@ -405,35 +405,37 @@ test('players can review loot and safely build and save gear with their own Bung
 
     const call = async (token, name, args) => {
       const result = await mcp(token, 'tools/call', { name, arguments: args });
-      assert.ok(!result.isError, result.content[0].text);
-      return JSON.parse(result.content[0].text);
+      assert.ok(result && !result.isError,name+' '+result?.content?.[0]?.text);
+      const payload=JSON.parse(result.content[0].text);
+    assert.deepEqual(payload,result.structuredContent);
+    return ['characters','loadouts'].includes(args.view)|| (name==='guardian_inspect'&&!args.view) ? payload.data.items : payload.data;
     };
     const secondClient=await request('/register',jsonPost({client_name:'Test MCP',redirect_uris:[callback],
       token_endpoint_auth_method:'none',grant_types:['authorization_code','refresh_token'],response_types:['code']}));
     const secondReader=await signIn('100',false,(await secondClient.json()).client_id);
     const defaults={explosivePve:true,prefer:['Sunshot']};
-    await call(reader,'set_build_preferences',{action:'update',values:defaults});
-    assert.deepEqual(await call(secondReader,'get_build_preferences',{}),defaults);
-    assert.deepEqual(await call(builder,'get_build_preferences',{}),{});
-    await call(secondReader,'set_build_preferences',{action:'clear'});
-    assert.deepEqual(await call(reader,'get_build_preferences',{}),{});
-    await call(reader,'set_build_preferences',{action:'update',values:defaults});
+    await call(reader,'preferences_update',{action:'update',values:defaults});
+    assert.deepEqual(await call(secondReader,'guardian_inspect',{view:'preferences',}),defaults);
+    assert.deepEqual(await call(builder,'guardian_inspect',{view:'preferences',}),{});
+    await call(secondReader,'preferences_update',{action:'clear'});
+    assert.deepEqual(await call(reader,'guardian_inspect',{view:'preferences',}),{});
+    await call(reader,'preferences_update',{action:'update',values:defaults});
     players.get('100').testingProgress = true;
-    const plan = await call(reader, 'get_next_steps', {});
+    const plan = await call(reader, 'progress_guide', {});
     assert.equal(plan.character.className, 'Warlock');
     assert.equal(plan.guardianRank.target, 8);
     assert.equal(plan.guardianRank.remaining[0].counts[0].remaining, 1);
     assert.equal(plan.recommendations[0].action, 'Claim Orders in Journey.');
     assert.equal(plan.quests.active[0].reward, 'Exotic Cipher');
     assert.equal(plan.prismatic.rewards.find(r => r.name === 'Stormtrance').status, 'unknown');
-    const aspects = await call(reader, 'get_next_steps', { className: 'Warlock', focus: 'aspects' });
+    const aspects = await call(reader, 'progress_guide', { className: 'Warlock', focus: 'aspects' });
     assert.deepEqual(aspects.recommendations.map(r => r.action), ['The Hollow, Part I']);
     assert.equal(aspects.guardianRank, undefined);
-    const hunter = await call(reader, 'get_next_steps', { className: 'Hunter', focus: 'aspects' });
+    const hunter = await call(reader, 'progress_guide', { className: 'Hunter', focus: 'aspects' });
     assert.equal(hunter.prismatic.rewards[0].name, 'Gunpowder Gamble');
     assert.deepEqual(hunter.recommendations, []);
     assert.equal(hunter.prismatic.status, 'partial');
-    const rankPlan = () => call(reader, 'get_next_steps', { focus: 'rank' });
+    const rankPlan = () => call(reader, 'progress_guide', { focus: 'rank' });
     rankData[802] = { state: 36 };
     assert.equal((await rankPlan()).recommendations.length, 1);
     delete rankData[802];
@@ -445,54 +447,54 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal((await rankPlan()).guardianRank.status, 'maximum');
     players.get('100').testingProgress = false;
     assert.deepEqual(gearActions, []);
-    const baseline = await call(builder, 'get_recent_loot', {});
+    const baseline = await call(builder, 'loot_checkpoint', {});
     assert.ok(baseline.baselineCreated);
     assert.deepEqual(baseline.items.map(({ itemId }) => itemId), ['404']);
     players.get('200').inventory.push('405');
-    const loot = await call(builder, 'get_recent_loot', {});
+    const loot = await call(builder, 'loot_checkpoint', {});
     assert.equal(loot.newCount, 1);
     assert.ok(loot.items.find(({ itemId }) => itemId === '405').firstSeenAt);
-    assert.equal((await call(reader, 'get_recent_loot', {})).items.some(({ itemId }) => itemId === '405'), false);
+    assert.equal((await call(reader, 'loot_checkpoint', {})).items.some(({ itemId }) => itemId === '405'), false);
 
-    const gear = await call(builder, 'get_build_inventory', { characterId: '300', itemHashes: [701, 9999] });
+    const gear = await call(builder, 'inventory_search',{detail:'ready', characterId: '300', itemHashes: [701, 9999] });
     assert.deepEqual(gear.unownedHashes, [9999]);
     assert.ok(gear.items[0].copies.some(({ itemId, location }) => itemId === '401' && location === 'vault'));
     const rifleDefinitionReads = definitionReads.get('701');
-    const strongGear = await call(builder, 'get_build_inventory', { characterId: '300', itemHashes: [701], minPower: 400 });
+    const strongGear = await call(builder, 'inventory_search',{detail:'ready', characterId: '300', itemHashes: [701], minPower: 400 });
     assert.deepEqual(strongGear.items[0].copies.map(({ itemId }) => itemId), ['401']);
     assert.equal(definitionReads.get('701'), rifleDefinitionReads);
-    const roll = await call(builder, 'inspect_build_item', { characterId: '300', itemId: '401', socketIndex: 0 });
+    const roll = await call(builder, 'inventory_search',{detail:'sockets', characterId: '300', itemId: '401', socketIndex: 0 });
     assert.ok(roll.options.some(({ plugHash, name }) => plugHash === 901 && name === 'Rolled Perk'));
     assert.ok(!roll.options.some(({ plugHash }) => plugHash === 999));
-    const subclass = await call(builder, 'inspect_build_item', { characterId: '300', itemId: '403', socketIndex: 0 });
+    const subclass = await call(builder, 'inventory_search',{detail:'sockets', characterId: '300', itemId: '403', socketIndex: 0 });
     assert.ok(subclass.options.some(({ plugHash, canInsert }) => plugHash === 920 && canInsert));
 
     const target = { characterId: '300' };
     const itemIds = ['401', '402', '403'];
-    assert.equal((await call(builder, 'equip_build', { ...target, itemIds })).ready, true);
-    const vaultSockets = await call(builder, 'set_build_sockets', { ...target,
+    assert.equal((await call(builder, 'gear_move',{destination:'equipped', ...target, itemIds, preview:true })).ready, true);
+    const vaultSockets = await call(builder, 'gear_configure', { ...target,
       changes: [{ itemId: '401', socketIndex: 0, plugHash: 901 }] });
     assert.equal(vaultSockets.ready, false);
     assert.deepEqual(gearActions, []);
-    assert.equal((await call(builder, 'equip_build', { ...target, itemIds, preview: false })).complete, true);
+    assert.equal((await call(builder, 'gear_move',{destination:'equipped', ...target, itemIds, preview: false })).complete, true);
     const sockets = [
       { itemId: '401', socketIndex: 0, plugHash: 901 },
       { itemId: '402', socketIndex: 0, plugHash: 910 },
       { itemId: '403', socketIndex: 0, plugHash: 920 },
     ];
     const expected = { itemIds, sockets };
-    const refused = await call(builder, 'set_build_sockets', { ...target, preview: false,
+    const refused = await call(builder, 'gear_configure', { ...target, preview: false,
       changes: [sockets[1], { ...sockets[0], plugHash: 902 }, sockets[2]] });
     assert.equal(refused.complete, false);
     assert.deepEqual(refused.installed.map(({ itemId }) => itemId), ['402']);
-    const premature = await call(builder, 'save_loadout', { ...target, slot: 2, expected });
+    const premature = await call(builder, 'loadout_save', { ...target, slot: 2, expected });
     assert.equal(premature.saved, false);
     assert.equal(writes.length, 1);
 
-    assert.equal((await call(builder, 'set_build_sockets', { ...target, changes: sockets, preview: false })).complete, true);
+    assert.equal((await call(builder, 'gear_configure', { ...target, changes: sockets, preview: false })).complete, true);
     assert.deepEqual(gearActions, ['transfer:401', 'equip', 'plug:402:910', 'plug:401:901', 'plug:403:920']);
-    assert.ok((await call(builder, 'verify_build', { ...target, expected })).matches);
-    const saved = await call(builder, 'save_loadout', { ...target, slot: 2, expected });
+    assert.ok((await call(builder, 'guardian_inspect',{view:'verify', ...target, expected })).matches);
+    const saved = await call(builder, 'loadout_save', { ...target, slot: 2, expected });
     assert.equal(saved.savedSlot, 2);
     assert.equal(writes.length, 2);
 
@@ -506,30 +508,25 @@ test('players can review loot and safely build and save gear with their own Bung
     gearActions.length = 0;
     const wholeBuild = { ...target, slot: 3, itemIds: [...itemIds, '406'],
       sockets: [...sockets, { itemId: '406', socketIndex: 0, plugHash: 901 }] };
-    const preview = await call(builder, 'apply_build', wholeBuild);
+    const preview = await call(builder, 'build_preview', wholeBuild);
     assert.equal(preview.status, 'preview');
     assert.deepEqual(preview.emptySlots, [3]);
-    assert.equal((await call(builder, 'apply_build', { ...wholeBuild, slot: 1, preview: false })).status, 'blocked');
+    assert.equal((await call(builder, 'build_preview', { ...wholeBuild, slot: 1 })).status, 'blocked');
     assert.deepEqual(gearActions, []);
-    const approved = { ...wholeBuild, preview: false };
-    assert.equal((await call(builder, 'apply_build', approved)).status, 'continue');
-    assert.deepEqual(gearActions, ['transfer:401', 'equip']);
+    const approved = { ...target, planId: preview.planId, approved: true };
     throttleNextSocket = true;
-    const progress = await call(builder, 'apply_build', approved);
-    assert.equal(progress.status, 'continue');
-    assert.equal(progress.remainingSockets, 1);
-    assert.equal(writes.length, 2);
-    player.inactiveItem = '402';
-    const inactive = await call(builder, 'apply_build', approved);
-    assert.equal(inactive.status, 'blocked');
+    player.disableAfterInsert=true;
+    const inactive = await call(builder, 'build_execute', approved);
+    assert.equal(inactive.status, 'blocked',JSON.stringify(inactive));
+    assert.equal(throttleNextSocket,false);
     assert.equal(inactive.verification.inactiveSockets[0].itemId, '402');
     assert.equal(writes.length, 2);
     delete player.inactiveItem;
-    const finalSave = await call(builder, 'apply_build', approved);
+    const finalSave = await call(builder, 'build_execute', approved);
     assert.equal(finalSave.status, 'saved', JSON.stringify(finalSave));
     assert.deepEqual(gearActions, ['transfer:401', 'equip', 'plug:401:901', 'plug:402:910', 'plug:403:920', 'plug:406:901']);
     assert.deepEqual(player.loadouts[2], wholeBuild.itemIds);
-    assert.equal((await call(builder, 'apply_build', approved)).status, 'blocked');
+    assert.equal((await call(builder, 'build_execute', approved)).status, 'saved');
     assert.equal(writes.length, 3);
 
     // Only the signed-in account can be affected, including when a stale tab submits after an account switch.
@@ -544,13 +541,13 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal((await manage({ ...erase, nonce: 'wrong' })).status, 403);
     assert.equal((await manage({ ...erase, confirm: 'loot' })).status, 403);
     assert.equal((await manage({ action: 'all', nonce })).status, 403);
-    assert.equal((await call(reader, 'get_recent_loot', {})).baselineCreated, false);
+    assert.equal((await call(reader, 'loot_checkpoint', {})).baselineCreated, false);
     assert.match(page, /Clear loot history/);
     const cleared = await manage({ action: 'loot', confirm: 'loot', nonce });
     assert.equal(cleared.headers.get('Location'), '/account');
     assert.match(await (await management(siteSession)).text(), /No loot history is stored/);
-    assert.equal((await call(reader, 'get_recent_loot', { refresh: false })).checkedAt, undefined);
-    assert.equal((await call(reader, 'get_recent_loot', {})).baselineCreated, true);
+    assert.equal((await call(reader, 'inventory_search', { detail: 'recent' })).checkedAt, undefined);
+    assert.equal((await call(reader, 'loot_checkpoint', {})).baselineCreated, true);
     const disconnected = await manage({ ...erase, userId: '200' });
     assert.match(await disconnected.text(), /Screeb data deleted/);
     assert.match(disconnected.headers.get('Set-Cookie'), /Max-Age=0/);
@@ -567,12 +564,12 @@ test('players can review loot and safely build and save gear with their own Bung
     const revokedRefresh = await request('/token', formPost({ client_id, grant_type: 'refresh_token',
       refresh_token: refreshTokens.get(reader), resource }));
     assert.equal((await revokedRefresh.json()).error, 'invalid_grant');
-    assert.equal((await call(builder, 'get_recent_loot', {})).baselineCreated, false);
+    assert.equal((await call(builder, 'loot_checkpoint', {})).baselineCreated, false);
     const reconnected = await signIn('100', false);
-    assert.deepEqual(await call(reconnected,'get_build_preferences',{}),{});
-    assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, true);
+    assert.deepEqual(await call(reconnected,'guardian_inspect',{view:'preferences',}),{});
+    assert.equal((await call(reconnected, 'loot_checkpoint', {})).baselineCreated, true);
     assert.equal((await manage(erase)).status, 303);
-    assert.equal((await call(reconnected, 'get_recent_loot', {})).baselineCreated, false);
+    assert.equal((await call(reconnected, 'loot_checkpoint', {})).baselineCreated, false);
     assert.equal(writes.length, 3);
   } finally {
     await worker.dispose();

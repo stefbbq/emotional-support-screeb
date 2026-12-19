@@ -105,6 +105,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     || JSON.stringify(fresh) !== JSON.stringify(row)) {
     return { saved: false, outcome: 'failed', verification, reason: 'Equipment or destination changed. Preview again.' };
   }
+  journal.data.beforeSnapshot = JSON.stringify(fresh);
   journal.data.savedItems = savedItems;
   journal.data.beforeMint = profile.responseMintedTimestamp;
   journal.data.submittedAt = Date.now();

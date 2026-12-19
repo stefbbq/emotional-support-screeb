@@ -12,7 +12,7 @@ test('only known clients, network countries and registered tools are reported',a
   for (const value of [null,'XX','127.0.0.1','CA/Toronto','ZZ']) assert.equal(country(value),'Unknown');
   assert.equal(country('CA'),'CA');
   assert.equal(toolName('player-provided-label'),undefined);
-  assert.equal(toolName('get_account'),'get_account');
+  assert.equal(toolName('guardian_inspect'),'guardian_inspect');
   assert.equal(await toolFailed(Response.json({error:{code:5}})),true);
   assert.equal(await toolFailed(Response.json({result:{isError:true}})),true);
   assert.equal(await toolFailed(Response.json({result:{content:[{text:'paused'}]}})),false);

@@ -72,3 +72,21 @@ test('fashion rejects stale profiles, wrong sockets and mismatched classes befor
   profile.itemComponents={sockets:{data:{100:{sockets:[{plugHash:shader}]}}}};
   await assert.rejects(run(),/disagree/);
 });
+
+test('a queued shader fallback requires an explicit exact alternative and never replaces a fragment or an uncertain insert',async()=>{
+  const {useApprovedShader}=await import('../src/application/queue/batch.ts');
+  const failed={itemId:'100',socketIndex:0,plugHash:shader,error:'refused'};
+  const op={selection:{sockets:[{...failed}]},writes:{}};
+  assert.equal(useApprovedShader(op,failed),false);
+  op.selection.sockets[0].fallbackShader=leather;
+  op.writes['socket:100:0']='sent';
+  assert.equal(useApprovedShader(op,failed),false);
+  delete op.writes['socket:100:0'];
+  assert.equal(useApprovedShader(op,{...failed,itemId:'101'}),false);
+  assert.equal(useApprovedShader(op,failed),true);
+  assert.equal(op.selection.sockets[0].plugHash,leather);
+  assert.equal(op.shaderSwaps[0].reason,'refused');
+  assert.equal(useApprovedShader(op,failed),false);
+  op.selection.sockets[0]={...failed,plugHash:502,fallbackShader:shader};
+  assert.equal(useApprovedShader(op,{...failed,plugHash:502}),false);
+});

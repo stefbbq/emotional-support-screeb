@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { previewBatch, stepBatch, summary } from '../src/application/queue/batch.ts';
+import { previewBatch, stepBatch, advanceQueue, summary } from '../src/application/queue/batch.ts';
 import { BungieClient, BungieThrottle } from '../src/infrastructure/bungie/bungie.ts';
 
 const member = { membershipId: '123', membershipType: 3 };
@@ -35,7 +35,7 @@ function fixture() {
         actions.push(['plug', active]);
       } else if (path.endsWith('SnapshotLoadout/')) {
         actions.push(['save', body.loadoutIndex]);
-        const next = { ...body, items: [{ itemInstanceId: '450', plugItemHashes: [active] }] };
+        const next = { ...body, items: [{ itemInstanceId: '450', plugItemHashes: this.omitPlugs?undefined:[active] }] };
         if (this.delayed) this.publish = () => { loadouts[body.loadoutIndex] = next; };
         else loadouts[body.loadoutIndex] = next;
       } else throw Error('unexpected action');
@@ -185,4 +185,77 @@ test('incomplete Bungie responses do not advance the equipment check',async()=>{
   assert.match(batch.reason,/omitted profile components 102, 201, 206/);
   assert.equal(batch.entries[0].lastProfile,undefined);
   assert.deepEqual(actions,[]);
+});
+
+test('background checks use the saved slot after a shared item changes again',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {client,store,actions,preview,inputs,loadouts}=fixture();
+  const {batch}=await preview(inputs.slice(0,2));
+  batch.started=Date.now();
+  client.omitPlugs=true;
+  batch.status='running';
+  await advanceQueue(batch,client,store);
+  assert.equal(batch.index,1);
+  assert.deepEqual(summary(batch).outcome.unverifiedSlots,[1]);
+  client.omitPlugs=false;
+  await advanceQueue(batch,client,store);
+  assert.equal(batch.status,'running');
+  assert.equal(batch.index,2);
+  loadouts[0].items[0].plugItemHashes=[101];
+  t.mock.timers.tick(2000);
+  const restart=structuredClone(batch);
+  await advanceQueue(restart,client,store);
+  await advanceQueue(restart,client,store);
+  assert.equal(restart.status,'completed');
+  assert.deepEqual(summary(restart).outcome.unverifiedSlots,[]);
+  assert.equal(actions.filter(a=>a[0]==='save').length,2);
+});
+
+test('a missing saved plug stays unverified after bounded reads, never resubmitted',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {client,store,actions,preview,inputs}=fixture();
+  const {batch}=await preview(inputs.slice(0,1));
+  batch.started=Date.now();
+  client.omitPlugs=true;
+  batch.status='running';
+  for(let i=0;i<6;i++){
+    await advanceQueue(batch,client,store);
+    t.mock.timers.tick(10000);
+  }
+  assert.equal(batch.status,'completed');
+  assert.equal(batch.entries[0].detailChecks,3);
+  assert.equal(summary(batch).outcome.detailStatus,'unverified');
+  assert.match(summary(batch).outcome.message,/unverified/);
+  assert.deepEqual(actions,[['plug',101],['save',0]]);
+});
+
+test('a later confirmed conflict pauses before the next mutation',async t=>{
+  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+  const {client,store,actions,preview,inputs,loadouts}=fixture();
+  const {batch}=await preview(inputs.slice(0,2));
+  batch.started=Date.now();
+  client.omitPlugs=true;
+  batch.status='running';
+  await advanceQueue(batch,client,store);
+  t.mock.timers.tick(2100);
+  loadouts[0].items[0].plugItemHashes=[102];
+  const request=client.profile.bind(client);
+  client.profile=async(...args)=>({...await request(...args),responseMintedTimestamp:new Date().toISOString()});
+  await advanceQueue(batch,client,store);
+  assert.equal(batch.status,'paused');
+  assert.equal(summary(batch).decision.slot,1);
+  assert.deepEqual(actions,[['plug',101],['save',0]]);
+});
+
+test('lost acknowledgement cannot confirm an unchanged overwrite or reuse one plug twice',async()=>{
+  const {savedEvidence}=await import('../src/application/execution/loadouts.ts');
+  const row={items:[{itemInstanceId:'1',plugItemHashes:[42]}]};
+  const profile={characters:{data:{'1':{}}},characterLoadouts:{data:{'1':{loadouts:[row]}}}};
+  const op={savedItems:['1'],selection:{characterId:'1',slot:1,sockets:[0,1].map(socketIndex=>({itemId:'1',socketIndex,plugHash:42}))},
+    writes:{save:'sent'},beforeSnapshot:JSON.stringify(row)};
+  assert.match(savedEvidence(op,profile).uncertain,/unchanged/);
+  op.writes.save='accepted';
+  assert.match(savedEvidence(op,profile).conflict,/plugs/);
+  row.items[0].plugItemHashes.push(42);
+  assert.equal(savedEvidence(op,profile).readback.confirmedPlugs,2);
 });

@@ -1,5 +1,23 @@
 // Only registered names and coarse categories may reach analytics.
 export const toolNames = [
+  'build_design',
+  'build_execute',
+  'build_preview',
+  'gear_configure',
+  'gear_move',
+  'guardian_inspect',
+  'inventory_search',
+  'loadout_equip',
+  'loadout_save',
+  'loadout_style',
+  'loot_checkpoint',
+  'operation_status',
+  'operation_update',
+  'preferences_update',
+  'progress_guide',
+  'screeb_discover',
+] as const;
+export const historicalTools = [
   'apply_build',
   'audit_loadouts',
   'compare_builds',

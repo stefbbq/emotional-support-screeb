@@ -45,10 +45,12 @@ export function progressMessage(b: Batch, confirmed: number[], current?: BatchEn
 // checks should cost roughly the same for one slot as for a collection of ten.
 export function progressView(run: ReturnType<typeof summary>, full = false) {
   const {outcome, monitoring, nextStep, status, confirmed, total, batchId, nextCheck} = run;
-  if (full || status!=='running' || !outcome) return run;
+  if (full || !outcome) return run;
+  if(status!=='running')return {batchId,status,confirmed,total,outcome,revision:outcome.run?.id,
+    decision:outcome.decision,reason:run.reason,expiresAt:run.expiresAt};
   const {confirmedSlots,outstandingSlots,message,current} = outcome;
-  return {batchId,status,confirmed,total,monitoring,nextStep,nextCheck,
-    outcome:{message,confirmedSlots,outstandingSlots,current:current && {
+  return {batchId,status,revision:outcome.run?.id,confirmed,total,monitoring,nextStep,nextCheck,
+    outcome:{message,confirmedSlots,outstandingSlots,detailStatus:outcome.detailStatus,unverifiedSlots:outcome.unverifiedSlots,current:current && {
       slot:current.slot,stage:current.stage,reason:current.reason,
       acceptedSockets:current.acceptedSockets,plannedSockets:current.plannedSockets,
       snapshotSent:current.check?.snapshotSent ?? false,

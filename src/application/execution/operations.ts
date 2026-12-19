@@ -50,6 +50,9 @@ export interface Operation {
   previousPlugs?: Record<string, number | null>;
   writes: Record<string, 'sent' | 'accepted'>;
   savedItems?: string[];
+  beforeSnapshot?:string;
+  approvedForeground?:boolean;
+  shaderSwaps?:Array<SocketChange & {replacement:number;reason:string}>;
   presets?: PresetIds;
   submittedAt?: number;
   beforeMint?: string;

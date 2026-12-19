@@ -142,6 +142,8 @@ test('the assistant controls exact validation, filling and replacement independe
   const exact=await run(hand,'validate');
   assert.deepEqual(exact.builds[0].itemIds,hand.itemIds);
   assert.deepEqual(exact.builds[0].sockets,[]);
+  const pinned=await run({...hand,required:['Phoenix Cradle','Sol Invictus']},'validate');
+  assert.deepEqual(pinned.builds[0].sockets,[{itemId:sub,socketIndex:0,plugHash:plug('Sol Invictus')}]);
   const filled=await run(hand,'fill');
   assert.ok(filled.builds[0].itemIds.includes(energy));
   assert.ok(!filled.builds[0].itemIds.includes(gun));

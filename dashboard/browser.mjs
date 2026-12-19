@@ -50,9 +50,9 @@ try {
   await button('14 days').click();
   await snap('usage');
   assert.equal(await page.locator('.tool-list tbody tr').count(),toolNames.length);
-  await page.getByLabel('Find a tool').fill('design');
+  await page.getByLabel('Find a tool').fill('gear');
   assert.equal(await page.locator('.tool-list tbody tr').count(),2);
-  await page.getByLabel('Find a tool').fill('get gear');
+  await page.getByLabel('Find a tool').fill('gear move');
   assert.equal(await page.locator('.tool-list tbody tr').count(),1);
   await page.getByLabel('Sort tools').selectOption('errors');
   await button('Queue').click();
