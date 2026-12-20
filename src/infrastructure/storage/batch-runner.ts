@@ -2,15 +2,15 @@ import { PendingProfile, type BungieClient } from '../../domain/game.ts';
 import type { Operation, OperationStorage } from '../../application/execution/operations.ts';
 import { PreviewBlocked, previewBatch, advanceQueue, stopBatch, summary, receipt, type BatchTools, type Batch } from '../../application/queue/batch.ts';
 
-import { attemptMetrics, counters, type QueueMetrics } from '../../application/queue/metrics.ts';
+import { attemptMetrics, type QueueMetrics } from '../../application/queue/metrics.ts';
 import { phase } from '../../application/queue/transitions.ts';
+import { acceptVaultMoves, admit, approveRun, beginRun } from '../../application/queue/control.ts';
 import { ensureIndex, indexExpiry } from './expiry.ts';
 import { wake } from './alarm.ts';
 
 const key = 'buildQueue';
 const accessKey = 'buildQueueAccess';
 const signalKey = 'buildQueueStop';
-const minute = 60_000;
 type StoredAccess = { encrypted:string; grantId:string; expiresAt:number };
 type Signal = { id: string; run?: string; action: 'pause' | 'cancel' };
 
@@ -234,14 +234,8 @@ export class BatchRunner {
             if(active && active.expires>Date.now() && ['running','paused','blocked'].includes(active.status))
               throw Error('Finish or explicitly cancel the current collection before starting another.');
           }
-          if (expectedRun && b.run?.id !== expectedRun) throw new Error('This decision has been superseded.');
-          if (b.version === 2 && b.status==='blocked' && !expectedRun && (action==='resume' || action==='cancel'))
-            throw new Error('Supply decision.revision from the current blocked batch.');
-          if (replacement && action !== 'revise') throw new Error('Only revise accepts a replacement.');
-          if (b.conflictSlot && (action==='skip'||action==='revise')) throw Error('Reconcile the saved slot or cancel before revising the collection.');
+          admit(b, action, expectedRun, replacement);
           if (action === 'skip' || action === 'revise') {
-            if (!expectedRun || !['blocked','paused'].includes(b.status))
-              throw new Error('Supply the revision of the current paused or blocked run.');
             const remaining = b.entries.slice(b.index);
             const store = this.plans(since);
             const inputs = await Promise.all(remaining.map(async e => {
@@ -294,33 +288,12 @@ export class BatchRunner {
             await this.rearm(b);
             return summary(b);
           }
-          if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
-            throw new Error('This collection cannot ' + action + ' from ' + b.status + '.');
-          if(b.conflictSlot && action==='resume'){
-            const conflict=b.entries.find(e=>e.slot===b.conflictSlot);
-            if(conflict){conflict.detailChecks=0;conflict.nextDetailCheck=0;}
-          }
+          const approving = approveRun(b, action, expectedRun, approveVaultMoves);
           const current = b.entries[b.index];
-          const approving = action==='resume' && approveVaultMoves===true;
-          if (approving && (!expectedRun || !receipt(b).decision?.vaultApproval))
-            throw new Error('No matching vault proposal for this revision. Check the current queue.');
-          if (b.entries.some(e => e.vaultMoves?.length) && !b.vaultApproved) {
-            if ((!b.makeRoom && !approveVaultMoves) || action !== 'start')
-              throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.');
-            b.vaultApproved = true;
-          }
           const encrypted = await cipher(this.secret, b, token, true);
           let access:string|StoredAccess=encrypted;
           await this.resolve(token, since, (grantId,expiresAt)=>{access={grantId,expiresAt,encrypted};});
-          b.started ??= Date.now();
-          b.metricBaseline = counters(b);
-          b.run = { id:crypto.randomUUID(), created:Date.now(), updated:Date.now() };
-          b.status = 'running';
-          b.finished = undefined;
-          b.reason = undefined;
-          b.next = Date.now() + 300;
-          b.expires = b.started + 60 * minute;
-          if (b.expires <= Date.now()) throw new Error('Collection expired. Preview a new batch.');
+          beginRun(b, crypto.randomUUID(), Date.now());
           // Preserve the no-progress budget across manual resumes.
           const store = this.plans(since);
           for (const e of b.entries.slice(b.index)) {
@@ -335,18 +308,7 @@ export class BatchRunner {
             // explicit approval keeps the original plan and cannot vault more.
             if (approving) {
               const planKey = 'plan:'+since+':'+current.id;
-              const op = await tx.get<Operation>(planKey);
-              const changes = current.proposedMoves!;
-              if (!op || op.batchId!==b.id || op.selection.slot!==current.slot || op.writes.save ||
-                  JSON.stringify(op.vaultMoves ?? [])!==JSON.stringify(current.vaultMoves ?? []) ||
-                  changes.some(move=>!op.selection.itemIds.includes(move.forItemId) ||
-                    op.selection.itemIds.includes(move.itemId) || op.protectedIds?.includes(move.itemId) ||
-                    op.futureIds?.includes(move.itemId) || op.writes['vault:'+move.itemId] ||
-                    op.vaultMoves?.some(m=>m.forItemId===move.forItemId || m.itemId===move.itemId)))
-                throw new Error('The vault plan changed. Review a new preview.');
-              current.vaultMoves=op.vaultMoves=[...(op.vaultMoves ?? []),...changes];
-              b.vaultApproved=true;
-              await tx.put(planKey,op);
+              await tx.put(planKey,acceptVaultMoves(b,current,await tx.get<Operation>(planKey)));
             }
             if(current){
               delete current.vaultReview;
