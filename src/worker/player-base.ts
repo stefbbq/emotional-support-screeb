@@ -3,9 +3,9 @@ import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { LiveBungieClient, type AccountCache, type BungieAccount, type BungieClient, type DefinitionCache } from '../infrastructure/bungie/bungie.ts';
 import type { QueueMetrics } from '../application/queue/metrics.ts';
-import { BatchRunner } from '../infrastructure/storage/batch-runner.ts';
+import type { BatchRunner } from '../infrastructure/storage/batch-runner.ts';
 import type { LootState } from '../application/loot/loot.ts';
-import { createDestinyMcp, type ToolContext } from '../interfaces/mcp/tools.ts';
+import type { ToolContext } from '../interfaces/mcp/tools.ts';
 import { country, platform, toolName, type UsageCall } from '../application/usage/calls.ts';
 import { clientHint, toolFailed } from '../interfaces/mcp/usage.ts';
 import { handleMcp } from '../interfaces/mcp/mcp-tasks.ts';
@@ -69,9 +69,14 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       }),
     };
   }
-  private readonly runner = new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
-    run => this.serialize(run), since => this.authorized(since), async (token, since, verified) => profileReaders(await this.resolveBatch(token, since, verified),this.cache,this.evidence(since),String(since)).fresh,
-    metrics => this.ctx.waitUntil(this.reportMetrics(metrics).catch(()=>{ console.warn('Queue metrics unavailable'); })));
+  // The queue and the tools pull in the bundled game data, about 70 ms and 26 MB to evaluate. Loading both on
+  // first use keeps that out of isolate startup, so the site, sign-in and the usage and rollup objects never pay for it.
+  private batches?: Promise<BatchRunner>;
+  private runner() {
+    return this.batches ??= import('../infrastructure/storage/batch-runner.ts').then(({ BatchRunner }) => new BatchRunner(this.ctx.storage, this.env.ONBOARDING_SESSION_KEY,
+      run => this.serialize(run), since => this.authorized(since), async (token, since, verified) => profileReaders(await this.resolveBatch(token, since, verified),this.cache,this.evidence(since),String(since)).fresh,
+      metrics => this.ctx.waitUntil(this.reportMetrics(metrics).catch(()=>{ console.warn('Queue metrics unavailable'); }))));
+  }
 
   protected abstract reportMetrics(metrics:QueueMetrics): Promise<void>;
 
@@ -106,12 +111,13 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     if (disconnect) this.clearing++;
     return this.serialize(async () => {
       if (!await this.authorized(signedInAt)) return false;
+      const runner = disconnect ? await this.runner() : undefined;
       this.cache.invalidate();
       if (disconnect) {
         this.platforms.clear();
         this.proposals.clear();
         this.accounts.clear();
-        this.runner.discardDrafts();
+        runner?.discardDrafts();
         await Promise.all(this.reports);
         await this.forgetUsage();
       }
@@ -133,7 +139,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
             const ids = [...(await tx.list({prefix})).keys()];
             if (ids.length) await tx.delete(ids);
           }
-          await this.runner.clear(tx);
+          await runner?.clear(tx);
           await tx.setAlarm(now + cutoffLifetime);
         }
       });
@@ -143,7 +149,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
 
   async alarm() {
     await this.serialize(async () => {
-      const queueNext = await this.runner.tick();
+      const queueNext = await (await this.runner()).tick();
       const now = Date.now();
       const expired: string[] = [];
       let next = Math.min(queueNext, await collectExpired(this.ctx.storage, now));
@@ -180,10 +186,12 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     const base = review ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
       : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions, this.knownAccount(since));
     const { fresh:client, browse } = profileReaders(base,this.cache,this.evidence(since),JSON.stringify([review,since,canWrite]));
-    const plans = this.runner.plans(since);
+    const runner = await this.runner();
+    const { createDestinyMcp } = await import('../interfaces/mcp/tools.ts');
+    const plans = runner.plans(since);
     const services: ToolContext = {
       ...plans,
-      previews: this.runner.previews(since),
+      previews: runner.previews(since),
       proposals:this.proposals.forGrant(since),
       readLooks:()=>this.ctx.storage.get('fashion:v1'),
       saveLooks:async looks=>{
@@ -195,7 +203,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         if(value) await this.ctx.storage.put('build-preferences:v1',value);
         else await this.ctx.storage.delete('build-preferences:v1');
       },
-      batch: this.runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
+      batch: runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
       storePlan: async (id, value) => {
         if (!canWrite) throw new Error('Gear permission required.');
         await plans.storePlan(id, value);
