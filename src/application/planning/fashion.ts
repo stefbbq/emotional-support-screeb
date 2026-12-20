@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import { catalogVersion, planningDefinition } from '../../domain/inventory/catalog.ts'
 import { delay } from '../../shared/runtime.ts'
@@ -26,6 +27,8 @@ import {
 } from '../../domain/inventory/fashion.ts'
 import { type SocketChange, socketChoices } from './sockets.ts'
 
+const RETRY_DELAY_MS = 200
+
 export type Wardrobe = {
   readLooks(): Promise<Preset[] | undefined>
   saveLooks(data: Preset[]): Promise<void>
@@ -53,7 +56,7 @@ type Request = {
 async function readPieces(client: BungieClient, args: Request, characterId: string) {
   const membership = await client.membership(args.membershipId)
   const [profile, version] = await Promise.all([
-    client.profile<GearProfile>(membership, [...inventoryComponents, 305, 310], 'approval'),
+    client.profile<GearProfile>(membership, [...inventoryComponents, Component.ItemSockets, Component.ItemReusablePlugs], 'approval'),
     client.catalogVersion?.(),
   ])
   const target = requireCharacter(profile, characterId)
@@ -70,7 +73,7 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
           const local = version === catalogVersion ? planningDefinition(hash) : undefined
           if (local?.sockets?.socketEntries?.length) return local
           for (let attempt = 0; attempt < 2; attempt++) {
-            if (attempt) await delay(200)
+            if (attempt) await delay(RETRY_DELAY_MS)
             const def = await client.definition(itemDefinition, hash)
             if (def) return def
           }
@@ -116,7 +119,11 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
         for (let attempt = 0; attempt < 2; attempt++) {
           if (attempt) await delay(250)
           try {
-            const detail = await client.item<ItemDetails>(membership, itemId, [300, 305, 310])
+            const detail = await client.item<ItemDetails>(membership, itemId, [
+              Component.ItemInstances,
+              Component.ItemSockets,
+              Component.ItemReusablePlugs,
+            ])
             if (
               detail.item?.data?.itemInstanceId !== itemId ||
               detail.item.data.itemHash !== row.itemHash ||

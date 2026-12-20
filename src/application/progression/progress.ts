@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import type { BungieClient } from '../../domain/game.ts'
 import { classes, itemDefinition, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { prismaticProgress } from './prismatic.ts'
@@ -136,10 +137,10 @@ export async function nextSteps(client: BungieClient, args: NextStepsInput) {
   const membership = await client.membership(args.membershipId)
   const includeRank = args.focus === 'overview' || args.focus === 'rank'
   const includeQuests = args.focus === 'overview' || args.focus === 'unlocks'
-  const components = [200]
-  if (includeRank) components.push(100, 700, 900)
-  if (args.focus !== 'rank') components.push(201, 205, 305)
-  if (includeQuests) components.push(202, 301)
+  const components: number[] = [Component.Characters]
+  if (includeRank) components.push(Component.Profiles, Component.PresentationNodes, Component.Records)
+  if (args.focus !== 'rank') components.push(Component.CharacterInventories, Component.CharacterEquipment, Component.ItemSockets)
+  if (includeQuests) components.push(Component.CharacterProgressions, Component.ItemObjectives)
   const profile = await client.profile<Profile>(
     membership,
     components.sort((a, b) => a - b),

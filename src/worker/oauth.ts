@@ -7,6 +7,7 @@ import {
   insufficientScope,
 } from '@cloudflare/workers-oauth-provider'
 
+import { HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { country, platform } from '../application/usage/calls.ts'
 import { type BungieGrant, BungieGrantExpired, exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
 import { type AccessProps, type Env, read, validReviewGrant, write } from './env.ts'
@@ -34,14 +35,17 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
       if (error instanceof BungieGrantExpired) {
         throw new OAuthError('invalid_grant', { description: 'Bungie access expired. Reconnect your account.' })
       }
-      throw new OAuthError('temporarily_unavailable', { description: 'Bungie is unavailable. Try again shortly.', statusCode: 503 })
+      throw new OAuthError('temporarily_unavailable', {
+        description: 'Bungie is unavailable. Try again shortly.',
+        statusCode: HTTP_SERVICE_UNAVAILABLE,
+      })
     }
   }
   const ttl = Math.min(1800, Math.floor((grant.accessExpiresAt - Date.now()) / 1000) - 60)
   if (ttl < 60)
     throw new OAuthError('temporarily_unavailable', {
       description: 'Bungie issued an access token with too little time remaining.',
-      statusCode: 503,
+      statusCode: HTTP_SERVICE_UNAVAILABLE,
     })
   return {
     newProps: { ...grant, client: props.client, authorizedAt },
@@ -54,17 +58,17 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   const context = ctx as OAuthResourceContext<AccessProps>
   const scopes = context.auth.scope
   if (!scopes.includes(read)) return insufficientScope(context.auth, [read])
-  if (request.method !== 'POST') return new Response('Method not allowed', { status: 405, headers: { Allow: 'POST' } })
+  if (request.method !== 'POST') return new Response('Method not allowed', { status: HTTP_METHOD_NOT_ALLOWED, headers: { Allow: 'POST' } })
   const origin = request.headers.get('Origin')
-  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Origin not allowed', { status: 403 })
-  if (!context.auth.userId) return new Response('Invalid account grant', { status: 401 })
+  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Origin not allowed', { status: HTTP_FORBIDDEN })
+  if (!context.auth.userId) return new Response('Invalid account grant', { status: HTTP_UNAUTHORIZED })
   const props = context.props
   let credential: McpGrant['credential']
   if (props.review) {
-    if (!validReviewGrant(env, context.auth.userId, props)) return new Response('Review expired', { status: 401 })
+    if (!validReviewGrant(env, context.auth.userId, props)) return new Response('Review expired', { status: HTTP_UNAUTHORIZED })
     credential = { review: props.fullSlots ? 'full' : 'standard' }
   } else {
-    if (context.auth.userId.startsWith('review-') || !props.accessToken) return new Response('Invalid grant', { status: 401 })
+    if (context.auth.userId.startsWith('review-') || !props.accessToken) return new Response('Invalid grant', { status: HTTP_UNAUTHORIZED })
     credential = { accessToken: props.accessToken }
   }
   const canWrite = scopes.includes(write)

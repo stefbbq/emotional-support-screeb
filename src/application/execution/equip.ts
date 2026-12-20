@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
@@ -16,6 +17,7 @@ import { type Incoming, type SpacePreferences, type Step, type VaultMove, planTr
 import { observation, observeGear, sendEquipment } from './equipment.ts'
 import { Journal, dispatch } from './operations.ts'
 import { delay, message } from '../../shared/runtime.ts'
+import { MINUTE_MS } from '../../shared/time.ts'
 
 type EquipmentResult = {
   plan: { itemId: string; slot: string; name?: string; from: string; fromCharacter?: string; needsTransfer: boolean }[]
@@ -49,7 +51,7 @@ async function preflight(
     steps.some((s) => s.move && !op.vaultMoves?.includes(s.move) && !op.automaticMoves?.includes(s.move))
   )
     return 'Vault move requires an approved collection.'
-  const live = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 305])
+  const live = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts, Component.ItemSockets])
   const destination = op.selection.slot
   if (destination && op.sources?.slot !== JSON.stringify(requireLoadout(live, characterId, destination)))
     return 'Destination changed before vaulting. Preview again.'
@@ -92,7 +94,7 @@ export async function equipBuild(
     snapshot ??
     (await client.profile<GearProfile>(
       membership,
-      journal?.data.makeRoom ? [...inventoryComponents, 206] : inventoryComponents,
+      journal?.data.makeRoom ? [...inventoryComponents, Component.CharacterLoadouts] : inventoryComponents,
       'approval',
     ))
   const character = requireCharacter(profile, characterId)
@@ -200,7 +202,7 @@ export async function equipBuild(
       {
         membershipId: membership.membershipId,
         selection: { characterId, itemIds, sockets: [], overwrite: false },
-        expiresAt: Date.now() + 60000,
+        expiresAt: Date.now() + MINUTE_MS,
         writes: {},
       },
       { storePlan: async () => {}, getPlan: async () => undefined },
@@ -239,7 +241,11 @@ export async function equipBuild(
     // Keep a full reconciliation barrier for deposits and cross-character hops.
     const withdrawalsOnly = transfers.every((t) => t.to === characterId && log.data.writes[`transfer:${t.itemId}`] === 'accepted')
     if ((log.data.batchId || log.data.makeRoom) && transfers.length && !withdrawalsOnly) {
-      const updated = await client.profile<GearProfile>(membership, [...inventoryComponents, 206, 305])
+      const updated = await client.profile<GearProfile>(membership, [
+        ...inventoryComponents,
+        Component.CharacterLoadouts,
+        Component.ItemSockets,
+      ])
       const after = listOwned(updated)
       const pending = (reason: string) => ({ complete: false, pending: true, plan, transfers, reason })
       for (const move of vaultMoves) {
@@ -272,7 +278,10 @@ export async function equipBuild(
       const rest = await sendEquipment(client, membership, characterId, working, [], log)
       return { ...rest, plan, transfers, results: [...result.results, ...rest.results] }
     }
-    const after = await client.profile<GearProfile>(membership, log.data.batchId ? [...inventoryComponents, 206, 305] : inventoryComponents)
+    const after = await client.profile<GearProfile>(
+      membership,
+      log.data.batchId ? [...inventoryComponents, Component.CharacterLoadouts, Component.ItemSockets] : inventoryComponents,
+    )
     const slots = observation(after, characterId).slots
     if (!release.every((id) => slots[plan.find((p) => p.itemId === id)!.slot] === id))
       return {

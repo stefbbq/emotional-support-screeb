@@ -1,4 +1,8 @@
-const retentionMs = 7 * 24 * 60 * 60_000
+import { DAY_MS } from '../../shared/time.ts'
+
+const RETENTION_DAYS = 7
+const retentionMs = RETENTION_DAYS * DAY_MS
+const MAX_SEEN_IDS = 12_000
 
 export type LootState = {
   expiresAt: number
@@ -27,7 +31,7 @@ export function checkpoint(owned: ReadonlyMap<string, unknown>, old: LootState |
     ? {
         expiresAt: now + retentionMs,
         checkedAt: now,
-        seen: [...[...seen].filter((id) => !owned.has(id)), ...owned.keys()].slice(-12_000),
+        seen: [...[...seen].filter((id) => !owned.has(id)), ...owned.keys()].slice(-MAX_SEEN_IDS),
         firstSeen,
       }
     : undefined

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { Component } from '../../domain/components.ts'
 import { handler, publishCatalog } from './catalog.ts'
 import type { BungieClient } from '../../domain/game.ts'
 import { customizeSlot, runBuild, saveSlot, verifyOperation } from '../../application/execution/builds.ts'
@@ -124,7 +125,7 @@ export function handlers(
 
   const getCharacters = handler({ membershipId }, ({ membershipId }) =>
     respond(async () => {
-      const profile = await client.profile<Profile>(await client.membership(membershipId), [200])
+      const profile = await client.profile<Profile>(await client.membership(membershipId), [Component.Characters])
       return Object.values(profile.characters?.data ?? {}).map(({ characterId, classType, light, dateLastPlayed }) => ({
         characterId,
         classType,
@@ -147,7 +148,12 @@ export function handlers(
 
   const getProgress = handler({ membershipId, characterId, ...page }, (args) =>
     respond(async () => {
-      const profile = await client.profile<Profile>(await client.membership(args.membershipId), [200, 201, 202, 301])
+      const profile = await client.profile<Profile>(await client.membership(args.membershipId), [
+        Component.Characters,
+        Component.CharacterInventories,
+        Component.CharacterProgressions,
+        Component.ItemObjectives,
+      ])
       requireCharacter(profile, args.characterId)
       return questPage(client, profile, args)
     }),
@@ -193,7 +199,7 @@ export function handlers(
         const component = { vault: 102, inventory: 201, equipped: 205 }[args.location]
         const profile = await reader.profile<Profile>(
           await client.membership(args.membershipId),
-          args.location === 'vault' && args.slot ? inventoryComponents : [200, component],
+          args.location === 'vault' && args.slot ? inventoryComponents : [Component.Characters, component],
           'observe',
         )
         if (args.characterId) requireCharacter(profile, args.characterId)
@@ -243,10 +249,10 @@ export function handlers(
         const member = await browse.membership(args.membershipId)
         const profile = await browse.profile<GearProfile>(member, [
           ...inventoryComponents,
-          ...(args.inLoadout != null ? [206] : []),
+          ...(args.inLoadout != null ? [Component.CharacterLoadouts] : []),
           300,
-          ...(args.minStats ? [304] : []),
-          ...(args.perk || args.wishlistOnly ? [305, 310] : []),
+          ...(args.minStats ? [Component.ItemStats] : []),
+          ...(args.perk || args.wishlistOnly ? [Component.ItemSockets, Component.ItemReusablePlugs] : []),
         ])
         return searchInventory(browse, profile, args, member.membershipId)
       }),

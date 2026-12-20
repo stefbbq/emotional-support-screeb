@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto'
 
+import {
+  HTTP_BAD_REQUEST,
+  HTTP_FORBIDDEN,
+  HTTP_METHOD_NOT_ALLOWED,
+  HTTP_SERVICE_UNAVAILABLE,
+  HTTP_UNAUTHORIZED,
+} from '../../shared/http.ts'
 import { type QueueFeed, opsPaths, reportRanges } from '../../application/ops/contracts.ts'
 import { type QueueMetrics, emptyMetrics, mergeMetrics, report } from '../../application/queue/metrics.ts'
 import { reportPrefix } from '../../infrastructure/storage/metrics.ts'
@@ -19,20 +26,20 @@ export async function dashboardData(
   authorized: (account: SiteAccount) => Promise<boolean>,
   usage: (days: number) => Promise<unknown>,
 ) {
-  if (request.method !== 'GET') return error(405)
+  if (request.method !== 'GET') return error(HTTP_METHOD_NOT_ALLOWED)
   const origin = request.headers.get('Origin')
-  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return error(403)
+  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return error(HTTP_FORBIDDEN)
   const account = await readSiteAccount(request, env)
-  if (!account?.primaryMembershipId || !/^\d{1,20}$/.test(account.primaryMembershipId)) return error(401)
+  if (!account?.primaryMembershipId || !/^\d{1,20}$/.test(account.primaryMembershipId)) return error(HTTP_UNAUTHORIZED)
   try {
     const digest = createHash('sha256').update(account.primaryMembershipId).digest('hex')
-    if ((await env.OAUTH_KV.get('ops:dashboard:owner:v1')) !== digest) return error(403)
-    if (!(await authorized(account))) return error(401)
+    if ((await env.OAUTH_KV.get('ops:dashboard:owner:v1')) !== digest) return error(HTTP_FORBIDDEN)
+    if (!(await authorized(account))) return error(HTTP_UNAUTHORIZED)
 
     const url = new URL(request.url)
     if (url.pathname === opsPaths.usage) {
       const days = Number(url.searchParams.get('days') ?? '14')
-      if (!reportRanges.some((range) => range === days)) return error(400)
+      if (!reportRanges.some((range) => range === days)) return error(HTTP_BAD_REQUEST)
       return Response.json(await usage(days), { headers })
     }
     // The request can never select a KV key. A single bulk read covers all UI ranges.
@@ -48,6 +55,6 @@ export async function dashboardData(
     })
     return Response.json({ asOf: new Date(now).toISOString(), days } satisfies QueueFeed, { headers })
   } catch {
-    return error(503)
+    return error(HTTP_SERVICE_UNAVAILABLE)
   }
 }

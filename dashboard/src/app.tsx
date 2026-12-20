@@ -10,6 +10,8 @@ import { type Feed, aggregate, dateLabel, example } from './model.ts'
 import { Queue } from './pages/Queue'
 import { Usage } from './pages/Usage'
 
+const REFRESH_INTERVAL_MS = 120_000
+
 export default function App() {
   const [place, go] = createPlace()
   const [feed, setFeed] = createSignal<Feed>()
@@ -44,7 +46,7 @@ export default function App() {
     const update = () => {
       if (!document.hidden && (status() === 'ready' || status() === 'error')) void refresh()
     }
-    const timer = setInterval(update, 120000)
+    const timer = setInterval(update, REFRESH_INTERVAL_MS)
     document.addEventListener('visibilitychange', update)
     onCleanup(() => {
       clearInterval(timer)

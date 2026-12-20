@@ -1,4 +1,5 @@
 import { type BungieSecrets, LiveBungieClient, exchangeBungieToken } from '../../infrastructure/bungie/bungie.ts'
+import { SECOND_MS } from '../../shared/time.ts'
 
 const stateCookie = '__Host-screeb-signin'
 const sessionCookie = '__Host-screeb-setup'
@@ -38,7 +39,7 @@ function cookieContext(env: OnboardingEnv, name: string) {
 
 async function seal(env: OnboardingEnv, purpose: string, value: string, maxAge: number) {
   const iv = crypto.getRandomValues(new Uint8Array(12))
-  const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * 1000 }))
+  const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * SECOND_MS }))
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: cookieContext(env, purpose) },
     await sessionKey(env),

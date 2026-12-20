@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 
+import { HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { Refusal } from '../shared/refusal.ts'
 import { ProposalCache } from '../infrastructure/cache/proposals.ts'
 import {
@@ -223,9 +224,9 @@ export abstract class PlayerBase<
   async serveMcp(request: Request, grant: McpGrant) {
     const accessToken = 'accessToken' in grant.credential ? grant.credential.accessToken : undefined
     const review = 'review' in grant.credential ? grant.credential.review : null
-    if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: 401 })
+    if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: HTTP_UNAUTHORIZED })
     const { canWrite, authorizedAt: since } = grant
-    if (!(await this.authorized(since))) return new Response('Connection revoked', { status: 401 })
+    if (!(await this.authorized(since))) return new Response('Connection revoked', { status: HTTP_UNAUTHORIZED })
     const expires = since + grantLifetimeSeconds * 1000
     if (review && !(await this.ctx.storage.get('reviewExpires'))) {
       await this.ctx.storage.transaction(async (tx) => {

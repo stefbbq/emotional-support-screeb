@@ -1,3 +1,4 @@
+import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNSUPPORTED_MEDIA_TYPE } from '../../shared/http.ts'
 import type { BatchTools, receipt } from '../../application/queue/batch.ts'
 
 // The installed SDK implements the 2025 handshake. Adapt only the stateless
@@ -104,9 +105,10 @@ export async function handleMcp(
     !(typeof rpc?.method === 'string' && rpc.method.startsWith('tasks/'))
   )
     return dispatch(request, false, rpc)
-  const json = (body: object, status = 200) =>
+  const json = (body: object, status = HTTP_OK) =>
     Response.json({ jsonrpc: '2.0', id: rpc?.id ?? null, ...body }, { status, headers: { 'Cache-Control': 'no-store' } })
-  const fail = (code: number, message: string, status = 400, data?: unknown) => json({ error: { code, message, data } }, status)
+  const fail = (code: number, message: string, status = HTTP_BAD_REQUEST, data?: unknown) =>
+    json({ error: { code, message, data } }, status)
   if (!rpc || rpc.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof rpc.id) || typeof rpc.method !== 'string')
     return fail(-32600, 'Invalid request')
   const { method, params } = rpc
@@ -121,15 +123,17 @@ export async function handleMcp(
     decodeName(headers.get('mcp-name')) !== name
   )
     return fail(-32020, 'Missing or inconsistent MCP request headers')
-  if (version !== revision) return fail(-32022, 'Unsupported protocol version', 400, { supported: versions, requested: version })
-  if (!headers.get('content-type')?.toLowerCase().startsWith('application/json')) return fail(-32600, 'Expected JSON', 415)
+  if (version !== revision)
+    return fail(-32022, 'Unsupported protocol version', HTTP_BAD_REQUEST, { supported: versions, requested: version })
+  if (!headers.get('content-type')?.toLowerCase().startsWith('application/json'))
+    return fail(-32600, 'Expected JSON', HTTP_UNSUPPORTED_MEDIA_TYPE)
   const capabilities = meta[`${prefix}clientCapabilities`] as
     { extensions?: Record<string, unknown>; elicitation?: { form?: unknown } } | undefined
   const forms = !!capabilities?.elicitation?.form
   const support = capabilities?.extensions?.[extension]
   const native = !!support && typeof support === 'object' && !Array.isArray(support)
   if (taskMethod) {
-    if (!native) return fail(-32021, 'Missing required client capability', 400, { required: extension })
+    if (!native) return fail(-32021, 'Missing required client capability', HTTP_BAD_REQUEST, { required: extension })
     if (!canWrite || typeof name !== 'string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(-32602, 'Unknown task')
     if (method === 'tasks/update') {
       const response = params?.inputResponses?.[`queue-${name}`]
@@ -159,7 +163,7 @@ export async function handleMcp(
     if (!outcome) return fail(-32602, 'Unknown or expired task')
     return json({ result: method === 'tasks/cancel' ? { resultType: 'complete' } : taskResult(outcome, review, false, forms) })
   }
-  if (!['server/discover', 'ping', 'tools/call', 'tools/list'].includes(method)) return fail(-32601, 'Method not found', 404)
+  if (!['server/discover', 'ping', 'tools/call', 'tools/list'].includes(method)) return fail(-32601, 'Method not found', HTTP_NOT_FOUND)
   const discover = method === 'server/discover'
   const message = discover
     ? {

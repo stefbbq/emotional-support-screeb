@@ -1,4 +1,5 @@
 import type { LoadoutPresets } from '../game.ts'
+import { NO_UNIQUE_LABEL_HASH } from '../equipment/limits.ts'
 import { type Loadout, occupied } from '../inventory/inventory.ts'
 
 export type Appearance = {
@@ -13,12 +14,15 @@ export type PresetIds = {
   iconHash: number
 }
 
+const LOADOUT_SLOTS = 20
+const LOADOUT_COLUMNS = 4
+
 // Optional organization for the first 20 slots. A preset name does not prove
 // which subclass was saved. This helper only labels positions the API returned.
 export function elementPosition(slot: number) {
-  if (!Number.isInteger(slot) || slot < 1 || slot > 20) return
-  const row = Math.floor((slot - 1) / 4),
-    column = (slot - 1) % 4
+  if (!Number.isInteger(slot) || slot < 1 || slot > LOADOUT_SLOTS) return
+  const row = Math.floor((slot - 1) / LOADOUT_COLUMNS),
+    column = (slot - 1) % LOADOUT_COLUMNS
   return {
     row: row + 1,
     column: column + 1,
@@ -107,7 +111,7 @@ export function describeStyle(ids: PresetIds) {
 }
 export function presetMenu(p: LoadoutPresets) {
   const options = (values: number[], labels: Record<number, string>) =>
-    values.filter((v) => v && v !== 2166136261).map((hash) => ({ hash, label: labels[hash] ?? String(hash) }))
+    values.filter((v) => v && v !== NO_UNIQUE_LABEL_HASH).map((hash) => ({ hash, label: labels[hash] ?? String(hash) }))
   return {
     names: options(p.loadoutNameHashes, names),
     colors: options(p.loadoutColorHashes, colors),

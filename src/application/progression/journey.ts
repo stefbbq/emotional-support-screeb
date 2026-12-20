@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { classes, itemDefinition, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { type Milestone, type Profile, activeSteps, counts, questPage, rankProgress } from './progress.ts'
@@ -183,7 +184,12 @@ export function journal(profile: Profile, args: Filter, data = catalog) {
 
 export async function readJournal(client: BungieClient, member: Membership, args: Filter, sample?: Catalog) {
   const [profile, version] = await Promise.all([
-    client.profile<Profile>(member, args.kind === 'collection' ? [200, 800] : [200, 700, 900]),
+    client.profile<Profile>(
+      member,
+      args.kind === 'collection'
+        ? [Component.Characters, Component.Collectibles]
+        : [Component.Characters, Component.PresentationNodes, Component.Records],
+    ),
     client.catalogVersion(),
   ])
   const result = journal(profile, args.expiringOnly && args.kind === 'title' ? { ...args, kind: 'triumph' } : args, sample)
@@ -192,7 +198,12 @@ export async function readJournal(client: BungieClient, member: Membership, args
 }
 
 export async function questPath(client: BungieClient, member: Membership, args: Page & { hash?: number }) {
-  const profile = await client.profile<Profile>(member, [200, 201, 202, 301])
+  const profile = await client.profile<Profile>(member, [
+    Component.Characters,
+    Component.CharacterInventories,
+    Component.CharacterProgressions,
+    Component.ItemObjectives,
+  ])
   const characterId = character(profile, args)
   if (!args.hash && !args.query) return { characterId, ...(await questPage(client, profile, { ...args, characterId })) }
   const { steps: active } = activeSteps(profile, { characterId })
@@ -252,7 +263,15 @@ export async function questPath(client: BungieClient, member: Membership, args: 
 
 export async function weekly(client: BungieClient, member: Membership, args: Page, sample?: Catalog) {
   const [profile, rotation, version] = await Promise.all([
-    client.profile<Profile>(member, [100, 200, 201, 202, 301, 700, 900]),
+    client.profile<Profile>(member, [
+      Component.Profiles,
+      Component.Characters,
+      Component.CharacterInventories,
+      Component.CharacterProgressions,
+      Component.ItemObjectives,
+      Component.PresentationNodes,
+      Component.Records,
+    ]),
     client.request<Record<string, Milestone>>('/Destiny2/Milestones/', undefined, false).catch(() => undefined),
     client.catalogVersion(),
   ])

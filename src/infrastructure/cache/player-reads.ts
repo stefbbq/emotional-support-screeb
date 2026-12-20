@@ -1,6 +1,10 @@
+import { Component } from '../../domain/components.ts'
 import { type Write, actions, asWrite, changedBy } from '../../domain/actions.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership, PendingProfile, composeClient } from '../../domain/game.ts'
 import { type GearProfile, gearSlots, listOwned } from '../../domain/inventory/inventory.ts'
+
+const IN_FLIGHT_TTL_MS = 5_000
+const WRITE_FENCE_MS = 90_000
 
 type ExpectedLocation = { character?: string; equipped?: boolean; until: number }
 type Evidence = {
@@ -10,6 +14,13 @@ type Evidence = {
   changedAt?: Partial<Record<'inventory' | 'equipment' | 'loadouts' | 'sockets', number>>
   expiresAt: number
 }
+const INVENTORY_AND_GEAR_COMPONENTS: number[] = [
+  Component.ProfileInventories,
+  Component.CharacterInventories,
+  Component.CharacterEquipment,
+  Component.CharacterLoadouts,
+]
+
 export type EvidenceStore = {
   update(key: string, reduce: (old?: Evidence) => Evidence): Promise<Evidence>
 }
@@ -39,7 +50,7 @@ export function playerReads(now = Date.now) {
         await wait
         return read(key, fetch, complete)
       }
-      const expires = now() + 5000
+      const expires = now() + IN_FLIGHT_TTL_MS
       const load = fetch()
         .then((value) => {
           if (epoch === generation && expires > now() && complete(value)) {
@@ -145,26 +156,34 @@ export function profileReaders(
     member = m
     const [read, probe] = await Promise.all([
       base.profile<GearProfile>(m, components),
-      intent === 'approval' && components.includes(205) ? base.profile<GearProfile>(m, [200, 205]) : undefined,
+      intent === 'approval' && components.includes(Component.CharacterEquipment)
+        ? base.profile<GearProfile>(m, [Component.Characters, Component.CharacterEquipment])
+        : undefined,
     ])
-    if (intent === 'observe' || !components.some((c) => [102, 201, 205, 206].includes(c))) return read as T
+    if (intent === 'observe' || !components.some((c) => INVENTORY_AND_GEAR_COMPONENTS.includes(c))) return read as T
     const time = Date.parse(read.responseMintedTimestamp ?? '')
-    const gear = components.includes(205) ? equipped(read) : undefined
+    const gear = components.includes(Component.CharacterEquipment) ? equipped(read) : undefined
     // Different component sets are cached independently upstream. Compare
     // gear when the snapshots disagree, never advance a global floor on GET.
     const old = await update(m, (prior) => {
-      if (!prior.expected || !gear || !components.includes(201) || !components.includes(102)) return prior
+      if (
+        !prior.expected ||
+        !gear ||
+        !components.includes(Component.CharacterInventories) ||
+        !components.includes(Component.ProfileInventories)
+      )
+        return prior
       const expected = reconcile(prior.expected, read, now())
       if (expected && Object.keys(expected).length === Object.keys(prior.expected).length) return prior
       return { ...prior, expected }
     })
-    const inventory = components.includes(102) || components.includes(201)
+    const inventory = components.includes(Component.ProfileInventories) || components.includes(Component.CharacterInventories)
     const writes = old.changedAt ?? {}
     const lastWrite = Math.max(
       inventory ? (writes.inventory ?? 0) : 0,
-      components.includes(205) || inventory ? (writes.equipment ?? 0) : 0,
-      components.includes(206) ? (writes.loadouts ?? 0) : 0,
-      components.includes(305) ? (writes.sockets ?? 0) : 0,
+      components.includes(Component.CharacterEquipment) || inventory ? (writes.equipment ?? 0) : 0,
+      components.includes(Component.CharacterLoadouts) ? (writes.loadouts ?? 0) : 0,
+      components.includes(Component.ItemSockets) ? (writes.sockets ?? 0) : 0,
     )
     const details = {
       observed: read.responseMintedTimestamp,
@@ -183,7 +202,7 @@ export function profileReaders(
       throw new PendingProfile('Waiting for recent transfers or equipment to appear before planning moves.', details)
     // Slot readback and per-operation equipment checks have their own
     // expected contents. Only preflight and inventory moves need this fence.
-    if ((inventory || intent === 'approval') && lastWrite && time < lastWrite && now() - lastWrite < 90000)
+    if ((inventory || intent === 'approval') && lastWrite && time < lastWrite && now() - lastWrite < WRITE_FENCE_MS)
       throw new PendingProfile('The inventory snapshot predates a submitted change.', details)
     return read as T
   }
@@ -198,7 +217,7 @@ export function profileReaders(
       cache.begin()
       const target = member
       const at = now()
-      const changes = predict(asWrite(path, body), at + 90000)
+      const changes = predict(asWrite(path, body), at + WRITE_FENCE_MS)
       const record = async () => {
         if (!target) return
         const kind = changedBy(path)

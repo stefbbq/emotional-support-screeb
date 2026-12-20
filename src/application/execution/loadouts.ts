@@ -1,9 +1,12 @@
+import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
 import { type GearProfile, itemDefinition, occupied, requireLoadout } from '../../domain/inventory/inventory.ts'
 import { type Journal, type Operation, dispatch } from './operations.ts'
 import { catalogName } from '../../domain/inventory/catalog.ts'
 import { chooseStyle, describeStyle, elementOf } from '../../domain/loadouts/style.ts'
+
+const POLL_WAITS_MS = [0, 650, 1_700]
 
 export * from '../../domain/loadouts/style.ts'
 
@@ -111,10 +114,10 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
   }
   let observed: ReturnType<typeof freshness> | undefined
   let reason = 'Slot update has not appeared yet.'
-  for (const wait of poll ? [0, 650, 1700] : [0]) {
+  for (const wait of poll ? POLL_WAITS_MS : [0]) {
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
     try {
-      const profile = await client.profile<GearProfile>(member, [200, 206])
+      const profile = await client.profile<GearProfile>(member, [Component.Characters, Component.CharacterLoadouts])
       observed = freshness(profile, op)
       if (observed.freshness === 'stale') {
         reason = 'The profile predates the change.'
@@ -164,7 +167,7 @@ export async function customize(client: BungieClient, member: Membership, journa
   if (!slot || !appearance || ![appearance.name, appearance.color, appearance.icon].some(Boolean))
     throw new Error('Choose a name, color or icon.')
   if (op.writes.save) return verifyLoadout(client, member, journal)
-  const read = () => client.profile<GearProfile>(member, [200, 206])
+  const read = () => client.profile<GearProfile>(member, [Component.Characters, Component.CharacterLoadouts])
   const profile = await read()
   const row = requireLoadout(profile, characterId, slot)
   if (!occupied(row)) throw new Error('This slot is empty or has not refreshed yet. No change sent.')

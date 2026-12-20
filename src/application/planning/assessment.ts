@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import {
   type GearProfile,
@@ -25,7 +26,14 @@ export async function evaluateLoot(
     offset: number
   },
 ) {
-  const profile = await client.profile<GearProfile>(member, [...inventoryComponents, 206, 300, 304, 305, 310])
+  const profile = await client.profile<GearProfile>(member, [
+    ...inventoryComponents,
+    Component.CharacterLoadouts,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+    Component.ItemReusablePlugs,
+  ])
   const { rows, coverage, owned } = await inventory(client, profile, {})
   const target = args.itemId && owned.get(args.itemId)
   if (args.itemId && !target) throw Error('Item was not found in the returned inventory.')
@@ -150,7 +158,14 @@ export async function evaluateLoot(
 }
 
 export async function auditLoadouts(client: BungieClient, member: Membership, characterId: string) {
-  const profile = await client.profile<GearProfile>(member, [...inventoryComponents, 206, 300, 304, 305, 310])
+  const profile = await client.profile<GearProfile>(member, [
+    ...inventoryComponents,
+    Component.CharacterLoadouts,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+    Component.ItemReusablePlugs,
+  ])
   requireCharacter(profile, characterId)
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts
   if (!saved) throw Error('Saved loadouts unavailable.')

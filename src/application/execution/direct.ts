@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { completeGear } from '../planning/replacements.ts'
 import { releaseSources, simulateSwaps } from './swaps.ts'
@@ -29,7 +30,7 @@ export async function transferOne(
   args: Target & { itemId: string; toVault: boolean; makeRoom?: boolean },
 ) {
   const membership = await client.membership(args.membershipId)
-  const read = () => client.profile<GearProfile>(membership, [...inventoryComponents, 206], 'approval')
+  const read = () => client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   const profile = await read()
   requireCharacter(profile, args.characterId)
   const items = args.toVault ? profile.characterInventories?.data?.[args.characterId]?.items : profile.profileInventory?.data?.items
@@ -109,7 +110,7 @@ async function prepareGear(client: BungieClient, member: Membership, journal: Jo
   if (!simulated.changes.length) return { profile, plan }
   const check = await equipBuild(client, member, characterId, plan.itemIds, true, draft, journal)
   if (!check.ready || preview) return { profile, plan, issue: { ...check, sourceChanges: simulated.changes } }
-  const read = () => client.profile<GearProfile>(member, [...inventoryComponents, 206], 'approval')
+  const read = () => client.profile<GearProfile>(member, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   const issue = await releaseSources(client, member, simulated.changes, journal, read)
   if (issue) return { profile, plan, issue }
   const fresh = await read(),
@@ -134,7 +135,7 @@ export async function equipCarried(client: BungieClient, state: OperationStorage
 
 export async function equipSlot(client: BungieClient, state: OperationStorage, args: Target & { slot: number }) {
   const membership = await client.membership(args.membershipId)
-  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 206], 'approval')
+  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   if (!occupied(requireLoadout(profile, args.characterId, args.slot))) throw new Error('That loadout slot is empty.')
   const itemIds = requireLoadout(profile, args.characterId, args.slot)
     .items.map((i) => i.itemInstanceId)
@@ -174,7 +175,7 @@ export async function equipSlot(client: BungieClient, state: OperationStorage, a
     if (plan.vaultMoves?.length || op.automaticMoves?.length || plan.plan.some((r) => r.needsTransfer && r.fromCharacter)) {
       const staged = await equipBuild(client, membership, args.characterId, itemIds, false, prepared.profile, journal, undefined, true)
       if (!staged.complete) return staged
-      const fresh = await client.profile<GearProfile>(membership, [200, 206])
+      const fresh = await client.profile<GearProfile>(membership, [Component.Characters, Component.CharacterLoadouts])
       if (JSON.stringify(requireLoadout(fresh, args.characterId, args.slot)) !== row)
         throw new Error('The saved loadout changed during transfers. Check the slot again.')
     }
@@ -188,7 +189,7 @@ export async function equipSlot(client: BungieClient, state: OperationStorage, a
         loadoutIndex: args.slot - 1,
       },
     })
-  const live = await client.profile<GearProfile>(membership, [200, 205])
+  const live = await client.profile<GearProfile>(membership, [Component.Characters, Component.CharacterEquipment])
   const verified = await checkEquipped(client, membership, live, args.characterId, { itemIds })
   if (!verified.matches) return { status: 'pending', operationId: journal.id, verification: verified }
   journal.data.completed = true
@@ -230,7 +231,7 @@ export async function equipSelection(
     Object.assign(journal.data, { completed: false, equips: [], writes: {}, automaticMoves: [], vaulted: [], gearPlan: undefined })
   }
   journal.data.makeRoom = true
-  const snapshot = await client.profile<GearProfile>(membership, [...inventoryComponents, 206], 'approval')
+  const snapshot = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   const { profile, plan, issue } = await prepareGear(client, membership, journal, snapshot, args.preview)
   const equipped = new Set(profile.characterEquipment?.data?.[args.characterId]?.items.map((i) => i.itemInstanceId))
   const summary = {
@@ -241,7 +242,7 @@ export async function equipSelection(
   if (issue) return { ...summary, ...issue }
   const applied = await equipBuild(client, membership, args.characterId, plan.itemIds, args.preview, profile, journal)
   if (applied.complete) {
-    const live = await client.profile<GearProfile>(membership, [200, 205])
+    const live = await client.profile<GearProfile>(membership, [Component.Characters, Component.CharacterEquipment])
     const verification = await checkEquipped(client, membership, live, args.characterId, plan)
     if (!verification.matches)
       return {

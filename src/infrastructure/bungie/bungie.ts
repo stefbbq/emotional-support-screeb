@@ -1,3 +1,4 @@
+import { HTTP_SERVER_ERROR, HTTP_TOO_MANY_REQUESTS, HTTP_UNAUTHORIZED } from '../../shared/http.ts'
 import {
   type BungieAccount,
   BungieRejection,
@@ -7,6 +8,14 @@ import {
   type LoadoutPresets,
   type Membership,
 } from '../../domain/game.ts'
+import { MINUTE_MS, SECOND_MS } from '../../shared/time.ts'
+
+const REQUEST_TIMEOUT_MS = 12_000
+const DEFINITION_TTL_MS = 900_000
+const MIN_THROTTLE_WAIT_MS = 550
+
+const BUNGIE_SUCCESS_CODE = 1
+const DEFINITION_CACHE_LIMIT = 512
 
 // Memberships rarely change. A caller may keep them across requests for one grant.
 export type AccountCache = {
@@ -41,7 +50,7 @@ export async function exchangeBungieToken(env: BungieSecrets, fields: Record<str
       'X-API-Key': env.BUNGIE_API_KEY,
     },
     body: new URLSearchParams(fields),
-    signal: AbortSignal.timeout(12_000),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   })
   const data = await response.json<{
     access_token?: string
@@ -57,7 +66,7 @@ export async function exchangeBungieToken(env: BungieSecrets, fields: Record<str
   return {
     membershipId: data.membership_id,
     accessToken: data.access_token,
-    accessExpiresAt: Date.now() + data.expires_in * 1000,
+    accessExpiresAt: Date.now() + data.expires_in * SECOND_MS,
     refreshToken: data.refresh_token,
   }
 }
@@ -118,8 +127,8 @@ export abstract class BungieClient {
         .then((value) => {
           if (value && version !== 'unknown') {
             this.definitionCache.delete(key)
-            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 })
-            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!)
+            this.definitionCache.set(key, { value, expiresAt: Date.now() + DEFINITION_TTL_MS })
+            if (this.definitionCache.size > DEFINITION_CACHE_LIMIT) this.definitionCache.delete(this.definitionCache.keys().next().value!)
           }
           return value
         })
@@ -154,7 +163,7 @@ export class LiveBungieClient extends BungieClient {
       if (manifest?.version) {
         if (manifest.version !== this.shared.manifest?.version) delete this.shared.presets
         this.shared.manifest = manifest
-        this.shared.expires = Date.now() + 60000
+        this.shared.expires = Date.now() + MINUTE_MS
       }
       return manifest
     }))
@@ -201,19 +210,20 @@ export class LiveBungieClient extends BungieClient {
         ...(body && { 'Content-Type': 'application/json' }),
       },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(12_000),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     })
     const data = await response
       .json<{ Response: T; ErrorCode: number; ErrorStatus: string; ThrottleSeconds?: number }>()
       .catch(() => undefined)
-    if (response.status === 401) throw new Error('Bungie declined account access. Reconnect this MCP.')
+    if (response.status === HTTP_UNAUTHORIZED) throw new Error('Bungie declined account access. Reconnect this MCP.')
     if (!response.ok || data?.ErrorCode !== 1) {
       const message = `Bungie returned ${data?.ErrorStatus || response.status} (${data?.ErrorCode ?? response.status}).`
-      if (response.status === 429 || data?.ErrorStatus === 'PerEndpointRequestThrottleExceeded') {
+      if (response.status === HTTP_TOO_MANY_REQUESTS || data?.ErrorStatus === 'PerEndpointRequestThrottleExceeded') {
         const seconds = Number(response.headers.get('Retry-After')) || data?.ThrottleSeconds || 1
-        throw new BungieThrottle(message, Math.max(550, seconds * 1000))
+        throw new BungieThrottle(message, Math.max(MIN_THROTTLE_WAIT_MS, seconds * SECOND_MS))
       }
-      if (data?.ErrorCode && data.ErrorCode !== 1 && response.status < 500) throw new BungieRejection(message, data.ErrorCode)
+      if (data?.ErrorCode && data.ErrorCode !== BUNGIE_SUCCESS_CODE && response.status < HTTP_SERVER_ERROR)
+        throw new BungieRejection(message, data.ErrorCode)
       throw new Error(message)
     }
     return data.Response
@@ -228,7 +238,7 @@ export class LiveBungieClient extends BungieClient {
     if (this.shared.presets && this.shared.manifest === manifest) return this.shared.presets
     const path = manifest.jsonWorldComponentContentPaths.en.DestinyLoadoutConstantsDefinition
     if (!path?.startsWith('/common/destiny2_content/')) throw new Error('Loadout presets are unavailable.')
-    const response = await fetch(`${BUNGIE_ORIGIN}${path}`, { redirect: 'error', signal: AbortSignal.timeout(12_000) })
+    const response = await fetch(`${BUNGIE_ORIGIN}${path}`, { redirect: 'error', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
     if (!response.ok) throw new Error('Could not read loadout presets from Bungie.')
     const rows = Object.values(await response.json<Record<string, LoadoutPresets>>())
     const presets = rows.find((row) => row.loadoutNameHashes?.length && row.loadoutColorHashes?.length && row.loadoutIconHashes?.length)

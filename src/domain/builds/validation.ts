@@ -1,7 +1,9 @@
+const MAX_PREVIEW_BUILDS = 10
+
 // One item per slot and one destination per build. These checks do not need
 // a player profile and must run before fetching definitions or simulating moves.
 export function validateDestinations(builds: readonly { itemIds: string[]; slot?: number; overwrite: boolean }[]) {
-  if (!builds.length || builds.length > 10) throw new Error('Preview one to ten builds.')
+  if (!builds.length || builds.length > MAX_PREVIEW_BUILDS) throw new Error('Preview one to ten builds.')
   const explicit = builds.flatMap((b) => (b.slot ? [b.slot] : []))
   if (new Set(explicit).size !== explicit.length) throw new Error('Choose a different slot for each build.')
   for (const [i, input] of builds.entries()) {

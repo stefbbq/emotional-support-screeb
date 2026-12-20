@@ -1,4 +1,7 @@
 import { type QueueMetrics, emptyMetrics, mergeMetrics, report } from '../../application/queue/metrics.ts'
+import { MINUTE_MS, SECOND_MS } from '../../shared/time.ts'
+
+const ALARM_DELAY_MS = 30_000
 
 export const rollupName = 'ops:queue:v1'
 export const reportPrefix = 'queue:v1:'
@@ -15,7 +18,7 @@ export async function record(storage: DurableObjectStorage, delta: QueueMetrics,
     const expires = (Math.floor(now / day) + 30) * day
     await tx.put(key, { counts, expires, dirty: true })
     const alarm = await tx.getAlarm()
-    if (alarm === null || alarm > now + 30000) await tx.setAlarm(now + 30000)
+    if (alarm === null || alarm > now + ALARM_DELAY_MS) await tx.setAlarm(now + ALARM_DELAY_MS)
   })
 }
 
@@ -27,12 +30,12 @@ export async function publish(storage: DurableObjectStorage, kv: KVNamespace, no
       continue
     }
     next = Math.min(next, row.expires)
-    if (row.dirty && row.expires - now > 60000) {
+    if (row.dirty && row.expires - now > MINUTE_MS) {
       try {
-        await kv.put(key, JSON.stringify(report(row.counts)), { expiration: row.expires / 1000 })
+        await kv.put(key, JSON.stringify(report(row.counts)), { expiration: row.expires / SECOND_MS })
         await storage.put(key, { ...row, dirty: false })
       } catch {
-        next = Math.min(next, now + 60000)
+        next = Math.min(next, now + MINUTE_MS)
       }
     }
   }

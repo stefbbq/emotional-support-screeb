@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { armorMod } from './armor.ts'
 import { energyReport, upgradeQuote } from './energy.ts'
 import { type GearProfile, type ItemDetails, itemDefinition, listOwned } from '../../domain/inventory/inventory.ts'
@@ -152,7 +153,12 @@ export async function assessPiece(
     for (const alt of candidates.slice(0, 4)) {
       const id = alt.itemInstanceId
       const [details, other] = await Promise.all([
-        client.item<ItemDetails>(member, id, [300, 305, 307, 310]),
+        client.item<ItemDetails>(member, id, [
+          Component.ItemInstances,
+          Component.ItemSockets,
+          Component.ItemCommonData,
+          Component.ItemReusablePlugs,
+        ]),
         client.definition(itemDefinition, alt.itemHash),
       ])
       if (!other || details.item?.data?.itemHash !== alt.itemHash) continue

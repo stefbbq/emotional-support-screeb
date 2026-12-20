@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { type BungieClient, PendingProfile } from '../../domain/game.ts'
 import { type GearProfile, inventoryComponents, listOwned, occupied } from '../../domain/inventory/inventory.ts'
 import type { SocketChange } from '../planning/sockets.ts'
@@ -5,6 +6,8 @@ import { applyBuild } from './crafting.ts'
 import { type Appearance, customize, verifyLoadout } from './loadouts.ts'
 import { type OperationStorage, type Selection, operation } from './operations.ts'
 import { type BuildSelection, checkEquipped, saveBuild } from './save.ts'
+
+const RETRY_AFTER_MS = 2_000
 
 // The use cases behind the build and loadout tools a player runs in the foreground. Each resolves the account,
 // finds or opens the plan's journal and hands over to the step that does the work.
@@ -43,7 +46,7 @@ export async function runBuild(client: BungieClient, state: BuildStore, args: Bu
   let slot = args.slot
   if (firstEmpty) {
     if (!preview || slot || overwrite) throw new Error('Resolve the first empty slot in preview, then use that plan ID.')
-    const profile = await client.profile<GearProfile>(member, [200, 206])
+    const profile = await client.profile<GearProfile>(member, [Component.Characters, Component.CharacterLoadouts])
     const recent = ((await state.recentPlans?.()) ?? []).filter(
       (op) =>
         op.membershipId === member.membershipId && op.selection.characterId === characterId && op.writes.save && op.expiresAt > Date.now(),
@@ -102,7 +105,7 @@ export async function runBuild(client: BungieClient, state: BuildStore, args: Bu
         writes: journal.data.writes,
         reason: error.message,
         freshness: error.details,
-        retryAfterMs: 2000,
+        retryAfterMs: RETRY_AFTER_MS,
       }
     return {
       status: 'blocked',

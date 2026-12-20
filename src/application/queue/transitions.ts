@@ -1,6 +1,14 @@
 import type { Operation } from '../execution/operations.ts'
 import type { BatchEntry } from './batch.ts'
 
+const LONG_READ_BUDGET_MS = 330_000
+const SHORT_READ_BUDGET_MS = 90_000
+const IDLE_THRESHOLD_MS = 90_000
+const MAX_WAIT_MS = 8_000
+const BASE_WAIT_MS = 2_000
+const IDLE_WAIT_MS = 12_000
+const MAX_TRANSITION_WAITS = 60
+
 // Extend observation for an older timestamp or a recognized prior socket.
 // A missing acknowledgement or a genuine conflict keeps the usual
 // no-progress budget. The next tick still runs all normal guards.
@@ -9,12 +17,12 @@ export function staleReadBudget(entry: BatchEntry, op: Operation) {
   const prior = Date.parse(entry.freshness?.latest ?? '')
   const write = entry.freshness?.lastWrite ?? op.submittedAt ?? op.lastWriteAt ?? 0
   const stale = Number.isFinite(observed) && (observed < prior || observed < write)
-  if (op.socketHistory && entry.priorSocketRead) return 330000
-  if (!stale) return 90000
+  if (op.socketHistory && entry.priorSocketRead) return LONG_READ_BUDGET_MS
+  if (!stale) return SHORT_READ_BUDGET_MS
   // Once a snapshot was sent, only readback may run, even on lost replies.
-  if (op.writes.save) return 330000
-  if (Object.values(op.writes).includes('sent') || op.equips?.some((a) => a.items.some((i) => i.code !== 1))) return 90000
-  return 330000
+  if (op.writes.save) return LONG_READ_BUDGET_MS
+  if (Object.values(op.writes).includes('sent') || op.equips?.some((a) => a.items.some((i) => i.code !== 1))) return SHORT_READ_BUDGET_MS
+  return LONG_READ_BUDGET_MS
 }
 
 // Transitions are deterministic for a given observation and clock reading.
@@ -29,11 +37,11 @@ export function waiting(entry: BatchEntry, op: Operation, reason: string, ms: nu
     entry.waits = 0
   }
   entry.waits++
-  ms = Math.max(ms, Math.min(8000, 2000 * 2 ** Math.floor((entry.waits - 1) / 3)))
+  ms = Math.max(ms, Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / 3)))
   const idle = now - entry.progressAt!
   const budget = staleReadBudget(entry, op)
-  if (idle >= 90000 && idle < budget) ms = Math.max(ms, 12000)
-  if (idle >= budget || entry.waits > 60) {
+  if (idle >= IDLE_THRESHOLD_MS && idle < budget) ms = Math.max(ms, IDLE_WAIT_MS)
+  if (idle >= budget || entry.waits > MAX_TRANSITION_WAITS) {
     entry.status = 'paused'
     entry.reason = `${reason} No further progress. Check current gear and slot before resuming this collection.`
     return { entry, paused: true as const }

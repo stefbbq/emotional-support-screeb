@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type ItemDetails, itemDefinition, occupied } from '../../domain/inventory/inventory.ts'
 import { elementOf } from '../../domain/loadouts/style.ts'
@@ -47,7 +48,7 @@ async function weaponMods(ctx: Context, m: Membership, id: string, weapons: Cand
     if (exotic(r)) continue
     const itemId = key(r)
     const [item, def] = await Promise.all([
-      ctx.client.item<ItemDetails>(m, itemId, [305, 307, 310]),
+      ctx.client.item<ItemDetails>(m, itemId, [Component.ItemSockets, Component.ItemCommonData, Component.ItemReusablePlugs]),
       ctx.client.definition(itemDefinition, r.itemHash),
     ])
     if (!def || item.item?.data?.itemInstanceId !== itemId) continue
@@ -145,7 +146,11 @@ export async function design(base: BungieClient, m: Membership, characterId: str
       const preview = await planBuildSockets(client, m, characterId, fixed, profile, pins.map(key))
       if (!preview.ready) return fail(preview.problems.map((p) => p.reason).join(' '))
       for (const c of fixed) {
-        const detail = await client.item<ItemDetails>(m, c.itemId, [305, 307, 310])
+        const detail = await client.item<ItemDetails>(m, c.itemId, [
+          Component.ItemSockets,
+          Component.ItemCommonData,
+          Component.ItemReusablePlugs,
+        ])
         const def = await client.definition(itemDefinition, byId.get(c.itemId)!.itemHash)
         if (
           !def ||

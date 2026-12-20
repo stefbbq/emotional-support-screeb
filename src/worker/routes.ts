@@ -1,5 +1,6 @@
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider'
 
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_NOT_FOUND, HTTP_SERVICE_UNAVAILABLE } from '../shared/http.ts'
 import { opsPaths } from '../application/ops/contracts.ts'
 import { BungieGrantExpired } from '../infrastructure/bungie/bungie.ts'
 import { usageName } from '../infrastructure/storage/usage.ts'
@@ -27,23 +28,27 @@ const setup: Handler = async (request, env) => {
 }
 
 const signIn: Handler = async (_request, env, url) => {
-  if (!siteReady(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503)
+  if (!siteReady(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', HTTP_SERVICE_UNAVAILABLE)
   const started = await beginSiteSignIn(env, url.searchParams.get('next') === 'dashboard')
   return redirect(started.url, started.headers)
 }
 
 const signOut: Handler = (request, _env, url) =>
-  request.headers.get('Origin') === url.origin ? redirect('/', clearSiteAccount()) : new Response('Origin not allowed', { status: 403 })
+  request.headers.get('Origin') === url.origin
+    ? redirect('/', clearSiteAccount())
+    : new Response('Origin not allowed', { status: HTTP_FORBIDDEN })
 
 const finishSignIn: Handler = async (request, env, url) => {
   const signedIn = await finishSiteSignIn(request, url, env)
   if (signedIn.status === 'signed-in') return redirect(signedIn.dashboard ? '/dashboard/' : '/setup', signedIn.headers)
   if (signedIn.status === 'cancelled')
-    return noticePage('Sign-in canceled', 'You can restart Bungie sign-in when you’re ready.', 400, {
+    return noticePage('Sign-in canceled', 'You can restart Bungie sign-in when you’re ready.', HTTP_BAD_REQUEST, {
       headers: signedIn.headers,
       siteSignIn: true,
     })
-  return noticePage('Sign-in expired', 'Start again in the same browser to complete your Bungie sign-in.', 400, { siteSignIn: true })
+  return noticePage('Sign-in expired', 'Start again in the same browser to complete your Bungie sign-in.', HTTP_BAD_REQUEST, {
+    siteSignIn: true,
+  })
 }
 
 // Bungie has one registered callback. The state prefix says whether the site or an assistant started the sign-in.
@@ -65,7 +70,7 @@ function interrupted(error: unknown, url: URL) {
   return noticePage(
     'Sign-in interrupted',
     siteSignIn ? 'Try Bungie sign-in again from this browser.' : 'Start sign-in again from your MCP client.',
-    known ? 400 : 503,
+    known ? HTTP_BAD_REQUEST : HTTP_SERVICE_UNAVAILABLE,
     { siteSignIn },
   )
 }
@@ -115,11 +120,11 @@ const routes: Record<string, Route> = {
 export async function browse(request: Request, env: Env) {
   const url = new URL(request.url)
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined
-  if (!route || (route.when && !route.when(env))) return new Response('Not found', { status: 404 })
+  if (!route || (route.when && !route.when(env))) return new Response('Not found', { status: HTTP_NOT_FOUND })
   const handler = request.method === 'GET' ? route.GET : request.method === 'POST' ? route.POST : undefined
   if (!handler)
     return new Response('Method not allowed', {
-      status: 405,
+      status: HTTP_METHOD_NOT_ALLOWED,
       headers: { Allow: [route.GET && 'GET', route.POST && 'POST'].filter(Boolean).join(', ') },
     })
   return handler(request, env, url)

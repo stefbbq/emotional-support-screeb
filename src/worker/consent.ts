@@ -2,13 +2,14 @@ import { Buffer } from 'node:buffer'
 import { timingSafeEqual } from 'node:crypto'
 import { authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider'
 
+import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_SERVICE_UNAVAILABLE } from '../shared/http.ts'
 import { platform } from '../application/usage/calls.ts'
 import { exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
 import { bungieAuthorizeUrl, bungieCallback } from '../interfaces/http/onboarding.ts'
 import { consentPage, noticePage, redirect } from '../interfaces/http/site.ts'
 import { type Env, type Handler, type ReviewGrant, bungieReady, read, reviewEnabled, write } from './env.ts'
 
-const unavailable = () => noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503)
+const unavailable = () => noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', HTTP_SERVICE_UNAVAILABLE)
 
 // An assistant can connect through Bungie or, when a reviewer password is set, through the sandbox.
 export const whenConfigured =
@@ -42,17 +43,17 @@ export async function decideConsent(request: Request, env: Env, url: URL) {
   const oauth = env.OAUTH_PROVIDER
   const body = await request.formData()
   const handle = body.get('handle')
-  if (typeof handle !== 'string') return noticePage('Approval expired', 'Start again from your MCP client.', 400)
+  if (typeof handle !== 'string') return noticePage('Approval expired', 'Start again from your MCP client.', HTTP_BAD_REQUEST)
   if (body.get('decision') === 'deny') {
     const denied = await oauth.denyConsent(request, handle)
     return redirect(denied.redirectTo, denied.headers)
   }
   const review = body.get('decision') === 'review'
   if (!review && body.get('decision') !== 'approve')
-    return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400)
+    return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', HTTP_BAD_REQUEST)
   if (!review && !bungieReady(env)) return unavailable()
   if (review && (request.headers.get('Origin') !== url.origin || !(await reviewLogin(body, env)))) {
-    return noticePage('Reviewer sign-in failed', 'Restart the connection and check the demo credentials.', 403)
+    return noticePage('Reviewer sign-in failed', 'Restart the connection and check the demo credentials.', HTTP_FORBIDDEN)
   }
   const scopes = body.has('allowGear') ? [read, write] : [read]
   const approved = await oauth.approveConsent(request, handle, { scope: scopes })

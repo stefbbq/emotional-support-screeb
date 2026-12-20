@@ -16,6 +16,9 @@ import { phase } from '../../application/queue/transitions.ts'
 import { acceptVaultMoves, admit, approveRun, beginRun } from '../../application/queue/control.ts'
 import { ensureIndex, indexExpiry } from './expiry.ts'
 import { wake } from './alarm.ts'
+import { SECOND_MS } from '../../shared/time.ts'
+
+const RETRY_AFTER_MS = 2_000
 
 const key = 'buildQueue'
 const accessKey = 'buildQueueAccess'
@@ -181,7 +184,7 @@ export class BatchRunner {
       },
       status: async (id, waitSeconds = 0) => {
         // Never wait inside serialize(). Alarms and stop requests need that lock.
-        const deadline = Date.now() + waitSeconds * 1000
+        const deadline = Date.now() + waitSeconds * SECOND_MS
         let version = this.generation
         let b = await get(id)
         await renew(b).catch(() => {})
@@ -251,7 +254,7 @@ export class BatchRunner {
         }
         const result = await previewBatch(client, member, characterId, builds, since, cache, keep, undefined, nextBuilds).catch((error) => {
           if (error instanceof PendingProfile)
-            return { status: 'waiting', reason: error.message, freshness: error.details, retryAfterMs: 2000, snapshotSent: false }
+            return { status: 'waiting', reason: error.message, freshness: error.details, retryAfterMs: RETRY_AFTER_MS, snapshotSent: false }
           if (error instanceof PreviewBlocked) return error
           throw error
         })

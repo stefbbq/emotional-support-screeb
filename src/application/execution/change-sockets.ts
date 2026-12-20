@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership } from '../../domain/game.ts'
@@ -16,6 +17,9 @@ import { type Journal, dispatch } from './operations.ts'
 import { assessPiece } from '../planning/armor-advice.ts'
 import { armorMod } from '../planning/armor.ts'
 import { delay, message } from '../../shared/runtime.ts'
+
+const RETRY_AFTER_MS = 2_000
+const WRITE_SPACING_MS = 550
 
 export function socketKey(change: SocketChange) {
   return `socket:${change.itemId}:${change.socketIndex}`
@@ -91,7 +95,12 @@ export async function planBuildSockets(
       itemIds.map(async (id) => {
         const item =
           equippedDetails(profile, characterId, id, changes, journal) ??
-          (await client.item<ItemDetails>(membership, id, [300, 305, 307, 310]))
+          (await client.item<ItemDetails>(membership, id, [
+            Component.ItemInstances,
+            Component.ItemSockets,
+            Component.ItemCommonData,
+            Component.ItemReusablePlugs,
+          ]))
         const hash = item.item?.data?.itemHash
         const definition = hash ? await client.definition(itemDefinition, hash) : undefined
         return [id, { item, definition }] as const
@@ -369,9 +378,15 @@ export async function setBuildSockets(
   journal?: Journal,
   expected?: Record<string, number>,
 ) {
-  const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 103, 300, 304, 305])
+  const profile = await client.profile<GearProfile>(membership, [
+    ...inventoryComponents,
+    Component.ProfileCurrencies,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+  ])
   const prepared = await planBuildSockets(client, membership, characterId, changes, profile, [], journal)
-  if (prepared.pending.length) return { complete: false, pending: prepared.pending, installed: [], retryAfterMs: 2000 }
+  if (prepared.pending.length) return { complete: false, pending: prepared.pending, installed: [], retryAfterMs: RETRY_AFTER_MS }
   if (preview || !prepared.ready) return { preview, ...prepared, ...(!prepared.ready && { complete: false }) }
   if (expected) {
     const equipped = new Set(profile.characterEquipment?.data?.[characterId]?.items.map((i) => i.itemInstanceId))
@@ -384,7 +399,7 @@ export async function setBuildSockets(
     const check = await planBuildSockets(client, membership, characterId, changes, profile, [], journal)
     journal.data.completed = check.ready && !check.pending.length && check.plan.every((p) => p.alreadyInstalled)
     await journal.persist()
-    if (!journal.data.completed) return { ...result, complete: false, pending: check.pending, retryAfterMs: 2000 }
+    if (!journal.data.completed) return { ...result, complete: false, pending: check.pending, retryAfterMs: RETRY_AFTER_MS }
   }
   return result
 }
@@ -444,7 +459,7 @@ export async function writeBuildSockets(
             confirmed[change.socketIndex]?.plugHash === change.previousPlug &&
             freed.every((p) => confirmed[p.socketIndex]?.plugHash === p.plugHash)
               ? item
-              : await client.item<ItemDetails>(membership, change.itemId, [305, 310])
+              : await client.item<ItemDetails>(membership, change.itemId, [Component.ItemSockets, Component.ItemReusablePlugs])
           const sockets = live.sockets?.data?.sockets
           if (freed.some((p) => sockets?.[p.socketIndex]?.plugHash !== p.plugHash)) {
             deferred.add(change.itemId)
@@ -461,15 +476,16 @@ export async function writeBuildSockets(
             throw new Error('Mod eligibility changed after freeing energy. Inspect the piece before continuing.')
         }
       }
-      nextWriteAt = Date.now() + 550
+      nextWriteAt = Date.now() + WRITE_SPACING_MS
       let response
       try {
         response = await insert(change)
       } catch (error) {
         // This rejection means Bungie did not run the write. A timeout can have an unknown outcome.
-        if (!(error instanceof BungieThrottle) || error.retryAfterMs > 2000 || Date.now() + error.retryAfterMs >= deadline) throw error
+        if (!(error instanceof BungieThrottle) || error.retryAfterMs > RETRY_AFTER_MS || Date.now() + error.retryAfterMs >= deadline)
+          throw error
         await delay(error.retryAfterMs)
-        nextWriteAt = Date.now() + 550
+        nextWriteAt = Date.now() + WRITE_SPACING_MS
         response = await insert(change)
       }
       const updated = response?.item

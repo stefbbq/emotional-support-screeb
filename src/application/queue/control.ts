@@ -2,6 +2,7 @@ import { Refusal } from '../../shared/refusal.ts'
 import type { Operation } from '../execution/operations.ts'
 import { type Action, type Batch, type BatchEntry, receipt } from './batch.ts'
 import { counters } from './metrics.ts'
+import { HOUR_MS } from '../../shared/time.ts'
 
 // The rules for a player's decision about a collection: which decisions the collection's state allows, what
 // approval a run needs, and what starting one changes. They read and change the batch in memory only, so the
@@ -51,7 +52,7 @@ export function beginRun(b: Batch, run: string, now: number) {
   b.finished = undefined
   b.reason = undefined
   b.next = now + 300
-  b.expires = b.started + 60 * 60_000
+  b.expires = b.started + HOUR_MS
   if (b.expires <= now) throw new Refusal('STALE_REVISION', 'Collection expired. Preview a new batch.')
 }
 

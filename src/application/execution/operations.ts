@@ -5,6 +5,8 @@ import { type BungieClient, BungieRejection, BungieThrottle, type Membership } f
 import type { SocketChange } from '../planning/sockets.ts'
 import type { Appearance, PresetIds } from './loadouts.ts'
 
+const JOURNAL_TTL_MS = 900_000
+
 export type Selection = {
   activity?: string
   artifact?: 'auto' | 'keep'
@@ -158,5 +160,5 @@ export async function operation(
     return new Journal(id, saved, storage)
   }
   if (planId || !selection) throw new Refusal('STALE_REVISION', 'Unknown or expired build. Preview it again for this account.')
-  return new Journal(id, { expiresAt: Date.now() + 15 * 60_000, membershipId: membership.membershipId, selection, writes: {} }, storage)
+  return new Journal(id, { expiresAt: Date.now() + JOURNAL_TTL_MS, membershipId: membership.membershipId, selection, writes: {} }, storage)
 }

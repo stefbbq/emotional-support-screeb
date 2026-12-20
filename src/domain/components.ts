@@ -1,0 +1,20 @@
+// Bungie Destiny 2 component ids, passed to the profile and item endpoints.
+export const Component = {
+  Profiles: 100,
+  ProfileInventories: 102,
+  ProfileCurrencies: 103,
+  Characters: 200,
+  CharacterInventories: 201,
+  CharacterProgressions: 202,
+  CharacterEquipment: 205,
+  CharacterLoadouts: 206,
+  ItemInstances: 300,
+  ItemObjectives: 301,
+  ItemStats: 304,
+  ItemSockets: 305,
+  ItemCommonData: 307,
+  ItemReusablePlugs: 310,
+  PresentationNodes: 700,
+  Collectibles: 800,
+  Records: 900,
+} as const

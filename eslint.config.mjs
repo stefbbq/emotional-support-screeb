@@ -30,7 +30,8 @@ const rules = {
   '@typescript-eslint/ban-ts-comment': 'off',
   '@typescript-eslint/consistent-type-definitions': ['warn', 'type'],
   '@typescript-eslint/no-dynamic-delete': 'warn',
-  '@typescript-eslint/no-empty-function': 'warn',
+  // Empty arrows are the usual way to write a no-op callback.
+  '@typescript-eslint/no-empty-function': ['warn', { allow: ['arrowFunctions'] }],
   '@typescript-eslint/no-empty-object-type': 'warn',
   '@typescript-eslint/no-explicit-any': 'warn',
   '@typescript-eslint/no-extraneous-class': 'warn',
@@ -131,6 +132,11 @@ const config = [
     // Tests, scripts and the model evaluations are full of literal fixture values, and long test files are fine.
     files: ['tests/**', 'dashboard/tests/**', 'scripts/**'],
     rules: { 'no-magic-numbers': 'off', 'max-lines': 'off' },
+  },
+  {
+    // The component numbers get their names here, and the reviewer demo account is fixture data.
+    files: ['src/domain/components.ts', 'src/infrastructure/bungie/review-data.ts', 'src/infrastructure/bungie/review-client.ts'],
+    rules: { 'no-magic-numbers': 'off' },
   },
   prettier,
 ]

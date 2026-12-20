@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { diverseTrios, weaponModel } from '../../domain/builds/ranking.ts'
 import { readiness } from './readiness.ts'
 import { availableArtifact, disabledArtifact, matchArtifact } from './artifact.ts'
@@ -91,11 +92,11 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const preferNew = /(?:unique|different|unused|new) (?:guns|weapons)/.test(aim)
   const profile = await client.profile<GearProfile>(membership, [
     ...inventoryComponents,
-    206,
-    300,
-    304,
-    305,
-    ...(args.statGoals || explosions ? [310] : []),
+    Component.CharacterLoadouts,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+    ...(args.statGoals || explosions ? [Component.ItemReusablePlugs] : []),
   ])
   const { rows, coverage } = args.design?.inventory ?? (await inventory(client, profile, { characterId }))
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped'
@@ -146,7 +147,7 @@ export async function compareBuilds(client: BungieClient, membership: Membership
   const pinned = (r: Candidate) => !fixed.has(r.slot) || fixed.get(r.slot) === r
   const profileSockets = profile.itemComponents?.sockets?.data ?? {}
   const [item, def] = await Promise.all([
-    client.item<ItemDetails>(membership, sub.itemId!, [305, 307, 310]),
+    client.item<ItemDetails>(membership, sub.itemId!, [Component.ItemSockets, Component.ItemCommonData, Component.ItemReusablePlugs]),
     client.definition(itemDefinition, sub.itemHash),
   ])
   if (args.design && (!def || !item.sockets?.data))

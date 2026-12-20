@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, type Membership, PendingProfile } from '../../domain/game.ts'
@@ -15,6 +16,9 @@ import { observation, observeGear, started } from './equipment.ts'
 import { type Journal, dispatch } from './operations.ts'
 import { saveStyle, verifyLoadout } from './loadouts.ts'
 import { delay, message } from '../../shared/runtime.ts'
+
+const RETRY_AFTER_MS = 2_000
+const READBACK_WAITS_MS = [0, 400, 1_000]
 
 export type BuildSelection = {
   itemIds?: string[]
@@ -49,7 +53,7 @@ export async function checkEquipped(
             .every((s) => reported[s.socketIndex]?.plugHash === s.plugHash && reported[s.socketIndex]?.isEnabled === true)
         )
           return [id, reported] as const
-        const item = await client.item<ItemDetails>(membership, id, [305])
+        const item = await client.item<ItemDetails>(membership, id, [Component.ItemSockets])
         return [id, item.sockets?.data?.sockets] as const
       }),
     ),
@@ -86,10 +90,10 @@ export async function saveBuild(
   // final guard. A separately cached, older response cannot authorize a save.
   const components =
     journal.data.batchId && initial?.characterInventories
-      ? [...inventoryComponents, 206, 305]
+      ? [...inventoryComponents, Component.CharacterLoadouts, Component.ItemSockets]
       : journal.data.batchId && expected?.sockets?.length
-        ? [200, 205, 206, 305]
-        : [200, 205, 206]
+        ? [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts, Component.ItemSockets]
+        : [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts]
   const read = () => client.profile<GearProfile>(membership, components)
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot)
@@ -104,7 +108,7 @@ export async function saveBuild(
     outcome: 'waiting' as const,
     verification,
     reason,
-    retryAfterMs: 2000,
+    retryAfterMs: RETRY_AFTER_MS,
     snapshotSent: false,
   })
   let profile = initial ?? (await read())
@@ -128,7 +132,7 @@ export async function saveBuild(
       ([slot, id]) => journal.data.startGear![slot] !== id && !selection.itemIds?.includes(id),
     )
   let verification
-  for (const wait of journal.data.batchId ? [0] : [0, 400, 1000]) {
+  for (const wait of journal.data.batchId ? [0] : READBACK_WAITS_MS) {
     if (wait) {
       await delay(wait)
       profile = await read()

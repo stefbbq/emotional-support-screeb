@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import {
   type BungieClient,
   BungieThrottle,
@@ -14,6 +15,8 @@ import { socketChoices } from '../planning/sockets.ts'
 import { armorMod } from '../planning/armor.ts'
 import { vaultBucket } from '../planning/vault.ts'
 import type { Timings } from './batch.ts'
+
+const MAX_INLINE_RETRY_MS = 3_000
 
 export async function measure<T>(timing: Timings, stage: string, run: () => Promise<T>) {
   const start = Date.now()
@@ -61,14 +64,19 @@ export function timedClient(
       // stale retry with another complete profile, never merge snapshots or
       // retry the mutation. Both inventory and instance views can lag.
       const requiredKey = c.join(',')
-      if (staleAttempt && c.includes(206)) {
-        const views = c.includes(201)
-          ? [[], [300], [304], [300, 304]]
-          : c.includes(205) && c.includes(305)
-            ? [[], [304], [103], [103, 304]]
-            : c.includes(205)
-              ? [[], [300], [305], [300, 305]]
-              : [[], [205], [205, 300], [205, 305]]
+      if (staleAttempt && c.includes(Component.CharacterLoadouts)) {
+        const views = c.includes(Component.CharacterInventories)
+          ? [[], [Component.ItemInstances], [Component.ItemStats], [Component.ItemInstances, Component.ItemStats]]
+          : c.includes(Component.CharacterEquipment) && c.includes(Component.ItemSockets)
+            ? [[], [Component.ItemStats], [Component.ProfileCurrencies], [Component.ProfileCurrencies, Component.ItemStats]]
+            : c.includes(Component.CharacterEquipment)
+              ? [[], [Component.ItemInstances], [Component.ItemSockets], [Component.ItemInstances, Component.ItemSockets]]
+              : [
+                  [],
+                  [Component.CharacterEquipment],
+                  [Component.CharacterEquipment, Component.ItemInstances],
+                  [Component.CharacterEquipment, Component.ItemSockets],
+                ]
         c = [...new Set([...c, ...views[staleAttempt % views.length]])]
       }
       const key = c.join(',')
@@ -136,7 +144,7 @@ export async function requiredDefinitions(client: BungieClient, hashes: number[]
           }
         } catch (error) {
           if (error instanceof BungieThrottle) {
-            if (error.retryAfterMs > 3000 || attempt === 3) throw error
+            if (error.retryAfterMs > MAX_INLINE_RETRY_MS || attempt === 3) throw error
             delay = error.retryAfterMs
           }
         }
@@ -162,7 +170,14 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
       if (!items.has(id))
         items.set(
           id,
-          base.item<ItemDetails>(member, id, [300, 305, 307, 310]).then((v) => structuredClone(v)),
+          base
+            .item<ItemDetails>(member, id, [
+              Component.ItemInstances,
+              Component.ItemSockets,
+              Component.ItemCommonData,
+              Component.ItemReusablePlugs,
+            ])
+            .then((v) => structuredClone(v)),
         )
       return (await items.get(id)) as T
     },
@@ -198,7 +213,12 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
       equipped.push(moved)
     }
     for (const s of sockets) {
-      const item = await client.item<ItemDetails>(member, s.itemId, [300, 305, 307, 310])
+      const item = await client.item<ItemDetails>(member, s.itemId, [
+        Component.ItemInstances,
+        Component.ItemSockets,
+        Component.ItemCommonData,
+        Component.ItemReusablePlugs,
+      ])
       const socket = item.sockets!.data!.sockets[s.socketIndex]
       const energy = item.instance?.data?.energy
       const a = armorMod(socket.plugHash),

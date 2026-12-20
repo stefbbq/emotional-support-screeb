@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { energyReport } from './energy.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, type ItemDetails, itemDefinition } from '../../domain/inventory/inventory.ts'
@@ -14,7 +15,12 @@ export function armorPlanner(client: BungieClient, membership: Membership, profi
     const id = r.itemId!
     const [def, instance] = await Promise.all([
       client.definition(itemDefinition, r.itemHash),
-      client.item<ItemDetails>(membership, id, [300, 305, 307, 310]),
+      client.item<ItemDetails>(membership, id, [
+        Component.ItemInstances,
+        Component.ItemSockets,
+        Component.ItemCommonData,
+        Component.ItemReusablePlugs,
+      ]),
     ])
     if (!def || instance.item?.data?.itemHash !== r.itemHash) return []
     const slots: Slot[] = []

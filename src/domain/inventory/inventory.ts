@@ -1,3 +1,4 @@
+import { Component as BungieComponent } from '../components.ts'
 import { type Definition } from '../game.ts'
 
 export type Component<T> = {
@@ -74,7 +75,12 @@ export type ItemDetails = {
   reusablePlugs?: Component<PlugSets>
 }
 
-export const inventoryComponents = [102, 200, 201, 205]
+export const inventoryComponents = [
+  BungieComponent.ProfileInventories,
+  BungieComponent.Characters,
+  BungieComponent.CharacterInventories,
+  BungieComponent.CharacterEquipment,
+]
 export const itemDefinition = 'DestinyInventoryItemDefinition'
 export const postmasterBucket = 215593132
 export const artifactBucket = 1506418338

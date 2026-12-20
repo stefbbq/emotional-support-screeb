@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { resolveArtifacts } from '../planning/snapshot.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, gearSlots, inventoryComponents, listOwned, occupied, requireLoadout } from '../../domain/inventory/inventory.ts'
@@ -13,6 +14,12 @@ import { equipBuild } from './equip.ts'
 import { checkEquipped, saveBuild } from './save.ts'
 import { planBuildSockets, socketKey, writeBuildSockets } from './change-sockets.ts'
 import type { Ended, StepResult, Waiting } from './step.ts'
+
+const RETRY_AFTER_MS = 2_000
+const LONG_DEADLINE_MS = 24_000
+const SHORT_DEADLINE_MS = 12_000
+const READBACK_WAIT_MS = 500
+const FINAL_READBACK_WAIT_MS = 1_100
 
 type Stop = [stage: string, reason: string]
 type Owned = ReturnType<typeof listOwned>
@@ -132,7 +139,7 @@ export async function applyBuild(
 ): Promise<StepResult> {
   // Background slices are independent of the MCP request timeout. Keep
   // checking cancellation and approval at each journaled mutation.
-  const deadline = Date.now() + (journal.data.batchId && !args.preview ? 24_000 : 12_000)
+  const deadline = Date.now() + (journal.data.batchId && !args.preview ? LONG_DEADLINE_MS : SHORT_DEADLINE_MS)
   const { characterId, sockets, slot, overwrite, preview } = args
   const itemIds = [...(journal.data.gearPlan?.itemIds ?? args.itemIds)]
   const writes = journal.data.writes
@@ -144,7 +151,7 @@ export async function applyBuild(
     stage,
     slot,
     waitingForReadback: true,
-    retryAfterMs: 2000,
+    retryAfterMs: RETRY_AFTER_MS,
     pendingSockets,
     remainingSockets: sockets.filter((s) => !writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] !== s.plugHash).length,
     reason:
@@ -219,7 +226,14 @@ export async function applyBuild(
   const read = () =>
     client.profile<GearProfile>(
       membership,
-      [...inventoryComponents, 206, 305, ...(preview && sockets.some((s) => armorMod(s.plugHash)) ? [103, 300, 304] : [])],
+      [
+        ...inventoryComponents,
+        Component.CharacterLoadouts,
+        Component.ItemSockets,
+        ...(preview && sockets.some((s) => armorMod(s.plugHash))
+          ? [Component.ProfileCurrencies, Component.ItemInstances, Component.ItemStats]
+          : []),
+      ],
       preview ? 'approval' : undefined,
     )
   // Never poll a faster equipment endpoint while transfers, a replacement
@@ -227,7 +241,16 @@ export async function applyBuild(
   // the timestamp ahead of the inventory we need in order to make progress.
   // Character/profile plug sets come back with ItemSockets (305).
   // Gear-only checks omit them, but both socket execution paths need them.
-  const equipComponents = sockets.length ? [200, 205, 206, 305, 300, 310] : [200, 205, 206]
+  const equipComponents = sockets.length
+    ? [
+        Component.Characters,
+        Component.CharacterEquipment,
+        Component.CharacterLoadouts,
+        Component.ItemSockets,
+        Component.ItemInstances,
+        Component.ItemReusablePlugs,
+      ]
+    : [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts]
   const submitted = new Set([
     ...Object.values(journal.data.startGear ?? {}),
     ...(journal.data.equips ?? [])
@@ -360,17 +383,17 @@ export async function applyBuild(
       return save()
     }
     if (!byId || Date.now() >= deadline) return { status: 'continue', stage: 'sockets', equipped: true, slot }
-    for (const wait of journal.data.batchId ? [0] : [0, 500, 1100]) {
+    for (const wait of journal.data.batchId ? [0] : [0, READBACK_WAIT_MS, FINAL_READBACK_WAIT_MS]) {
       if (wait) await delay(wait)
       profile = journal.data.batchId ? await client.profile<GearProfile>(membership, equipComponents) : await read()
       if (!observeGear(journal.data, profile)) {
-        if (!journal.data.batchId && wait !== 1100) continue
+        if (!journal.data.batchId && wait !== FINAL_READBACK_WAIT_MS) continue
         profile = await read()
         if (!observeGear(journal.data, profile)) return waiting('equipment', 0, 'Rechecking a conflicting equipment read.')
       }
       const equipped = new Set(profile.characterEquipment?.data?.[characterId]?.items.map((i) => i.itemInstanceId))
       if (itemIds.every((id) => equipped.has(id))) break
-      if (journal.data.batchId || wait === 1100) return waiting('equipment')
+      if (journal.data.batchId || wait === FINAL_READBACK_WAIT_MS) return waiting('equipment')
     }
     prepared = await prepare()
   }

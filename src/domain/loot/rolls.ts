@@ -1,6 +1,8 @@
 import wishlist from './wishlist.json' with { type: 'json' }
 import type { GearProfile } from '../inventory/inventory.ts'
 
+const CHAR_CODE_A = 65
+
 const byItem: Record<string, string[]> = wishlist.rows
 export const wishlistSource = `https://github.com/48klocs/dim-wish-list-sources/blob/${wishlist.revision}/voltron.txt`
 export function ownedPlugs(profile: GearProfile, id: string) {
@@ -27,7 +29,7 @@ export function wishlistMatch(itemHash: number, plugs: ReturnType<typeof ownedPl
   for (const p of plugs) {
     const index = hashes.indexOf(p.hash)
     if (index < 0) continue
-    const key = String.fromCharCode(65 + index)
+    const key = String.fromCharCode(CHAR_CODE_A + index)
     lookup.set(key, [...(lookup.get(key) ?? []), p])
   }
   let best: { score: number; mode: string; matches: typeof plugs } | undefined

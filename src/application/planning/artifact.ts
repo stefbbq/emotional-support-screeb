@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, type Item, type ItemDetails, artifactBucket, itemDefinition } from '../../domain/inventory/inventory.ts'
 import { catalogPlug, catalogVersion } from '../../domain/inventory/catalog.ts'
@@ -19,7 +20,12 @@ export async function availableArtifact(
   const itemId = artifact.itemInstanceId!
   const [def, item, version] = await Promise.all([
     client.definition(itemDefinition, artifact.itemHash),
-    client.item<ItemDetails>(member, itemId, [300, 305, 307, 310]),
+    client.item<ItemDetails>(member, itemId, [
+      Component.ItemInstances,
+      Component.ItemSockets,
+      Component.ItemCommonData,
+      Component.ItemReusablePlugs,
+    ]),
     client.catalogVersion?.(),
   ])
   if (def?.inventory?.bucketTypeHash !== artifactBucket || item.item?.data?.itemInstanceId !== itemId || !item.sockets?.data?.sockets)

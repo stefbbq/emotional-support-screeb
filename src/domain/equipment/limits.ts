@@ -1,12 +1,19 @@
 import type { Definition } from '../game.ts'
 import { type Item, type OwnedItem, gearSlots } from '../inventory/inventory.ts'
 
+// Bungie's FNV offset basis, which the API uses for "no unique label".
+export const NO_UNIQUE_LABEL_HASH = 2166136261
+const EXOTIC_TIER_TYPE = 6
+const LEGENDARY_TIER_TYPE = 5
+const ARMOR_ITEM_TYPE = 2
+const UNKNOWN_CLASS_TYPE = 3
+
 export function equipLimit(definition?: Definition) {
   const block = definition?.equippingBlock
-  if (block?.uniqueLabelHash && block.uniqueLabelHash !== 2166136261) return String(block.uniqueLabelHash)
+  if (block?.uniqueLabelHash && block.uniqueLabelHash !== NO_UNIQUE_LABEL_HASH) return String(block.uniqueLabelHash)
   if (block?.uniqueLabel) return block.uniqueLabel
-  if (definition?.inventory?.tierType === 6 || definition?.inventory?.tierTypeName === 'Exotic')
-    return definition.itemType === 2 ? '761097285' : '4017842899'
+  if (definition?.inventory?.tierType === EXOTIC_TIER_TYPE || definition?.inventory?.tierTypeName === 'Exotic')
+    return definition.itemType === ARMOR_ITEM_TYPE ? '761097285' : '4017842899'
 }
 
 export function isSpare(definition: Definition | undefined, cls: number) {
@@ -14,8 +21,8 @@ export function isSpare(definition: Definition | undefined, cls: number) {
   return (
     !!definition &&
     !equipLimit(definition) &&
-    (tier?.tierType === 5 || tier?.tierTypeName === 'Legendary') &&
-    (definition.classType === undefined || definition.classType === 3 || definition.classType === cls)
+    (tier?.tierType === LEGENDARY_TIER_TYPE || tier?.tierTypeName === 'Legendary') &&
+    (definition.classType === undefined || definition.classType === UNKNOWN_CLASS_TYPE || definition.classType === cls)
   )
 }
 

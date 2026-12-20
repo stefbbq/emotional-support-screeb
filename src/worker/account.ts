@@ -1,3 +1,4 @@
+import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE } from '../shared/http.ts'
 import { clearSiteAccount, readSiteAccount } from '../interfaces/http/onboarding.ts'
 import { accountPage, noticePage, redirect } from '../interfaces/http/site.ts'
 import type { Env } from './env.ts'
@@ -11,11 +12,11 @@ export async function manageData(request: Request, env: Env) {
     if (!(await player.authorized(account.signedInAt))) return redirect('/', clearSiteAccount())
     return accountPage(account, await player.hasLootHistory())
   }
-  if (request.headers.get('Origin') !== new URL(env.MCP_RESOURCE).origin) return new Response('Forbidden', { status: 403 })
+  if (request.headers.get('Origin') !== new URL(env.MCP_RESOURCE).origin) return new Response('Forbidden', { status: HTTP_FORBIDDEN })
   const form = await request.formData()
   const action = form.get('action')
   if (form.get('nonce') !== account.nonce || form.get('confirm') !== action || (action !== 'loot' && action !== 'all')) {
-    return new Response('Confirmation required', { status: 403 })
+    return new Response('Confirmation required', { status: HTTP_FORBIDDEN })
   }
   const disconnect = action === 'all'
   // Snapshot the grants first, so a new sign-in after deletion survives cleanup.
@@ -34,7 +35,7 @@ export async function manageData(request: Request, env: Env) {
   return noticePage(
     'Screeb data deleted',
     'Your loot history and usage counts were cleared and Screeb connections were revoked. Remove Screeb from your assistants and revoke it under Authorized Applications on Bungie.net. Your Destiny gear and loadouts are unchanged.',
-    200,
+    HTTP_OK,
     { headers: clearSiteAccount() },
   )
 }
@@ -43,7 +44,7 @@ export function deletionUnconfirmed() {
   return noticePage(
     'Couldn’t confirm deletion',
     'Some changes may have completed. Sign in again, open Manage Screeb data and retry.',
-    503,
+    HTTP_SERVICE_UNAVAILABLE,
     { siteSignIn: true },
   )
 }

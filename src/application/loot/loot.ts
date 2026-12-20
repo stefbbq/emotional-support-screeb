@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { describeOwned } from '../planning/build-gear.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, inventoryComponents, listOwned } from '../../domain/inventory/inventory.ts'
@@ -18,7 +19,7 @@ export async function recentLoot(
 ) {
   const key = `loot:${membership.membershipType}:${membership.membershipId}`
   const scanned = await state.serialize(async () => {
-    const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, 300, 304])
+    const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.ItemInstances, Component.ItemStats])
     const owned = listOwned(profile)
     const now = Date.now()
     const old = await state.getLoot(key)

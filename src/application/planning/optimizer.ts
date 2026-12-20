@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { fragmentIndex as fragments, modIndex as mods, setIndex as sets, statSocketIndex } from '../../domain/progression/indexes.ts'
 import { readiness } from './readiness.ts'
 import { energyReport } from './energy.ts'
@@ -267,7 +268,13 @@ export function solveArmor(
 }
 
 export async function optimizeArmor(client: BungieClient, member: Membership, args: Goals & { characterId: string }) {
-  const profile = await client.profile<GearProfile>(member, [...inventoryComponents, 300, 304, 305, 310])
+  const profile = await client.profile<GearProfile>(member, [
+    ...inventoryComponents,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+    Component.ItemReusablePlugs,
+  ])
   const { rows, coverage } = await inventory(client, profile, { characterId: args.characterId })
   const sub = rows.find((r) => r.kind === 'subclass' && r.location === 'equipped' && r.characterId === args.characterId)
   const sockets = sub && profile.itemComponents?.sockets?.data?.[sub.itemId!]?.sockets

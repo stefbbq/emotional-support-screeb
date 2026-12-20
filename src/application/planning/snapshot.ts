@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { type BungieClient, type Definition, type Membership, composeClient } from '../../domain/game.ts'
 import {
   type GearProfile,
@@ -19,7 +20,15 @@ export async function snapshot(
   base: BungieClient,
   member: Membership,
   characterId: string,
-  profile = base.profile<GearProfile>(member, [...inventoryComponents, 103, 206, 300, 304, 305, 310]),
+  profile = base.profile<GearProfile>(member, [
+    ...inventoryComponents,
+    Component.ProfileCurrencies,
+    Component.CharacterLoadouts,
+    Component.ItemInstances,
+    Component.ItemStats,
+    Component.ItemSockets,
+    Component.ItemReusablePlugs,
+  ]),
   artifacts = true,
 ) {
   const data = await profile
@@ -76,7 +85,12 @@ export async function snapshot(
       return {}
     }
     usage.items++
-    return base.item<ItemDetails>(member, id, [300, 305, 307, 310])
+    return base.item<ItemDetails>(member, id, [
+      Component.ItemInstances,
+      Component.ItemSockets,
+      Component.ItemCommonData,
+      Component.ItemReusablePlugs,
+    ])
   }
   const client = composeClient(base, {
     catalogVersion: async () => version,

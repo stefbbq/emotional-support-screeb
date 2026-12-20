@@ -1,5 +1,9 @@
 import { type QueueFeed, type UsageReport, opsPaths } from '../../src/application/ops/contracts.ts'
 
+const REQUEST_TIMEOUT_MS = 12_000
+const HTTP_UNAUTHORIZED = 401
+const HTTP_FORBIDDEN = 403
+
 // Signed out, or signed in with an account that is not the operator.
 export type Access = 'locked' | 'denied'
 export class AccessDenied extends Error {
@@ -9,9 +13,10 @@ export class AccessDenied extends Error {
 }
 
 async function read<T>(path: string, cancel?: AbortSignal) {
-  const timeout = AbortSignal.timeout(12000)
+  const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   const response = await fetch(path, { cache: 'no-store', signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout })
-  if (response.status === 401 || response.status === 403) throw new AccessDenied(response.status === 401 ? 'locked' : 'denied')
+  if (response.status === HTTP_UNAUTHORIZED || response.status === HTTP_FORBIDDEN)
+    throw new AccessDenied(response.status === HTTP_UNAUTHORIZED ? 'locked' : 'denied')
   if (!response.ok) throw Error('Reports unavailable')
   return (await response.json()) as T
 }

@@ -1,3 +1,4 @@
+import { Component } from '../../domain/components.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import { cosmetic } from '../../domain/inventory/fashion.ts'
 import { describeStyle, freshness, savedEvidence } from '../execution/loadouts.ts'
@@ -22,6 +23,10 @@ import {
 import { Journal, type Operation, type OperationStorage, type Selection } from '../execution/operations.ts'
 import { armorMod } from '../planning/armor.ts'
 import { type VaultMove } from '../planning/vault.ts'
+
+const RETRY_AFTER_MS = 2_000
+const BATCH_TTL_MS = 900_000
+const DETAIL_CHECK_DELAY_MS = 2_000
 
 export class PreviewBlocked extends Error {
   constructor(readonly details: object) {
@@ -160,14 +165,21 @@ export async function previewBatch(
     entries: [],
     index: 0,
     created: now,
-    expires: now + 15 * 60_000,
+    expires: now + BATCH_TTL_MS,
     next: 0,
     previewTiming: {},
   }
   const profile = await measure(batch.previewTiming, 'profile', () =>
     base.profile<GearProfile>(
       member,
-      [...inventoryComponents, 206, 305, ...(builds.some((b) => b.sockets.some((s) => armorMod(s.plugHash))) ? [103, 300, 304] : [])],
+      [
+        ...inventoryComponents,
+        Component.CharacterLoadouts,
+        Component.ItemSockets,
+        ...(builds.some((b) => b.sockets.some((s) => armorMod(s.plugHash)))
+          ? [Component.ProfileCurrencies, Component.ItemInstances, Component.ItemStats]
+          : []),
+      ],
       'approval',
     ),
   )
@@ -533,7 +545,7 @@ export function stopBatch(batch: Batch, status: 'blocked' | 'paused' | 'cancelle
   batch.status = status
   batch.reason = reason
   batch.finished = Date.now()
-  batch.expires = Math.min(batch.expires, Date.now() + 15 * 60_000)
+  batch.expires = Math.min(batch.expires, Date.now() + BATCH_TTL_MS)
 }
 
 // One fresh loadout read covers all due slots. Never compare earlier slots
@@ -545,7 +557,7 @@ async function recheckSlots(b: Batch, client: BungieClient, store: OperationStor
     let profile: GearProfile | undefined
     let retry = 0
     try {
-      profile = await client.profile<GearProfile>(b.member, [200, 206])
+      profile = await client.profile<GearProfile>(b.member, [Component.Characters, Component.CharacterLoadouts])
     } catch (error) {
       if (error instanceof BungieThrottle) retry = error.retryAfterMs
       for (const e of due) e.detailError = 'Saved details unavailable.'
@@ -750,7 +762,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       if (result.readback) {
         entry.verifiedPlugs = result.readback.confirmedPlugs
         entry.unreportedPlugs = result.readback.unreportedPlugs
-        if (entry.unreportedPlugs) entry.nextDetailCheck = Date.now() + 2000
+        if (entry.unreportedPlugs) entry.nextDetailCheck = Date.now() + DETAIL_CHECK_DELAY_MS
       }
       entry.submittedAt = op.submittedAt
       entry.confirmedMint = result.profileMintedAt
@@ -768,7 +780,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       entry.waits = 0
       b.next = Date.now()
     } else if (op.writes.save || op.retryAfterMs) {
-      const ms = Math.max(op.retryAfterMs ?? 0, 2000)
+      const ms = Math.max(op.retryAfterMs ?? 0, RETRY_AFTER_MS)
       delete op.retryAfterMs
       await journal.persist()
       wait(reason, ms)
@@ -803,12 +815,12 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     if (error instanceof PendingProfile) {
       if (op.profileMint !== previousMint || op.verifyOnly !== verifying) await journal.persist()
       entry.freshness = { ...error.details, latest: error.details.latest ?? op.profileMint }
-      return wait(error.message, 2000)
+      return wait(error.message, RETRY_AFTER_MS)
     }
     if (error instanceof BungieRejection && error.code === 1642) {
       entry.stage = 'transfer'
       entry.recovery = 'Inventory full (1642). Rechecking locations and capacity before retrying approved transfers.'
-      if (!Object.values(op.spaceRejections ?? {}).some((count) => count >= 2)) return wait(entry.recovery, 2000)
+      if (!Object.values(op.spaceRejections ?? {}).some((count) => count >= 2)) return wait(entry.recovery, RETRY_AFTER_MS)
     }
     if (error instanceof BungieThrottle) {
       entry.check.kind = 'throttle'

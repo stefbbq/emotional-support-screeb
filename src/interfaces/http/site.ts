@@ -1,3 +1,4 @@
+import { HTTP_OK, HTTP_SEE_OTHER } from '../../shared/http.ts'
 import type { SiteAccount } from './onboarding.ts'
 
 const appName = 'Emotional Support Screeb'
@@ -50,7 +51,7 @@ function frame(body: string, options: PageOptions = {}) {
   <main class="wrap${options.landing ? ' landing' : ''}">${body}</main>
 </body>
 </html>`,
-    { headers, status: options.status ?? 200 },
+    { headers, status: options.status ?? HTTP_OK },
   )
 }
 
@@ -284,5 +285,5 @@ export function redirect(location: string, headers = new Headers()) {
   headers.set('Location', location)
   headers.set('Cache-Control', 'no-store')
   headers.set('Referrer-Policy', 'no-referrer')
-  return new Response(null, { status: 303, headers })
+  return new Response(null, { status: HTTP_SEE_OTHER, headers })
 }

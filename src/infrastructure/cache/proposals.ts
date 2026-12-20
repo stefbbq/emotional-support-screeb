@@ -1,4 +1,6 @@
 import { Refusal } from '../../shared/refusal.ts'
+
+const PROPOSAL_TTL_MS = 900_000
 // An unapproved proposal is a short-lived convenience, never a write authorization.
 // Keep the original inputs in the result so a cold instance can re-preview them.
 export class ProposalCache {
@@ -13,7 +15,7 @@ export class ProposalCache {
         for (const [id, value] of this.values) if (value.expires <= now) this.values.delete(id)
         if (this.values.size >= 16) this.values.delete(this.values.keys().next().value!)
         const id = crypto.randomUUID()
-        this.values.set(id, { grant, expires: now + 900000, inputs: structuredClone(inputs) })
+        this.values.set(id, { grant, expires: now + PROPOSAL_TTL_MS, inputs: structuredClone(inputs) })
         return id
       },
       resolve: (id: string) => {
