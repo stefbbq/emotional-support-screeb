@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import type { Operation } from '../execution/operations.ts';
 import { receipt, type Action, type Batch, type BatchEntry } from './batch.ts';
 import { counters } from './metrics.ts';
@@ -8,7 +9,7 @@ import { counters } from './metrics.ts';
 
 // Refuses a decision made against an older revision, or one this action cannot take.
 export function admit(b: Batch, action: Action, expectedRun?: string, replacement?: unknown) {
-  if (expectedRun && b.run?.id !== expectedRun) throw new Error('This decision has been superseded.');
+  if (expectedRun && b.run?.id !== expectedRun) throw new Refusal('STALE_REVISION', 'This decision has been superseded.');
   if (b.version === 2 && b.status==='blocked' && !expectedRun && (action==='resume' || action==='cancel'))
     throw new Error('Supply decision.revision from the current blocked batch.');
   if (replacement && action !== 'revise') throw new Error('Only revise accepts a replacement.');
@@ -47,7 +48,7 @@ export function beginRun(b: Batch, run: string, now: number) {
   b.reason = undefined;
   b.next = now + 300;
   b.expires = b.started + 60 * 60_000;
-  if (b.expires <= now) throw new Error('Collection expired. Preview a new batch.');
+  if (b.expires <= now) throw new Refusal('STALE_REVISION', 'Collection expired. Preview a new batch.');
 }
 
 // Adds the approved extra vault moves to the current slot's plan. Refuses if the plan moved on after they were

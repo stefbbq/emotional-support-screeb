@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import { PendingProfile, type BungieClient } from '../../domain/game.ts';
 import type { Operation, OperationStorage } from '../../application/execution/operations.ts';
 import { PreviewBlocked, previewBatch, advanceQueue, stopBatch, summary, receipt, type BatchTools, type Batch } from '../../application/queue/batch.ts';
@@ -111,13 +112,13 @@ export class BatchRunner {
       if(draft && draft.since===since && draft.expires>Date.now() && draft.batch && b?.id!==id)
         return structuredClone(draft.batch);
       if (id && b?.since === since && id !== b.id)
-        throw new Error('This preview has been superseded. Review the current collection before starting it.');
+        throw new Refusal('STALE_REVISION', 'This preview has been superseded. Review the current collection before starting it.');
       if (!b || b.since !== since || (id && id !== b.id) || b.expires <= Date.now())
-        throw new Error('No matching collection for this connection. It may have expired.');
+        throw new Refusal('STALE_REVISION', 'No matching collection for this connection. It may have expired.');
       return b;
     };
     const check = async () => {
-      if (!canWrite || !await this.authorized(since)) throw new Error('Gear permission is required.');
+      if (!canWrite || !await this.authorized(since)) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission is required.');
     };
     // Only a newer, fully verified token from the original authorization can
     // replace the running credential. Never renew a paused or superseded run.
@@ -229,7 +230,7 @@ export class BatchRunner {
           const draft=this.drafts.get(id);
           if(draft){
             if(action!=='start'||!draft.batch||draft.since!==since||draft.expires<=Date.now())
-              throw Error('Preview expired or invalid. Preview again.');
+              throw new Refusal('STALE_REVISION', 'Preview expired or invalid. Preview again.');
             const active=await this.storage.get<Batch>(key);
             if(active && active.expires>Date.now() && ['running','paused','blocked'].includes(active.status))
               throw Error('Finish or explicitly cancel the current collection before starting another.');
@@ -240,7 +241,7 @@ export class BatchRunner {
             const store = this.plans(since);
             const inputs = await Promise.all(remaining.map(async e => {
               const plan = await store.getPlan(e.id);
-              if (!plan || plan.batchId !== id || plan.expiresAt <= Date.now()) throw new Error('Preview expired.');
+              if (!plan || plan.batchId !== id || plan.expiresAt <= Date.now()) throw new Refusal('STALE_REVISION', 'Preview expired.');
               if (plan.writes.save && !plan.completed)
                 throw new Error('Verify the pending save before changing this collection.');
               const {characterId, ...selection} = plan.selection;
@@ -298,7 +299,7 @@ export class BatchRunner {
           const store = this.plans(since);
           for (const e of b.entries.slice(b.index)) {
             const op = draft ? structuredClone(draft.plans.get(e.id)) : await store.getPlan(e.id);
-            if (!op || op.batchId !== b.id || op.expiresAt <= Date.now()) throw new Error('Plan expired. Preview the collection again.');
+            if (!op || op.batchId !== b.id || op.expiresAt <= Date.now()) throw new Refusal('STALE_REVISION', 'Plan expired. Preview the collection again.');
             if (action==='resume' && e === b.entries[b.index]) { op.reconcileDirect = true; op.lastWriteAt ??= b.created; }
             op.expiresAt = b.expires;
             await store.storePlan(e.id, op);
@@ -380,7 +381,7 @@ export class BatchRunner {
     };
     try {
       const access = await this.storage.get<string|StoredAccess>(accessKey);
-      if (!access || !await this.authorized(b.since)) throw new Error('Authorization expired.');
+      if (!access || !await this.authorized(b.since)) throw new Refusal('STALE_REVISION', 'Authorization expired.');
       const token = await cipher(this.secret, b, typeof access==='string' ? access : access.encrypted, false);
       const client = await this.resolve(token, b.since);
       const plans = this.plans(b.since);

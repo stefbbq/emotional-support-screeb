@@ -1,3 +1,4 @@
+import { Refusal } from '../shared/refusal.ts';
 import { ProposalCache } from '../infrastructure/cache/proposals.ts';
 import { DurableObject } from 'cloudflare:workers';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -215,7 +216,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       },
       batch: runner.tools(since, client, grant.batchToken, canWrite),
       storePlan: async (id, value) => {
-        if (!canWrite) throw new Error('Gear permission required.');
+        if (!canWrite) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission required.');
         await plans.storePlan(id, value);
       },
       getLoot: key => this.getLoot(key),

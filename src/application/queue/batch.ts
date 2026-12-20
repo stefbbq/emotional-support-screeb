@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import { cosmetic } from '../../domain/inventory/fashion.ts';
 import { freshness, savedEvidence } from '../execution/loadouts.ts';
 import { currentArtifact, resolveArtifacts, skipArtifact } from '../planning/snapshot.ts';
@@ -125,7 +126,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     if (!slot) throw new Error('Not enough empty slots for this collection. No changes made.');
     const row = requireLoadout(profile, characterId, slot);
     if ((!occupied(row) && taken.has(slot)) || (occupied(row) && !input.overwrite))
-      throw new Error('Slot ' + slot + ' is reserved or occupied. Explicit approval is required to overwrite.');
+      throw new Refusal('SLOT_UNAVAILABLE', 'Slot ' + slot + ' is reserved or occupied. Explicit approval is required to overwrite.');
     taken.add(slot);
     const buckets = requestedBuckets[i];
     const unchanged=skipArtifact(input);

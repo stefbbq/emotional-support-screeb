@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import type { Write } from '../../domain/actions.ts';
 import type { VaultMove } from '../planning/vault.ts';
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
@@ -79,7 +80,7 @@ export class Journal {
   }
   constructor(readonly id: string, readonly data: Operation, private readonly storage: OperationStorage) {}
   async persist() {
-    if (Date.now() >= this.data.expiresAt) throw new Error('Build expired. Preview the current gear again.');
+    if (Date.now() >= this.data.expiresAt) throw new Refusal('STALE_REVISION', 'Build expired. Preview the current gear again.');
     await this.storage.storePlan(this.id, this.data);
   }
   async send<T>(client: BungieClient, key: string, write: Write, equip?: EquipAttempt) {
@@ -135,7 +136,7 @@ export async function operation(storage: OperationStorage, membership: Membershi
     if (selection && JSON.stringify(selection) !== JSON.stringify(saved.selection)) throw new Error('Build changed. Preview the new selection.');
     return new Journal(id, saved, storage);
   }
-  if (planId || !selection) throw new Error('Unknown or expired build. Preview it again for this account.');
+  if (planId || !selection) throw new Refusal('STALE_REVISION', 'Unknown or expired build. Preview it again for this account.');
   return new Journal(id, { expiresAt: Date.now() + 15 * 60_000, membershipId: membership.membershipId,
     selection, writes: {} }, storage);
 }

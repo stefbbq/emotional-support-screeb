@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import { actions } from '../../domain/actions.ts';
 import { PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, occupied, requireCharacter, requireLoadout, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
@@ -49,7 +50,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   const read = () => client.profile<GearProfile>(membership, components);
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot);
-    if (occupied(row) && !overwrite) throw new Error('That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
+    if (occupied(row) && !overwrite) throw new Refusal('SLOT_UNAVAILABLE', 'That slot is occupied. Choose an empty slot or explicitly approve overwriting it.');
     if (journal.data.sources?.slot && journal.data.sources.slot !== JSON.stringify(row))
       throw new Error('Slot changed since preview. No snapshot was sent.');
     return row;

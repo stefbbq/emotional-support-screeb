@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 // An unapproved proposal is a short-lived convenience, never a write authorization.
 // Keep the original inputs in the result so a cold instance can re-preview them.
 export class ProposalCache {
@@ -15,7 +16,7 @@ export class ProposalCache {
       },
       resolve:(id:string)=>{
         const value=this.values.get(id);
-        if(!value||value.grant!==grant||value.expires<=Date.now())throw Error('Proposal expired. Preview the original build inputs again.');
+        if(!value||value.grant!==grant||value.expires<=Date.now())throw new Refusal('STALE_REVISION', 'Proposal expired. Preview the original build inputs again.');
         return structuredClone(value.inputs);
       }
     };

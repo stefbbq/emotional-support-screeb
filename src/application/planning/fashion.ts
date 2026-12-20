@@ -1,3 +1,4 @@
+import { Refusal } from '../../shared/refusal.ts';
 import { catalogVersion, planningDefinition } from '../../domain/inventory/catalog.ts';
 import {delay} from '../../shared/runtime.ts';
 import {BungieRejection,BungieThrottle,PendingProfile,type BungieClient} from '../../domain/game.ts';
@@ -137,7 +138,7 @@ export async function fashion(client:BungieClient,store:Wardrobe,args:Request,
   }
   const {characterId}=args;
   if(!characterId) throw Error('Choose a character for this outfit.');
-  if(args.action==='apply' && !apply) throw Error('Gear permission is required to apply fashion.');
+  if(args.action==='apply' && !apply) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission is required to apply fashion.');
   const source=args.preset?find(args.preset):undefined;
   if(args.preset && !source) throw Error('Unknown fashion preset.');
   const pieces=await readPieces(client,args,characterId);

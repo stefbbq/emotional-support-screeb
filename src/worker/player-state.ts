@@ -1,3 +1,4 @@
+import { Refusal } from '../shared/refusal.ts';
 import { getOAuthApi } from '@cloudflare/workers-oauth-provider';
 import type { QueueMetrics } from '../application/queue/metrics.ts';
 import type { UsageCall } from '../application/usage/calls.ts';
@@ -68,7 +69,7 @@ export class PlayerState extends PlayerBase<Env> {
     verified?.(auth.grantId,auth.expiresAt);
     const props = auth.grant.props;
     if (props.review) {
-      if (!validReviewGrant(this.env, auth.userId, props)) throw new Error('Review expired.');
+      if (!validReviewGrant(this.env, auth.userId, props)) throw new Refusal('STALE_REVISION', 'Review expired.');
       return new ReviewClient(this.ctx.storage, since, props.fullSlots, true);
     }
     if (auth.userId.startsWith('review-') || !props.accessToken) throw new Error('Invalid account.');

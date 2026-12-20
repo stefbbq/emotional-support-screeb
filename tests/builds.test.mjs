@@ -433,3 +433,21 @@ test('a foreground build runs only from its own approved preview and resolves th
   for (const row of loadouts) row.items = [{ itemInstanceId: '99' }];
   assert.deepEqual(await runBuild(client, state, { ...build, preview: true }), { status: 'blocked', reason: 'No available empty slot.' });
 });
+
+test('a refusal carries its code. Wording alone never selects one', async () => {
+  const { toolResult } = await import('../src/interfaces/mcp/result.ts');
+  const { Refusal } = await import('../src/shared/refusal.ts');
+  const { BungieRejection, BungieThrottle } = await import('../src/domain/game.ts');
+  const fail = error => toolResult(async () => { throw error; });
+  assert.deepEqual(await fail(new Refusal('STALE_REVISION', 'Preview again.')), { error: 'Preview again.', code: 'STALE_REVISION' });
+  assert.equal((await fail(new Error('The Expired Reserved Permission hand cannon is occupied.'))).code, 'ACTION_FAILED');
+  assert.equal((await fail(new BungieRejection('No room', 1642))).code, 'BUNGIE_1642');
+  assert.equal((await fail(new BungieThrottle('Slow down', 3000))).value.retryAfterMs, 3000);
+  const state = storage();
+  await assert.rejects(operation(state, member, undefined, 'missing-plan-id'), e => e instanceof Refusal && e.code === 'STALE_REVISION');
+  const { client, add, equipped, loadouts } = account();
+  const itemIds = [add(2849050827, equipped)];
+  loadouts[4].items = [{ itemInstanceId: '99' }];
+  const journal = await operation(state, member, { characterId: '100', slot: 5, itemIds, sockets: [], overwrite: false });
+  await assert.rejects(saveBuild(client, member, '100', 5, false, { itemIds }, journal), e => e instanceof Refusal && e.code === 'SLOT_UNAVAILABLE');
+});
