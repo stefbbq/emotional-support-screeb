@@ -1,4 +1,5 @@
 import { AuthorizationError } from '@cloudflare/workers-oauth-provider';
+import { opsPaths } from '../application/ops/contracts.ts';
 import { BungieGrantExpired } from '../infrastructure/bungie/bungie.ts';
 import { usageName } from '../infrastructure/storage/usage.ts';
 import { dashboardData } from '../interfaces/http/dashboard.ts';
@@ -78,8 +79,8 @@ const routes: Record<string, Route> = {
   '/account': { GET: recovering(manageData, deletionUnconfirmed), POST: recovering(manageData, deletionUnconfirmed) },
   '/authorize': { GET: signingIn(whenConfigured(showConsent)), POST: signingIn(whenConfigured(decideConsent)) },
   [bungieCallback]: { GET: signingIn(callback) },
-  '/api/queue-reports': { GET: operations },
-  '/api/usage': { GET: operations },
+  [opsPaths.queue]: { GET: operations },
+  [opsPaths.usage]: { GET: operations },
   '/.well-known/google-connected-apps': { when: env => env.GOOGLE_CONNECTED_APPS_TOKEN,
     GET: (_request, env) => Response.json({ verification_tokens: [env.GOOGLE_CONNECTED_APPS_TOKEN] }) },
   '/.well-known/openai-apps-challenge': { when: env => env.OPENAI_APPS_CHALLENGE,

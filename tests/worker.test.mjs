@@ -248,7 +248,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.match(setupContent, /mcp-remote/);
     assert.doesNotMatch(setupContent, /Codex/);
     assert.doesNotMatch(setupContent, /upstream-100|refresh-100/);
-    const dashboard = (Cookie) => request('/api/queue-reports', { headers:{ Cookie } });
+    const dashboard = (Cookie) => request('/api/ops/queue', { headers:{ Cookie } });
     assert.equal((await dashboard('')).status,401);
     assert.equal((await dashboard(siteSession)).status,403);
     const opsKV = await worker.getKVNamespace('OAUTH_KV');
@@ -272,7 +272,7 @@ test('players can review loot and safely build and save gear with their own Bung
     const other = await request('/auth/bungie/callback?code=200&state='+returnState,{redirect:'manual',headers:{Cookie:cookies(login)}});
     assert.equal(other.headers.get('Location'),'/dashboard/');
     assert.equal((await dashboard(cookies(other))).status,403);
-    assert.equal((await request('/api/queue-reports',{headers:{Cookie:siteSession,Origin:'https://other.example'}})).status,403);
+    assert.equal((await request('/api/ops/queue',{headers:{Cookie:siteSession,Origin:'https://other.example'}})).status,403);
     const signedOut = await request('/signout', formPost({}, { Cookie: siteSession, Origin: site }));
     assert.equal(signedOut.headers.get('Location'), '/');
     assert.match(signedOut.headers.get('Set-Cookie'), /__Host-screeb-setup=;[^,]+Max-Age=0/);
@@ -371,7 +371,7 @@ test('players can review loot and safely build and save gear with their own Bung
       const characters = await mcp(token, 'tools/call', { name: 'guardian_inspect', arguments: {} });
       assert.doesNotMatch(characters.content[0].text, /extra-field/);
     }
-    const usage = (session=siteSession,days=14)=>request('/api/usage?days='+days,{headers:{Cookie:session}});
+    const usage = (session=siteSession,days=14)=>request('/api/ops/usage?days='+days,{headers:{Cookie:session}});
     assert.equal((await usage('',14)).status,401);
     assert.equal((await usage(cookies(other),14)).status,403);
     assert.equal((await usage(siteSession,60)).status,400);

@@ -58,13 +58,13 @@ The hosted check signs into a new reviewer account, verifies the simulated ident
 
 Open [Queue health](https://emotional-support-screeb.stefbbq.workers.dev/dashboard/) and choose **Sign in with Bungie**. Production reports require the configured operator's primary Destiny membership and a valid site session. Anyone can explore the separate sample dataset. It is generated in the browser. The dashboard only reads reports and has no access to change gear.
 
-The SolidStart app is prerendered by `npm run dashboard`. The build copies only the static page, font license and client assets into the Worker's public directory. Run `npm run test:dashboard` after building. The browser test uses Edge by default or Chrome with `BROWSER_CHANNEL=chrome`. All requests in the test are intercepted locally.
+The SolidStart app is prerendered by `npm run dashboard`. The report, date range and sample mode are kept in the address (`?view=usage&days=30&sample=1`), so a view can be linked or reloaded. The build copies only the static page, font license and client assets into the Worker's public directory. Run `npm run test:dashboard` after building. The browser test uses Edge by default or Chrome with `BROWSER_CHANNEL=chrome`. All requests in the test are intercepted locally.
 
 For self-hosting, store the lowercase SHA-256 hex digest of the operator's numeric Destiny `primaryMembershipId` from the account tool, encoded as UTF-8 without a newline, at `ops:dashboard:owner:v1` in your private `OAUTH_KV` namespace. Keep the membership ID and its digest out of Git. Omit or delete this key to disable production access. Sessions without a primary membership cannot access the reports.
 
 The operation table shows aggregate calls, errors and elapsed time by type for runs recorded since 0.10.0. Parallel requests overlap. Scheduled waits count planned delays, so they may differ from time spent waiting for the Worker alarm. Older reports contribute no operation data.
 
-The same-origin `GET /api/queue-reports` endpoint returns only 30 UTC days of allowlisted numeric fields and marks missing reports as null. The date selector recalculates completion from the total number of completed runs and attempts. The daily CSV download leaves missing dates blank. The latest UTC day can be partial.
+The same-origin `GET /api/ops/queue` endpoint returns only 30 UTC days of allowlisted numeric fields and marks missing reports as null. The date selector recalculates completion from the total number of completed runs and attempts. The daily CSV download leaves missing dates blank. The latest UTC day can be partial.
 
 ### Usage
 
@@ -72,7 +72,7 @@ The **Usage** tab shows active players, daily activity, calls by MCP client and 
 
 The Worker recognizes registered tool names only. It counts tool or protocol errors returned by the dispatcher and measures elapsed response time, including intentional waits. A queue waiting for user input can be a successful tool response. Platform labels come from reported client metadata, the OAuth client or a recognized user agent. Unrecognized clients appear as Unknown. Cloudflare supplies the network country, which may describe the assistant host.
 
-A separate internal SQLite Durable Object aggregates daily counters by keyed account pseudonym, tool, client family and country. The operator endpoint `/api/usage?days=14` returns summaries for 7, 14 or 30 days. Display labels rotate monthly and exclude account IDs, names, IP addresses and tool inputs or outputs. The daily alarm removes older data. Account deletion erases the player's usage rows. Metrics are best effort and are not an audit trail.
+A separate internal SQLite Durable Object aggregates daily counters by keyed account pseudonym, tool, client family and country. The operator endpoint `/api/ops/usage?days=14` returns summaries for 7, 14 or 30 days. Display labels rotate monthly and exclude account IDs, names, IP addresses and tool inputs or outputs. The daily alarm removes older data. Account deletion erases the player's usage rows. Metrics are best effort and are not an audit trail.
 
 ## Read the daily report
 

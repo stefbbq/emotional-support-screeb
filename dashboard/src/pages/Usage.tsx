@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
-import { count, dateLabel, percent, type Day } from './model.ts';
-import { allTools, region, sampleUsage, type Group, type UsageReport } from './usage-model.ts';
+import { AccessDenied, usageReport, type Access } from '../api.ts';
+import { count, dateLabel, percent, type Day } from '../model.ts';
+import { allTools, region, sampleUsage, type Group, type UsageReport } from '../usage-model.ts';
 
 const latency=(calls:number,ms:number)=>!calls?'—':ms/calls>=1000?(ms/calls/1000).toFixed(1)+'s':Math.round(ms/calls)+'ms';
 
@@ -89,7 +90,7 @@ function Summary(p:{report:UsageReport;days:Day[]}) {
   </>;
 }
 
-export function Usage(p:{days:Day[];sample:boolean;onDenied:(code:number)=>void;preview:()=>void}) {
+export function Usage(p:{days:Day[];sample:boolean;onDenied:(access:Access)=>void;preview:()=>void}) {
   const [report,setReport]=createSignal<UsageReport>();
   const [error,setError]=createSignal(false);
   let lastRange=0;
@@ -101,14 +102,11 @@ export function Usage(p:{days:Day[];sample:boolean;onDenied:(code:number)=>void;
     lastRange=days.length;
     const abort=new AbortController();
     onCleanup(()=>abort.abort());
-    fetch('/api/usage?days='+days.length,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(12000)])})
-      .then(async response=>{
-        if (abort.signal.aborted) return;
-        if ([401,403].includes(response.status)) return p.onDenied(response.status);
-        if (!response.ok) throw Error();
-        const data=await response.json() as UsageReport;
-        if (!abort.signal.aborted) setReport(data);
-      }).catch(()=>{ if(!abort.signal.aborted) {setReport(undefined);setError(true);} });
+    usageReport(days.length,abort.signal).then(data=>{ if (!abort.signal.aborted) setReport(data); }).catch(error=>{
+      if (abort.signal.aborted) return;
+      if (error instanceof AccessDenied) return p.onDenied(error.access);
+      setReport(undefined);setError(true);
+    });
   });
   return <Show when={report()} fallback={<p role="status">{error()?'Usage reports unavailable. Refresh to try again.':'Loading usage…'}</p>}>{r=>
     <Show when={r().totals.calls} fallback={<article class="empty"><h2>No tool calls recorded</h2>

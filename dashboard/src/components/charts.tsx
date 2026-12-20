@@ -1,6 +1,6 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { count, dateLabel, duration, outcomes, percent, percentile, reasons, sum,
-  type DailyReport, type Day } from './model.ts';
+  type DailyReport, type Day } from '../model.ts';
 
 const glyphs={
   runs:'M3 6h12M3 12h8M3 18h12M17 9l4 3-4 3',

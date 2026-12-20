@@ -14,7 +14,7 @@ try {
   let code=401, data=feed;
   await page.route('https://dashboard.example/**',async route=>{
     const path=new URL(route.request().url()).pathname;
-    if (path==='/api/queue-reports') return route.fulfill({status:code,json:code===200?data:{}});
+    if (path==='/api/ops/queue') return route.fulfill({status:code,json:code===200?data:{}});
     if (path==='/dashboard/') return route.fulfill({path:'public/dashboard/index.html'});
     if (/^\/(assets|_build)\/[\w./-]+$/.test(path)) return route.fulfill({path:'public'+path});
     return route.abort();
@@ -31,6 +31,8 @@ try {
   await snap('login');
   await button('Explore sample data').click();
   await page.getByText('Daily runs',{exact:true}).waitFor();
+  const search=()=>new URL(page.url()).search;
+  assert.equal(search(),'?sample=1');
   await page.mouse.move(8,8);
   await snap('desktop');
   await button('30 days').click();
@@ -45,6 +47,15 @@ try {
   assert.equal(await table('Daily reports').count(),7);
   await button('Usage').click();
   await page.getByText('Recent players',{exact:true}).waitFor();
+  // The address holds the view, so it survives a reload and Back returns to the previous report.
+  assert.equal(search(),'?view=usage&days=7&sample=1');
+  await page.reload();
+  await page.getByText('Recent players',{exact:true}).waitFor();
+  await page.goBack();
+  await page.getByText('Daily reports',{exact:true}).waitFor();
+  assert.equal(await table('Daily reports').count(),7);
+  await page.goForward();
+  await page.getByText('Recent players',{exact:true}).waitFor();
   await snap('usage-mobile');
   await page.setViewportSize({width:1440,height:1100});
   await button('14 days').click();
@@ -58,6 +69,7 @@ try {
   await button('Queue').click();
   await button('Exit sample').click();
   await button('Explore sample data').waitFor();
+  assert.equal(search(),'');
   code=403;
   await open();
   await page.getByText('Switch Bungie account').waitFor();

@@ -1,8 +1,9 @@
+import type { DailyReport, QueueDay, QueueFeed } from '../../src/application/ops/contracts.ts';
 import { emptyMetrics, mergeMetrics, report, type QueueMetrics } from '../../src/application/queue/metrics.ts';
 
-export type DailyReport = ReturnType<typeof report>;
-export type Day = { date:string; metrics:DailyReport|null };
-export type Feed = { asOf:string; days:Day[] };
+export type { DailyReport };
+export type Day = QueueDay;
+export type Feed = QueueFeed;
 
 export const outcomes = ['completed','paused','blocked','cancelled'] as const;
 export const reasons: Record<keyof QueueMetrics['interruptions'], string> = {

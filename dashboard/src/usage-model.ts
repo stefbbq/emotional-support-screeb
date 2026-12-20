@@ -1,10 +1,10 @@
 import { toolNames } from '../../src/application/usage/calls.ts';
+import type { UsageGroup, UsagePerson, UsageReport } from '../../src/application/ops/contracts.ts';
 import type { Day } from './model.ts';
 
-type Totals={calls:number;players:number;ms:number;errors:number};
-export type Group=Totals & {name:string};
-type Person={label:string;calls:number;errors:number;days:number;lastDay:string;clients:string};
-export type UsageReport={totals:Totals;platforms:Group[];countries:Group[];tools:Group[];daily:Group[];people:Person[]};
+export type { UsageReport };
+export type Group=UsageGroup;
+type Person=UsagePerson;
 const zero=()=>({calls:0,players:0,ms:0,errors:0});
 export function allTools(data:UsageReport) {
   const rows=new Map(data.tools.map(row=>[row.name,row]));

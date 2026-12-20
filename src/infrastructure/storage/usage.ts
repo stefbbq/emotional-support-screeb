@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import type { UsageReport } from '../../application/ops/contracts.ts';
 import type { UsageCall } from '../../application/usage/calls.ts';
 
 export const usageName='ops:tools:v1';
@@ -42,7 +43,7 @@ export async function expireUsage(storage:DurableObjectStorage,now:number) {
     await storage.setAlarm((Math.floor(now/day)+1)*day);
 }
 
-export function usageReport(storage:DurableObjectStorage,secret:string,days:number,now:number) {
+export function usageReport(storage:DurableObjectStorage,secret:string,days:number,now:number): UsageReport & {from:string;asOf:string} {
   const sql=database(storage);
   const from=utc(now-(days-1)*day);
   const fields='coalesce(sum(calls),0) calls, coalesce(sum(errors),0) errors, count(distinct actor) players, coalesce(sum(ms),0) ms';
