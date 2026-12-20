@@ -22,7 +22,7 @@ The tests build the Worker locally and exercise authentication, inventory search
 | [src/interfaces/mcp/tools.ts](../src/interfaces/mcp/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
 | [src/infrastructure/bungie/bungie.ts](../src/infrastructure/bungie/bungie.ts) | Calls Bungie’s API. |
 | [src/worker/player-base.ts](../src/worker/player-base.ts) | Keeps each player’s operations and loot history separate. |
-| [tests/review.test.mjs](../tests/review.test.mjs) | Exercises the whole tool catalog against a simulated account. |
+| [tests/worker/review.test.mjs](../tests/worker/review.test.mjs) | Exercises the whole tool catalog against a simulated account. |
 
 ## Configure a separate deployment
 

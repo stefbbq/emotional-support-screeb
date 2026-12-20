@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {account,member} from './support/account.mjs';
-import {simulator} from './support/bungie.mjs';
-import {artifactBucket} from '../src/domain/inventory/inventory.ts';
-import {setSockets} from '../src/application/execution/direct.ts';
-import {inventory} from '../src/application/planning/search.ts';
-import {previewBatch,stepBatch} from '../src/application/queue/batch.ts';
+import {account,member} from '../support/account.mjs';
+import {simulator} from '../support/bungie.mjs';
+import {artifactBucket} from '../../src/domain/inventory/inventory.ts';
+import {setSockets} from '../../src/application/execution/direct.ts';
+import {inventory} from '../../src/application/planning/search.ts';
+import {previewBatch,stepBatch} from '../../src/application/queue/batch.ts';
 
 function setup(t) {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T00:00:00Z')});
@@ -74,7 +74,7 @@ test('a ten-item queue verifies the artifact and restores the original perk for 
 });
 
 test('comparison includes only available matching artifact choices and respects opt-out',async t=>{
-  const {compareBuilds}=await import('../src/application/planning/compare.ts');
+  const {compareBuilds}=await import('../../src/application/planning/compare.ts');
   const {client,definitions,change,sim,plugs}=setup(t);
   definitions.get(101).displayProperties={name:'Flint Striker',description:'Solar abilities grant Radiant.'};
   definitions.get(102).displayProperties={name:'Reset',description:'Solar bonus'};
@@ -93,8 +93,8 @@ test('comparison includes only available matching artifact choices and respects 
 });
 
 test('full Queensfoil Censer keeps useful perks and replaces launcher-only bonuses for Solar precision weapons',async()=>{
-  const {matchArtifact}=await import('../src/application/planning/artifact.ts');
-  const {catalogPlug}=await import('../src/domain/inventory/catalog.ts');
+  const {matchArtifact}=await import('../../src/application/planning/artifact.ts');
+  const {catalogPlug}=await import('../../src/domain/inventory/catalog.ts');
   const perk=h=>({...catalogPlug(h),plugHash:h});
   const rays={plugHash:42,name:'Rays of Precision',effect:'While radiant, Solar precision final blows cause combatants to ignite.'};
   const sockets=[3153265450,3547711349,2903198437,51032914,51032915,2317325398,2317325399]
@@ -110,7 +110,7 @@ test('full Queensfoil Censer keeps useful perks and replaces launcher-only bonus
 
 test('seven local artifacts, automatic A to B to A, then no automatic changes for Trials or keep',async t=>{
   const {client,sim,store,state,definitions,details,change}=setup(t);
-  const {design}=await import('../src/application/planning/design.ts');
+  const {design}=await import('../../src/application/planning/design.ts');
   const a=change.itemId;
   const b='9992';
   definitions.get(101).displayProperties={name:'Flint Striker',description:'Solar abilities grant Radiant.'};
@@ -151,7 +151,7 @@ test('seven local artifacts, automatic A to B to A, then no automatic changes fo
   assert.equal(sim.commits.filter(c=>c.action==='InsertSocketPlugFree').length,2);
 });
 test('Creeping Chill needs both a Stasis gun and a way to slow or freeze',async()=>{
-  const {chooseArtifact}=await import('../src/application/planning/artifact.ts');
+  const {chooseArtifact}=await import('../../src/application/planning/artifact.ts');
   const pool=[{name:'Frost',itemId:'1',installed:[],sockets:[{socketIndex:0,choices:[
     {name:'Creeping Chill',plugHash:1,effect:'Stasis weapon final blows against slowed or frozen targets.'}]}]}];
   const score=(damage,effects)=>chooseArtifact(pool,'Stasis',[{damage}],false,effects).score;

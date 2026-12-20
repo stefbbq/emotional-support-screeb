@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {account,member} from './support/account.mjs';
-import {simulator} from './support/bungie.mjs';
-import {previewBatch,stepBatch} from '../src/application/queue/batch.ts';
-import { catalogDefinition } from '../src/domain/inventory/catalog.ts';
-import {design} from '../src/application/planning/design.ts';
-import catalog from '../src/domain/inventory/catalog.json' with {type:'json'};
-import library from '../src/domain/builds/library.json' with {type:'json'};
-import {compile} from '../scripts/strategies.mjs';
-import curated from '../strategies/curated.json' with {type:'json'};
+import {account,member} from '../support/account.mjs';
+import {simulator} from '../support/bungie.mjs';
+import {previewBatch,stepBatch} from '../../src/application/queue/batch.ts';
+import { catalogDefinition } from '../../src/domain/inventory/catalog.ts';
+import {design} from '../../src/application/planning/design.ts';
+import catalog from '../../src/domain/inventory/catalog.json' with {type:'json'};
+import library from '../../src/domain/builds/library.json' with {type:'json'};
+import {compile} from '../../scripts/strategies.mjs';
+import curated from '../../strategies/curated.json' with {type:'json'};
 
 const hashOf=name=>Number(Object.keys(catalog.gear).find(h=>catalog.gear[h][0]===name));
 const plug=name=>Number(Object.keys(catalog.plugs).find(h=>catalog.plugs[h][0]===name));
@@ -125,7 +125,7 @@ test('role changes select different loops and a hard ability failure cannot beco
   const broken=await run(request);
   assert.equal(broken.builds.length,0);
   assert.match(broken.gaps[0].reason,/Sol Invictus/);
-  const {roleFit,coordinate}=await import('../src/domain/builds/ranking.ts');
+  const {roleFit,coordinate}=await import('../../src/domain/builds/ranking.ts');
   const group=library.rows.slice(0,4);
   const best=aim=>group.toSorted((a,b)=>roleFit(b,aim,false)-roleFit(a,aim,false))[0].role;
   assert.equal(best('support'),'support');

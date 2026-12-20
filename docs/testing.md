@@ -12,18 +12,33 @@ Use Node 24, run `npm ci`, then `npm ci --prefix dashboard`. All commands run fr
 | `npm run soak:grids` | 2,000 twenty-slot grids with up to twelve parallel workers. Pass a smaller count with `npm run soak:grids -- 32` |
 | `npm run check:release` | Coverage gate followed by the soak |
 
+## Where tests live
+
+| Folder | What it covers |
+| --- | --- |
+| `tests/planning` | Build design, discovery, collection quality and fashion |
+| `tests/execution` | Applying, saving and verifying one build, replacements and the artifact |
+| `tests/queue` | Batches, vault moves, queue metrics and the seeded synthetic suite |
+| `tests/infrastructure` | Bungie read caches, expiry, alarms and the usage ledger |
+| `tests/mcp` | The tool catalog and the assistant conversation contract |
+| `tests/worker` | The built Worker under Miniflare: OAuth, routes and the reviewer account |
+| `tests/repo` | Layering rules and plugin packaging |
+| `tests/hosted` | The smoke test against the deployed site (`npm run test:hosted`) |
+| `tests/support`, `tests/fixtures` | The simulated account and Bungie client, and tool catalog baselines |
+| `dashboard/tests` | The dashboard browser test (`npm run test:dashboard`). It stays under `dashboard` because its browser driver is installed there |
+
 Node measures loaded TypeScript modules under `src`. The bundled Worker runs in a separate Miniflare process. Its HTTP and OAuth assertions count as tests but its execution does not contribute to those percentages.
 
-[Worker tests](../tests/worker.test.mjs) stub Bungie HTTP for separate players. [Reviewer tests](../tests/review.test.mjs) exercise OAuth, tool discovery, MCP calls, tasks and simulated changes without contacting Bungie. [Queue regressions](../tests/vault.test.mjs) cover exact copies, changed vault approvals, full destinations, interrupted transfers and decision revisions.
+[Worker tests](../tests/worker/worker.test.mjs) stub Bungie HTTP for separate players. [Reviewer tests](../tests/worker/review.test.mjs) exercise OAuth, tool discovery, MCP calls, tasks and simulated changes without contacting Bungie. [Queue regressions](../tests/queue/vault.test.mjs) cover exact copies, changed vault approvals, full destinations, interrupted transfers and decision revisions.
 
 ## Replaying a failure
 
-The [synthetic suite](../tests/synthetic.test.mjs) calls the production preview, profile reader and execution code against [a simulated Bungie client](../tests/support/bungie.mjs). A virtual clock and per-request-shape replica delays make runs repeatable. Each queue step restores serialized state. The oracle inspects committed instance IDs, selected sockets and write counts independently of the queue's own status.
+The [synthetic suite](../tests/queue/synthetic.test.mjs) calls the production preview, profile reader and execution code against [a simulated Bungie client](../tests/support/bungie.mjs). A virtual clock and per-request-shape replica delays make runs repeatable. Each queue step restores serialized state. The oracle inspects committed instance IDs, selected sockets and write counts independently of the queue's own status.
 
 A failing run prints a seed. This example replays seed 417.
 
 ```sh
-SCREEB_SEED=417 SCREEB_SEEDS=1 node --experimental-transform-types --test tests/synthetic.test.mjs
+SCREEB_SEED=417 SCREEB_SEEDS=1 node --experimental-transform-types --test tests/queue/synthetic.test.mjs
 ```
 
 In PowerShell, set `$env:SCREEB_SEED='417'` and `$env:SCREEB_SEEDS='1'` before the Node command. Remove both variables afterward.
@@ -85,6 +100,6 @@ An operator with Wrangler access can run `npm run report:queue` for today or `np
 
 ## Build design
 
-Run `node --experimental-transform-types --test tests/design.test.mjs tests/artifact.test.mjs`. The small 20-slot fixture measures cold and warm design, serialized response size, client reads for one grid versus independent calls and fresh preview time. Counts include catalog and definition calls, including ones that a real client might serve from cache. The regression gate requires one inventory snapshot, fewer reads than independent designs and deterministic output. The execution soak covers 2,000 seeded scenarios and 16 grids with a simulated p95 budget of 90 seconds. These measurements do not estimate Bungie network latency.
+Run `node --experimental-transform-types --test tests/planning/design.test.mjs tests/execution/artifact.test.mjs`. The small 20-slot fixture measures cold and warm design, serialized response size, client reads for one grid versus independent calls and fresh preview time. Counts include catalog and definition calls, including ones that a real client might serve from cache. The regression gate requires one inventory snapshot, fewer reads than independent designs and deterministic output. The execution soak covers 2,000 seeded scenarios and 16 grids with a simulated p95 budget of 90 seconds. These measurements do not estimate Bungie network latency.
 
 The Solar Titan scenario checks exact validation, locked fill, optimization, full bags and a verified save. The artifact fixture checks all seven local instances, locked perks, automated swaps, restoration and opt-out. Worker integrations exercise preferences across clients and accounts. Hosted checks use only the fictional reviewer account.

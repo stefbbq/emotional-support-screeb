@@ -1,9 +1,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {setBuildSockets} from '../src/application/execution/change-sockets.ts';
-import {inspectItem} from '../src/application/planning/sockets.ts';
-import {fashion} from '../src/application/planning/fashion.ts';
-import { catalogVersion } from '../src/domain/inventory/catalog.ts';
+import {setBuildSockets} from '../../src/application/execution/change-sockets.ts';
+import {inspectItem} from '../../src/application/planning/sockets.ts';
+import {fashion} from '../../src/application/planning/fashion.ts';
+import { catalogVersion } from '../../src/domain/inventory/catalog.ts';
 
 const isolation=3192552689,empty=2111549310;
 test('Titan Strand shared unlock is available in socket 11, never in disabled socket 12',async()=>{

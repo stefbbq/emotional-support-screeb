@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { counters, attemptMetrics, mergeMetrics, report } from '../src/application/queue/metrics.ts';
-import { record, publish } from '../src/infrastructure/storage/metrics.ts';
+import { counters, attemptMetrics, mergeMetrics, report } from '../../src/application/queue/metrics.ts';
+import { record, publish } from '../../src/infrastructure/storage/metrics.ts';
 
 const confirmed={status:'confirmed',started:0,submittedAt:28000,ended:32000,timing:{
   backoff:{calls:3},profile:{staleReads:2},execution:{staleReads:2}}};

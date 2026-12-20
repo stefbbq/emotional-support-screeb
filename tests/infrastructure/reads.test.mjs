@@ -1,12 +1,12 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { playerReads, profileReaders } from '../src/infrastructure/cache/player-reads.ts';
-import { collectExpired,ensureIndex } from '../src/infrastructure/storage/expiry.ts';
-import { wake } from '../src/infrastructure/storage/alarm.ts';
-import { actions } from '../src/domain/actions.ts';
-import { BungieClient } from '../src/infrastructure/bungie/bungie.ts';
-import { PendingProfile } from '../src/domain/game.ts';
-import { requiredDefinitions } from '../src/application/queue/simulation.ts';
+import { playerReads, profileReaders } from '../../src/infrastructure/cache/player-reads.ts';
+import { collectExpired,ensureIndex } from '../../src/infrastructure/storage/expiry.ts';
+import { wake } from '../../src/infrastructure/storage/alarm.ts';
+import { actions } from '../../src/domain/actions.ts';
+import { BungieClient } from '../../src/infrastructure/bungie/bungie.ts';
+import { PendingProfile } from '../../src/domain/game.ts';
+import { requiredDefinitions } from '../../src/application/queue/simulation.ts';
 
 const member = {membershipType:3,membershipId:'19'};
 function readerFixture() {
@@ -168,7 +168,7 @@ test('a newer timestamp alone cannot authorize moves while an equipment change i
 });
 
 test('Hunter read order, waiting, rejection and throttling cannot advance a write threshold',async()=>{
-  const { BungieRejection,BungieThrottle }=await import('../src/domain/game.ts');
+  const { BungieRejection,BungieThrottle }=await import('../../src/domain/game.ts');
   const {base,readers,advance}=readerFixture();
   const {fresh,browse}=readers();
   base.old=Date.parse('2026-12-16T23:53:58.937Z');
@@ -202,7 +202,7 @@ test('legacy future timestamps cannot poison current read paths',async()=>{
 });
 
 test('a matching manifest resolves Gjallarhorn without the remote lookup and keeps socket definitions complete',async()=>{
-  const {catalogVersion}=await import('../src/domain/inventory/catalog.ts');
+  const {catalogVersion}=await import('../../src/domain/inventory/catalog.ts');
   let calls=0;
   const client={catalogVersion:async()=>catalogVersion,definition:async()=>{calls++;return {sockets:{socketEntries:[]}}}};
   const gear=await requiredDefinitions(client,[1363886209]);

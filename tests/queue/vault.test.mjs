@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BungieClient, BungieRejection } from '../src/infrastructure/bungie/bungie.ts';
-import { previewBatch, PreviewBlocked, stepBatch, summary, receipt } from '../src/application/queue/batch.ts';
-import { BatchRunner } from '../src/infrastructure/storage/batch-runner.ts';
-import { vaultBucket } from '../src/application/planning/vault.ts';
-import { equipBuild } from '../src/application/execution/equip.ts';
+import { BungieClient, BungieRejection } from '../../src/infrastructure/bungie/bungie.ts';
+import { previewBatch, PreviewBlocked, stepBatch, summary, receipt } from '../../src/application/queue/batch.ts';
+import { BatchRunner } from '../../src/infrastructure/storage/batch-runner.ts';
+import { vaultBucket } from '../../src/application/planning/vault.ts';
+import { equipBuild } from '../../src/application/execution/equip.ts';
 
 const kinetic=1498876634, energy=2465295065;
 const member={membershipType:3,membershipId:'99'};
@@ -460,7 +460,7 @@ test('a readback showing copy B rather than A never confirms or repeats the save
 });
 
 test('six moves with duplicate copies share a single replication wait across a restart',async t=>{
-  const {playerReads,profileReaders}=await import('../src/infrastructure/cache/player-reads.ts');
+  const {playerReads,profileReaders}=await import('../../src/infrastructure/cache/player-reads.ts');
   const f=duplicateCopies();
   const {a,b,client,item,carried,equipped,vault,actions,store}=f;
   carried.push(item(3));
@@ -555,7 +555,7 @@ test('a plain retry never approves a new deposit, and a changed item is never su
 });
 
 test('the native prompt offers the exact vault change, and records approval without moving anything',async()=>{
-  const {handleMcp,revision}=await import('../src/interfaces/mcp/mcp-tasks.ts');
+  const {handleMcp,revision}=await import('../../src/interfaces/mcp/mcp-tasks.ts');
   for(const answer of ['Move and continue','Leave paused']){
     const {f,batch,blocked,tools,tick}=await fullEnergyAfterPreview();
     const taskId=blocked.decision.revision;
@@ -701,7 +701,7 @@ test('makeRoom protects future and excluded items and rechecks immediately befor
 });
 
 test('one direct withdrawal can make room only with scoped approval',async()=>{
-  const {transferOne}=await import('../src/application/execution/direct.ts');
+  const {transferOne}=await import('../../src/application/execution/direct.ts');
   const f=safeFixture();
   f.carried.push({...f.item(3),state:0,transferStatus:0});
   f.carried[0].state=1;
@@ -714,7 +714,7 @@ test('one direct withdrawal can make room only with scoped approval',async()=>{
 });
 
 test('a plain equip from the vault makes room automatically and prefers spare gear',async()=>{
-  const {equipCarried}=await import('../src/application/execution/direct.ts');
+  const {equipCarried}=await import('../../src/application/execution/direct.ts');
   for (const mode of ['locked','saved','only option','space']) {
     const f=safeFixture();
     if(mode==='locked') f.carried[0].state=1;
@@ -742,7 +742,7 @@ test('new queue starts with planned moves without a second vault approval',async
 });
 
 test('a saved loadout stages vault swaps and then applies the saved slot once',async()=>{
-  const {equipSlot}=await import('../src/application/execution/direct.ts');
+  const {equipSlot}=await import('../../src/application/execution/direct.ts');
   const f=safeFixture();
   f.carried.push(f.item(3));
   f.loadouts[0].items=[f.item(10)];

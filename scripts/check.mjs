@@ -20,14 +20,14 @@ if (mode!=='soak') {
   run([worker,'deploy','--dry-run','--outdir','dist']);
   run(['--experimental-transform-types','--test','--experimental-test-coverage',
     '--test-coverage-include=src/**/*.ts','--test-coverage-lines=80',
-    '--test-coverage-branches=75','--test-coverage-functions=80','tests/*.test.mjs']);
+    '--test-coverage-branches=75','--test-coverage-functions=80','tests/**/*.test.mjs']);
   if(mode==='coverage') process.exit(0);
 }
-run(['--experimental-transform-types','--test','tests/synthetic.test.mjs'],{SCREEB_SEEDS:'2000',SCREEB_SEED:'1',SCREEB_GRIDS:'16'});
+run(['--experimental-transform-types','--test','tests/queue/synthetic.test.mjs'],{SCREEB_SEEDS:'2000',SCREEB_SEED:'1',SCREEB_GRIDS:'16'});
 if (mode==='deploy') {
   if(primary) run(['scripts/chatgpt-evaluation.mjs']);
   run([worker,'deploy']);
   if (!primary) { console.log('Self-hosted Worker published. The hosted reviewer check is restricted to the primary site.'); process.exit(0); }
   console.log('Published. Checking the hosted reviewer account.');
-  run(['scripts/hosted-smoke.mjs']);
+  run(['tests/hosted/smoke.mjs']);
 }

@@ -1,10 +1,10 @@
-import { toolNames } from '../src/application/usage/calls.ts';
-import { emptyMetrics, report } from '../src/application/queue/metrics.ts';
+import { toolNames } from '../../src/application/usage/calls.ts';
+import { emptyMetrics, report } from '../../src/application/queue/metrics.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
-import release from '../package.json' with { type: 'json' };
+import release from '../../package.json' with { type: 'json' };
 
 const site = 'https://screeb.example';
 const resource = `${site}/mcp`;

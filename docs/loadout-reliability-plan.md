@@ -4,7 +4,7 @@ Implementation in Screeb 0.7.0. The original findings below refer to [527d058](h
 
 ## Verification
 
-[Regression tests](../tests/reliability.test.mjs) replay the two Hunter swaps, an interrupted 20-slot grid, partial refusal, stale profiles, missing or duplicate item results, changed gear, shared armor and legacy upgrade costs. The timing fixture runs ten slots each with zero, three and fifteen mod changes. It advances the clock 50 ms per ordinary request and 550 ms per insert. These synthetic timings test queue overhead. They cannot predict live Bungie latency.
+[Regression tests](../tests/execution/reliability.test.mjs) replay the two Hunter swaps, an interrupted 20-slot grid, partial refusal, stale profiles, missing or duplicate item results, changed gear, shared armor and legacy upgrade costs. The timing fixture runs ten slots each with zero, three and fifteen mod changes. It advances the clock 50 ms per ordinary request and 550 ms per insert. These synthetic timings test queue overhead. They cannot predict live Bungie latency.
 
 The hosted service needs a separately approved player trial to measure actual timing. Armor advice checks up to four compatible replacement candidates per blocked piece, sorted by reported capacity. A fresh preview is required to use a suggestion. The generator indexes installed masterwork plugs from the English Bungie manifest. Unrecognized rolls and dynamic costs remain unknown.
 
@@ -69,5 +69,5 @@ Start recording a baseline before A. Break down preview, transfer, equip, socket
 
 - Reuse validated reads within a step, avoid refetching unchanged definitions, poll only unresolved items and continue independent work when safe. Remove redundant sleeps on immediate success. Keep final safety checks and serialize character mutations.
 - Replay a 20-slot grid as two sequential collections under the current ten-build limit. Refresh before the second collection. Preserve the approved row order, skip verified work and require explicit approval for occupied destinations. Include a stop after slot 2 and an existing slot 16. Never infer permission to finish the grid from a prior run.
-- Add deterministic tests with a fake clock to [builds](../tests/builds.test.mjs) and [queue](../tests/queue.test.mjs), plus client-facing status and receipt tests. Gate release on zero repeated uncertain writes, zero false confirmations, bounded waits and no scheduled backoff on immediately consistent responses. Compare timings before promising a completion time.
+- Add deterministic tests with a fake clock to [builds](../tests/execution/builds.test.mjs) and [queue](../tests/queue/queue.test.mjs), plus client-facing status and receipt tests. Gate release on zero repeated uncertain writes, zero false confirmations, bounded waits and no scheduled backoff on immediately consistent responses. Compare timings before promising a completion time.
 - Ship A and B together first, then C, D and the measured speed improvements. Run type checks, the full test suite and a simulated queue before rollout. Use a separately approved single-slot live trial before a full grid. Do not replay outstanding operations during rollout.

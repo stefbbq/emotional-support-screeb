@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareBuilds } from '../src/application/planning/compare.ts';
-import { searchInventory } from '../src/application/planning/search.ts';
-import { saveBuild } from '../src/application/execution/save.ts';
-import { applyBuild } from '../src/application/execution/crafting.ts';
-import { operation } from '../src/application/execution/operations.ts';
-import { stepBatch } from '../src/application/queue/batch.ts';
-import catalog from '../src/domain/inventory/catalog.json' with { type: 'json' };
+import { compareBuilds } from '../../src/application/planning/compare.ts';
+import { searchInventory } from '../../src/application/planning/search.ts';
+import { saveBuild } from '../../src/application/execution/save.ts';
+import { applyBuild } from '../../src/application/execution/crafting.ts';
+import { operation } from '../../src/application/execution/operations.ts';
+import { stepBatch } from '../../src/application/queue/batch.ts';
+import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' };
 
 const member = { membershipId: '1', membershipType: 3 };
 function storage() {
@@ -269,7 +269,7 @@ test('a moved source item or newly occupied destination invalidates the preview 
 });
 
 test('accepted snapshots survive a stale read and are verified later without any extra write', async () => {
-  const { verifyLoadout } = await import('../src/application/execution/loadouts.ts');
+  const { verifyLoadout } = await import('../../src/application/execution/loadouts.ts');
   const { client, add, equipped, loadouts, profile } = account();
   const itemIds = [add(2849050827, equipped)];
   const args = { characterId: '100', slot: 5, itemIds, sockets: [], overwrite: false };
@@ -299,7 +299,7 @@ test('accepted snapshots survive a stale read and are verified later without any
 });
 
 test('Prismatic Hunter replaces Alpha on overwrite even if another slot is Prismatic', async () => {
-  const { describeStyle, saveStyle } = await import('../src/application/execution/loadouts.ts');
+  const { describeStyle, saveStyle } = await import('../../src/application/execution/loadouts.ts');
   const { client, profile, equipped, add, loadouts } = account();
   profile.characters.data[100].classType=1;
   client.loadoutPresets=async () => ({loadoutNameHashes:[752612103,2738852079],
@@ -312,7 +312,7 @@ test('Prismatic Hunter replaces Alpha on overwrite even if another slot is Prism
 });
 
 test('automatic Void styling allows duplicate names and manual changes preserve other fields', async () => {
-  const { chooseStyle, describeStyle, saveStyle } = await import('../src/application/execution/loadouts.ts');
+  const { chooseStyle, describeStyle, saveStyle } = await import('../../src/application/execution/loadouts.ts');
   const { client, profile, equipped, add, loadouts } = account();
   const p = { loadoutNameHashes: [752612103, 752612102, 2755629642], loadoutColorHashes: [3871954967, 1693821588],
     loadoutIconHashes: [1143786716, 1143786712] };
@@ -329,7 +329,7 @@ test('automatic Void styling allows duplicate names and manual changes preserve 
 });
 
 test('armor planner budgets all sockets, honors blocked options and frees energy before spending', async () => {
-  const { armorPlanner, preferences } = await import('../src/application/planning/armor.ts');
+  const { armorPlanner, preferences } = await import('../../src/application/planning/armor.ts');
   const { client, add, equipped, profile, sockets } = account();
   const id = add(925466716, equipped, 475, [787139317, 2595839237]);
   const energy = { energyCapacity: 10, energyUsed: 9, energyUnused: 1 };
@@ -397,7 +397,7 @@ test('Hunter planning pairs Lucky Raspberry with Arcbolt, rejects an unavailable
 });
 
 test('a foreground build runs only from its own approved preview and resolves the first empty slot in it', async () => {
-  const { runBuild, verifyOperation } = await import('../src/application/execution/builds.ts');
+  const { runBuild, verifyOperation } = await import('../../src/application/execution/builds.ts');
   const { add, client, equipped, loadouts } = account();
   client.membership = async () => member;
   const itemIds = [add(2849050827, equipped)];
@@ -435,9 +435,9 @@ test('a foreground build runs only from its own approved preview and resolves th
 });
 
 test('a refusal carries its code. Wording alone never selects one', async () => {
-  const { toolResult } = await import('../src/interfaces/mcp/result.ts');
-  const { Refusal } = await import('../src/shared/refusal.ts');
-  const { BungieRejection, BungieThrottle } = await import('../src/domain/game.ts');
+  const { toolResult } = await import('../../src/interfaces/mcp/result.ts');
+  const { Refusal } = await import('../../src/shared/refusal.ts');
+  const { BungieRejection, BungieThrottle } = await import('../../src/domain/game.ts');
   const fail = error => toolResult(async () => { throw error; });
   assert.deepEqual(await fail(new Refusal('STALE_REVISION', 'Preview again.')), { error: 'Preview again.', code: 'STALE_REVISION' });
   assert.equal((await fail(new Error('The Expired Reserved Permission hand cannon is occupied.'))).code, 'ACTION_FAILED');

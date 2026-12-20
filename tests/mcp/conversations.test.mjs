@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cases, grade, messages } from './support/conversations.mjs';
+import { cases, grade, messages } from '../support/conversations.mjs';
 
 for (const scenario of cases) {
   const [name,user,outcome]=scenario;

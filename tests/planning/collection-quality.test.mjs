@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import catalog from '../src/domain/inventory/catalog.json' with {type:'json'};
-import {design} from '../src/application/planning/design.ts';
-import { planningDefinition } from '../src/domain/inventory/catalog.ts';
-import {diverseTrios} from '../src/domain/builds/ranking.ts';
-import {snapshot} from '../src/application/planning/snapshot.ts';
-import {member,buckets} from './support/account.mjs';
+import catalog from '../../src/domain/inventory/catalog.json' with {type:'json'};
+import {design} from '../../src/application/planning/design.ts';
+import { planningDefinition } from '../../src/domain/inventory/catalog.ts';
+import {diverseTrios} from '../../src/domain/builds/ranking.ts';
+import {snapshot} from '../../src/application/planning/snapshot.ts';
+import {member,buckets} from '../support/account.mjs';
 
 function fixture(){
   const equipped=[],bag=[],vault=[],sockets={},instances={},reusable={};

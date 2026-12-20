@@ -10,7 +10,7 @@ const size=Math.ceil(grids/workers);
 async function shard(start){
   const count=Math.min(size,grids-start+1);
   const child=spawn(process.execPath,['--experimental-transform-types','--test','--test-reporter=spec',
-    '--test-name-pattern=one approval','tests/synthetic.test.mjs'],{
+    '--test-name-pattern=one approval','tests/queue/synthetic.test.mjs'],{
     env:{...process.env,SCREEB_SEED:String(start),SCREEB_GRIDS:String(count)},
     stdio:['ignore','pipe','inherit']
   });

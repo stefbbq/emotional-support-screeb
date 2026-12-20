@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BungieClient } from '../src/infrastructure/bungie/bungie.ts';
-import { previewBatch, stepBatch, receipt, stopBatch, summary, PreviewBlocked } from '../src/application/queue/batch.ts';
-import { assessPiece } from '../src/application/planning/armor-advice.ts';
-import { energyReport } from '../src/application/planning/energy.ts';
+import { BungieClient } from '../../src/infrastructure/bungie/bungie.ts';
+import { previewBatch, stepBatch, receipt, stopBatch, summary, PreviewBlocked } from '../../src/application/queue/batch.ts';
+import { assessPiece } from '../../src/application/planning/armor-advice.ts';
+import { energyReport } from '../../src/application/planning/energy.ts';
 
 const member = { membershipId: '88', membershipType: 3 };
 const helmet = 3448274439, arms = 3551918588, heavy = 953998645, subclass = 3284755031;
@@ -468,7 +468,7 @@ test('queue keeps character plug sets after equip and on restart, including a re
 });
 
 test('a matching socket response confirms freed energy, unrelated or incomplete responses require a read', async t=>{
-  const {writeBuildSockets}=await import('../src/application/execution/change-sockets.ts');
+  const {writeBuildSockets}=await import('../../src/application/execution/change-sockets.ts');
   t.mock.timers.enable({apis:['Date'],now:Date.now()});
   for(const mode of ['match','wrong','incomplete','missing']){
     let reads=0,writes=0;
@@ -615,7 +615,7 @@ test('a restarted queue reads unfinished pieces only and verifies every socket b
 });
 
 test('a fresh complete equipped piece avoids another lookup, but a stale, partial or conflicting one does not',async()=>{
-  const {planBuildSockets}=await import('../src/application/execution/change-sockets.ts');
+  const {planBuildSockets}=await import('../../src/application/execution/change-sockets.ts');
   const {client,state}=fixture();
   const change={itemId:'2',socketIndex:0,plugHash:644105};
   const before=787139317;

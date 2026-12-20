@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewBatch, stepBatch } from '../src/application/queue/batch.ts';
-import { account, member, buckets, gridAccount } from './support/account.mjs';
-import { energyReport } from '../src/application/planning/energy.ts';
-import { simulator } from './support/bungie.mjs';
+import { previewBatch, stepBatch } from '../../src/application/queue/batch.ts';
+import { account, member, buckets, gridAccount } from '../support/account.mjs';
+import { energyReport } from '../../src/application/planning/energy.ts';
+import { simulator } from '../support/bungie.mjs';
 
 function fakeTime(t) {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T00:00:00Z')});

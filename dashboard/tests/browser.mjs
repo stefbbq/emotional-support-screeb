@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
-import { toolNames } from '../src/application/usage/calls.ts';
-import { example } from './src/model.ts';
+import { toolNames } from '../../src/application/usage/calls.ts';
+import { example } from '../src/model.ts';
 
 const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL??'msedge',headless:true});
 try {
@@ -88,5 +88,5 @@ try {
   await button('Explore sample data').waitFor();
   assert.equal(await page.locator('tbody').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('SolidStart browser checks passed.');
+  console.log('Dashboard browser checks passed.');
 } finally { await browser.close(); }

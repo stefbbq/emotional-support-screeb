@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { previewBatch, stepBatch, advanceQueue, summary } from '../src/application/queue/batch.ts';
-import { BungieClient, BungieThrottle } from '../src/infrastructure/bungie/bungie.ts';
+import { previewBatch, stepBatch, advanceQueue, summary } from '../../src/application/queue/batch.ts';
+import { BungieClient, BungieThrottle } from '../../src/infrastructure/bungie/bungie.ts';
 
 const member = { membershipId: '123', membershipType: 3 };
 function fixture() {
@@ -131,7 +131,7 @@ test('ten delayed saves with throttling reconcile after restart without duplicat
 });
 
 test('native tasks preserve blocked, paused and cancelled queue outcomes',async()=>{
-  const {handleMcp,revision}=await import('../src/interfaces/mcp/mcp-tasks.ts');
+  const {handleMcp,revision}=await import('../../src/interfaces/mcp/mcp-tasks.ts');
   const taskId=crypto.randomUUID();
   for(const status of ['blocked','paused','cancelled']) {
     const request=new Request('https://example.org/mcp',{method:'POST',headers:{
@@ -154,7 +154,7 @@ test('native tasks preserve blocked, paused and cancelled queue outcomes',async(
 });
 
 test('stale profile results and transport failures have separate counters and a finite retry budget',async()=>{
-  const {PendingProfile}=await import('../src/domain/game.ts');
+  const {PendingProfile}=await import('../../src/domain/game.ts');
   const {client,store,actions,preview}=fixture();
   const {batch}=await preview();
   batch.status='running';
@@ -248,7 +248,7 @@ test('a later confirmed conflict pauses before the next mutation',async t=>{
 });
 
 test('lost acknowledgement cannot confirm an unchanged overwrite or reuse one plug twice',async()=>{
-  const {savedEvidence}=await import('../src/application/execution/loadouts.ts');
+  const {savedEvidence}=await import('../../src/application/execution/loadouts.ts');
   const row={items:[{itemInstanceId:'1',plugItemHashes:[42]}]};
   const profile={characters:{data:{'1':{}}},characterLoadouts:{data:{'1':{loadouts:[row]}}}};
   const op={savedItems:['1'],selection:{characterId:'1',slot:1,sockets:[0,1].map(socketIndex=>({itemId:'1',socketIndex,plugHash:42}))},

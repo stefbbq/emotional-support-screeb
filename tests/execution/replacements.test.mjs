@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {account,member} from './support/account.mjs';
-import {simulator} from './support/bungie.mjs';
-import {previewBatch,stepBatch,receipt} from '../src/application/queue/batch.ts';
-import {equipCarried,equipSelection} from '../src/application/execution/direct.ts';
+import {account,member} from '../support/account.mjs';
+import {simulator} from '../support/bungie.mjs';
+import {previewBatch,stepBatch,receipt} from '../../src/application/queue/batch.ts';
+import {equipCarried,equipSelection} from '../../src/application/execution/direct.ts';
 
 function fixture(t) {
   t.mock.timers.enable({apis:['Date'],now:Date.parse('2026-12-10T00:00:00Z')});

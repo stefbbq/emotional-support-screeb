@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { inflateRawSync } from 'node:zlib';
-import { packages, zip } from '../scripts/package-plugins.mjs';
-import { toolNames } from '../src/application/usage/calls.ts';
+import { packages, zip } from '../../scripts/package-plugins.mjs';
+import { toolNames } from '../../src/application/usage/calls.ts';
 
-const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 const manifest = JSON.parse(read('plugins/chatgpt/plugin.json'));
 const connection = JSON.parse(read('plugins/chatgpt/mcp.json')).mcpServers.screeb;
 const listing = manifest.extensions['com.openai'];
@@ -44,7 +44,7 @@ test('every plugin link points at the one hosted server and its fixed OAuth path
   const { interface: shown, review } = listing;
   for (const url of [manifest.homepage, shown.websiteURL, shown.supportURL, shown.termsOfServiceURL, shown.privacyPolicyURL, review.demo_recording_url])
     assert.equal(new URL(url).origin, origin, url);
-  assert.ok(readFileSync(new URL('../public' + new URL(review.demo_recording_url).pathname, import.meta.url)).length);
+  assert.ok(readFileSync(new URL('../../public' + new URL(review.demo_recording_url).pathname, import.meta.url)).length);
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
 });
 
@@ -53,7 +53,7 @@ test('both packages carry the same skill and site icon, and the Claude manifest 
   assert.deepEqual(Object.keys(built.chatgpt).sort(), ['assets/screeb.svg', 'mcp.json', 'plugin.json', 'skills/destiny-loadouts/SKILL.md']);
   assert.deepEqual(Object.keys(built.claude).sort(), ['.claude-plugin/plugin.json', 'README.md', 'assets/screeb.svg', 'skills/destiny-loadouts/SKILL.md']);
   for (const shared of ['assets/screeb.svg', 'skills/destiny-loadouts/SKILL.md']) assert.deepEqual(built.claude[shared], built.chatgpt[shared]);
-  assert.deepEqual(built.chatgpt['assets/screeb.svg'], readFileSync(new URL('../public/assets/screeb.svg', import.meta.url)));
+  assert.deepEqual(built.chatgpt['assets/screeb.svg'], readFileSync(new URL('../../public/assets/screeb.svg', import.meta.url)));
   const claude = JSON.parse(built.claude['.claude-plugin/plugin.json']);
   assert.equal(claude.version, manifest.version);
   assert.equal(claude.icon, './assets/screeb.svg');
