@@ -201,7 +201,7 @@ test('legacy future timestamps cannot poison current read paths',async()=>{
 });
 
 test('a matching manifest resolves Gjallarhorn without the remote lookup and keeps socket definitions complete',async()=>{
-  const {catalogVersion}=await import('../src/application/planning/search.ts');
+  const {catalogVersion}=await import('../src/domain/inventory/catalog.ts');
   let calls=0;
   const client={catalogVersion:async()=>catalogVersion,definition:async()=>{calls++;return {sockets:{socketEntries:[]}}}};
   const gear=await requiredDefinitions(client,[1363886209]);

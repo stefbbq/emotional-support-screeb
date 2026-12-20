@@ -1,7 +1,7 @@
 import type { BungieClient, Definition } from '../../domain/game.ts';
 import { equipLimit, isSpare } from '../../domain/equipment/limits.ts';
 import { gearSlots, itemDefinition, listOwned, requireCharacter, type GearProfile } from '../../domain/inventory/inventory.ts';
-import { catalogDefinition, catalogVersion } from './search.ts';
+import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts';
 
 export type Swap = { equippedId:string; replacementId:string; vaultSource?:string };
 export type GearPlan = { itemIds:string[]; replacements:Swap[]; substitutions:Swap[] };

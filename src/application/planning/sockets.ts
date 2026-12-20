@@ -3,7 +3,7 @@ import {
   gearSummary, itemDefinition, type ItemStats, type GearProfile, type ItemDetails, type Plug,
 } from '../../domain/inventory/inventory.ts';
 
-import { catalogPlug } from './search.ts';
+import { catalogPlug } from '../../domain/inventory/catalog.ts';
 
 async function namedStats(client: BungieClient, stats?: ItemStats) {
   if (!stats) return [];

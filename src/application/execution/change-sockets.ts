@@ -1,4 +1,4 @@
-import { catalogPlug } from '../planning/search.ts';
+import { catalogPlug } from '../../domain/inventory/catalog.ts';
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, postmasterBucket, requireCharacter, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import { cosmetic } from '../../domain/inventory/fashion.ts';

@@ -94,7 +94,7 @@ test('comparison includes only available matching artifact choices and respects 
 
 test('full Queensfoil Censer keeps useful perks and replaces launcher-only bonuses for Solar precision weapons',async()=>{
   const {matchArtifact}=await import('../src/application/planning/artifact.ts');
-  const {catalogPlug}=await import('../src/application/planning/search.ts');
+  const {catalogPlug}=await import('../src/domain/inventory/catalog.ts');
   const perk=h=>({...catalogPlug(h),plugHash:h});
   const rays={plugHash:42,name:'Rays of Precision',effect:'While radiant, Solar precision final blows cause combatants to ignite.'};
   const sockets=[3153265450,3547711349,2903198437,51032914,51032915,2317325398,2317325399]

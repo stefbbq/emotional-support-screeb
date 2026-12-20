@@ -4,11 +4,10 @@ import { itemDefinition, listOwned, type GearProfile, type ItemDetails } from '.
 import { socketChoices, type SocketChange } from './sockets.ts';
 import { armorStats } from '../../domain/inventory/stats.ts';
 import type { BungieClient, Definition, Membership } from '../../domain/game.ts';
-import catalog from '../../domain/inventory/catalog.json' with { type: 'json' };
-import index from '../../domain/progression/indexes.json' with { type: 'json' };
+import { catalogDefinition, catalogName } from '../../domain/inventory/catalog.ts';
+import { setIndex } from '../../domain/progression/indexes.ts';
 
-const gear: Record<number, (string | number | null)[]> = catalog.gear;
-const sets = Object.values(index.sets) as [string, number[], [number, string][]][];
+const sets = Object.values(setIndex);
 type Mod = NonNullable<ReturnType<typeof armorMod>>;
 
 // Fit each requested mod into a distinct verified socket, keeping all other mods in the budget.
@@ -97,9 +96,9 @@ export async function assessPiece(client: BungieClient, member: Membership, char
     const slot = def.inventory?.bucketTypeHash;
     const cls = profile.characters?.data?.[characterId]?.classType;
     const candidates = [...owned.values()].filter(i => {
-      const row = gear[i.itemHash];
-      return row && row[1] === 2 && row[3] === slot && (row[5] === cls || row[5] === 3) &&
-        (row[4] !== 'Exotic' ? def.inventory?.tierTypeName !== 'Exotic' : row[0] === def.displayProperties?.name) &&
+      const known = catalogDefinition(i.itemHash);
+      return known && known.itemType === 2 && known.inventory?.bucketTypeHash === slot && (known.classType === cls || known.classType === 3) &&
+        (known.inventory?.tierTypeName !== 'Exotic' ? def.inventory?.tierTypeName !== 'Exotic' : known.displayProperties?.name === def.displayProperties?.name) &&
         !planned.includes(i.itemInstanceId) && i.itemInstanceId !== itemId && i.location !== 'postmaster' &&
         (i.characterId === characterId || (i.location !== 'equipped' && !((i.transferStatus ?? 0) & 2)));
     });
@@ -117,7 +116,7 @@ export async function assessPiece(client: BungieClient, member: Membership, char
         const count = planned.filter(k => hashes.includes(owned.get(k)?.itemHash ?? 0)).length;
         return bonuses.filter(([need]) => need === count).map(([,bonus]) => ({ name, bonus }));
       });
-      alternatives.push({ type: 'owned_piece', itemId: id, name: gear[alt.itemHash][0], location: alt.location,
+      alternatives.push({ type: 'owned_piece', itemId: id, name: catalogName(alt.itemHash), location: alt.location,
         placement, lostSetBonuses: lost, beforeStats: armorStats(profile, itemId), candidateStatsBeforeChanges: armorStats(profile, id) });
       break;
     }

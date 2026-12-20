@@ -1,4 +1,4 @@
-import index from '../../domain/progression/indexes.json' with { type: 'json' };
+import { fragmentIndex as fragments, modIndex as mods, setIndex as sets, statSocketIndex } from '../../domain/progression/indexes.ts';
 import {readiness} from './readiness.ts';
 import { energyReport } from './energy.ts';
 import { armorMod } from './armor.ts';
@@ -9,15 +9,12 @@ import { armorStats, stats } from '../../domain/inventory/stats.ts';
 export { stats };
 import type { SocketChange } from './sockets.ts';
 
-const sets = index.sets as unknown as Record<string,[string,number[],[number,string][]]>;
 const setByHash = new Map<number,string>();
 for (const [key,[,hashes]] of Object.entries(sets)) for (const hash of hashes) setByHash.set(hash,key);
-const mods = index.mods as unknown as Record<number,[string,number]>;
-const sharedSockets = Object.entries(index.statSockets).map(([key,hashes])=>{
+const sharedSockets = Object.entries(statSocketIndex).map(([key,hashes])=>{
   const [socket,group]=key.split(':').map(Number);
   return {socket,group,hashes:new Set<number>(hashes)};
 });
-const fragments = index.fragments as unknown as Record<number,[string,number,boolean][]>;
 const slots = ['helmet','gauntlets','chest','legs','class item'];
 export type Goals = { minimum?:Record<string,number>; prioritize?:string[]; setName?:string; minPieces?:number;
   retain?:string[]; exclude?:string[]; armorMods?:boolean; exotic?:string };

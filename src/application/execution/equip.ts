@@ -1,7 +1,7 @@
 import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts';
 import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, itemDefinition, listOwned, requireCharacter, requireLoadout, type GearProfile, type OwnedItem } from '../../domain/inventory/inventory.ts';
-import { catalogDefinition, catalogVersion } from '../planning/search.ts';
+import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts';
 import { planTransfers, type Incoming, type Step, type SpacePreferences, type VaultMove } from '../planning/vault.ts';
 import { observation, observeGear, sendEquipment } from './equipment.ts';
 import { dispatch, Journal } from './operations.ts';

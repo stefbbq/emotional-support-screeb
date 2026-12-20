@@ -1,6 +1,7 @@
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { inventoryComponents, itemDefinition, requireCharacter, occupied, usableId, type GearProfile } from '../../domain/inventory/inventory.ts';
-import { catalogPlug, inventory } from './search.ts';
+import { inventory } from './search.ts';
+import { catalogPlug } from '../../domain/inventory/catalog.ts';
 import { ownedPlugs, savedSlots, wishlistMatch, wishlistSource } from '../../domain/loot/rolls.ts';
 import { armorMod } from './armor.ts';
 import { armorStats } from '../../domain/inventory/stats.ts';

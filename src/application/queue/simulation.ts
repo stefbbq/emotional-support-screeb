@@ -1,7 +1,7 @@
 import { composeClient, BungieThrottle, PendingProfile, ProfileReadError, type Definition, type BungieClient, type Membership } from '../../domain/game.ts';
 import { itemDefinition, listOwned, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { Operation } from '../execution/operations.ts';
-import { catalogDefinition,catalogVersion } from '../planning/search.ts';
+import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts';
 import { socketChoices } from '../planning/sockets.ts';
 import { armorMod } from '../planning/armor.ts';
 import { vaultBucket } from '../planning/vault.ts';

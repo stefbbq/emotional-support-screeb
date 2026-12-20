@@ -1,4 +1,4 @@
-import {catalogVersion,planningDefinition} from './search.ts';
+import { catalogVersion, planningDefinition } from '../../domain/inventory/catalog.ts';
 import {delay} from '../../shared/runtime.ts';
 import {BungieRejection,BungieThrottle,PendingProfile,type BungieClient} from '../../domain/game.ts';
 import {gearSlots,inventoryComponents,itemDefinition,listOwned,requireCharacter,type GearProfile,type ItemDetails} from '../../domain/inventory/inventory.ts';

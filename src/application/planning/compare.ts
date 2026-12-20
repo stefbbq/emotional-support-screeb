@@ -3,7 +3,8 @@ import { readiness } from './readiness.ts';
 import { availableArtifact, disabledArtifact, matchArtifact } from './artifact.ts';
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { artifactBucket, inventoryComponents, itemDefinition, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
-import { inventory, catalogPlug, type Candidate } from './search.ts';
+import { inventory, type Candidate } from './search.ts';
+import { catalogPlug } from '../../domain/inventory/catalog.ts';
 import { socketChoices, type SocketChange } from './sockets.ts';
 
 import { elements, elementOf as subclassElement } from '../execution/loadouts.ts';

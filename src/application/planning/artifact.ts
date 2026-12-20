@@ -1,6 +1,6 @@
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { artifactBucket, itemDefinition, type GearProfile, type Item, type ItemDetails } from '../../domain/inventory/inventory.ts';
-import { catalogPlug, catalogVersion } from './search.ts';
+import { catalogPlug, catalogVersion } from '../../domain/inventory/catalog.ts';
 import { describePlug, socketChoices } from './sockets.ts';
 
 type Perk = {plugHash:number; name:string; effect:string};

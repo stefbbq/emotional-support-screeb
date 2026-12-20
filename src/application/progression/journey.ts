@@ -1,15 +1,10 @@
 import type { BungieClient, Membership } from '../../domain/game.ts';
 import { classes, itemDefinition, requireCharacter } from '../../domain/inventory/inventory.ts';
 import { activeSteps, counts, questPage, rankProgress, type Profile, type Milestone } from './progress.ts';
-import index from '../../domain/progression/indexes.json' with { type: 'json' };
+import { indexVersion, journeyIndex as catalog, questIndex as quests, type Catalog, type Entry } from '../../domain/progression/indexes.ts';
+export type { Catalog };
 
 type Page = { characterId?: string; className?: string; query?: string; offset: number; limit: number };
-type Entry = [string, string, string, number, string, string, string];
-type Collectible = [string, number, string, number, string, string, string];
-type Title = [string, number, number[], number, string];
-export type Catalog = { records: Record<string, Entry>; collections: Record<string, Collectible>; titles: Record<string, Title> };
-const catalog = index as unknown as Catalog;
-const quests = index.quests as unknown as Record<string,[string,number[]]>;
 const matches = (s: string, q?: string) => !q || s.toLowerCase().replaceAll('’', "'").includes(q.toLowerCase().replaceAll('’', "'"));
 function page<T>(rows: T[], p: Page) {
   return { total: rows.length, items: rows.slice(p.offset, p.offset + p.limit),
@@ -110,7 +105,7 @@ export function journal(profile: Profile, args: Filter, data = catalog) {
 export async function readJournal(client: BungieClient, member: Membership, args: Filter, sample?: Catalog) {
   const [profile,version] = await Promise.all([client.profile<Profile>(member,args.kind === 'collection' ? [200,800] : [200,700,900]),client.catalogVersion()]);
   const result = journal(profile,args.expiringOnly && args.kind==='title' ? {...args,kind:'triumph'} : args,sample);
-  const catalogStale = !!version && version !== index.version;
+  const catalogStale = !!version && version !== indexVersion;
   return { ...result, catalogStale, complete: result.complete && !catalogStale };
 }
 
@@ -151,7 +146,7 @@ export async function questPath(client: BungieClient, member: Membership, args: 
       counts: n===at && current ? counts(active.get(current)?.objectives ?? []) : undefined,
       rewardHashes:d?.value?.itemValue?.map(r=>r.itemHash) };
   }));
-  return { characterId, catalogStale:!!version && version!==index.version, name:definition?.setData?.questLineName ?? line?.[0], steps, total:sequence.length, nextOffset:result.nextOffset,
+  return { characterId, catalogStale:!!version && version!==indexVersion, name:definition?.setData?.questLineName ?? line?.[0], steps, total:sequence.length, nextOffset:result.nextOffset,
     currentStep:at>=0 ? at+1 : null, remainingIncludingCurrent:at>=0 ? sequence.length-at : null,
     coverage: 'Ordered quest steps only. Earlier steps are prerequisites in this sequence. External unlock conditions and availability are unverified.' };
 }
@@ -195,7 +190,7 @@ export async function weekly(client: BungieClient, member: Membership, args: Pag
     return { ...m,name,activities:choices,otherActivities:Math.max(0,activities.length-choices.length),possibleOverlap };
   }));
   return { characterId,asOf:profile.responseMintedTimestamp, publicAvailable:!!rotation, personalAvailable:!!personal,
-    catalogStale:!!version && version!==index.version, ...result, items, seasonal,
+    catalogStale:!!version && version!==indexVersion, ...result, items, seasonal,
     rankClaims:rank.remaining.filter(r=>r.status==='claim').map(r=>r.name), moreQuests:quests.nextOffset!==null,
     limitations:'Bungie milestones can have different reset periods. Dates are reported deadlines. Overlap is a name match against rank and sampled quests, not guaranteed credit.' };
 }

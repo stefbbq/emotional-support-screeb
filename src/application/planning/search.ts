@@ -1,41 +1,9 @@
 import { isSpare } from '../../domain/equipment/limits.ts';
 import { armorStats } from '../../domain/inventory/stats.ts';
-import catalog from '../../domain/inventory/catalog.json' with { type: 'json' };
+import { catalogDefinition, catalogOmits, catalogPlug, catalogVersion } from '../../domain/inventory/catalog.ts';
 import { ownedPlugs, savedSlots, wishlistMatch } from '../../domain/loot/rolls.ts';
 import type { BungieClient, Definition } from '../../domain/game.ts';
 import { artifactBucket, gearSummary, itemDefinition, listOwned, requireCharacter, type GearProfile } from '../../domain/inventory/inventory.ts';
-
-const excluded = new Set(catalog.other);
-const gear: Record<number, (string | number | null)[]> = catalog.gear;
-const plugs: Record<number, (string | null)[]> = catalog.plugs;
-export const catalogVersion = catalog.version;
-export function catalogName(hash: number) { return gear[hash]?.[0]?.toString(); }
-export function catalogPlug(hash: number) {
-  const row = plugs[hash];
-  if (row) return { hash, name: row[0]!, type: row[1] ?? '', effect: row[2] ?? '', category: row[3] ?? '' };
-}
-export { definition as catalogDefinition };
-const layouts: Record<number,number> = catalog.sockets;
-const artifacts: Record<number,string | null> = catalog.artifacts;
-export function planningDefinition(hash:number): Definition | undefined {
-  const name = artifacts[hash];
-  const base = name ? {displayProperties:{name},inventory:{bucketTypeHash:artifactBucket}} : definition(hash);
-  if(!base) return;
-  const entries = catalog.layouts[layouts[hash]];
-  if(!entries) return base;
-  return {...base,sockets:{socketEntries:entries.map(([set,initial])=>({
-    reusablePlugSetHash:set||undefined, singleInitialItemHash:initial||undefined
-  }))}};
-}
-function definition(hash: number): Definition | undefined {
-  const row = gear[hash];
-  if (!row) return;
-  const [name, type, label, bucket, tier, cls, ammo, damage, intrinsic, unique] = row;
-  return { displayProperties: { name: String(name) }, itemType: Number(type), itemTypeDisplayName: String(label ?? ''),
-    inventory: { bucketTypeHash: Number(bucket), tierTypeName: String(tier ?? '') },
-    classType: Number(cls), defaultDamageType: Number(damage), intrinsicHash: Number(intrinsic),
-    equippingBlock: { ammoType: Number(ammo), uniqueLabelHash: Number(unique) } };
-}
 
 export interface Query {
   perk?: string; locked?: boolean; inLoadout?: boolean; duplicatesOnly?: boolean; wishlistOnly?: boolean;
@@ -80,9 +48,9 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
   const artifacts = new Set(candidates.filter(i=>i.bucketHash===artifactBucket).map(i=>i.itemHash));
   const lookup: number[] = [];
   for (const hash of new Set(candidates.map(i => i.itemHash))) {
-    const row = version && definition(hash);
+    const row = version && catalogDefinition(hash);
     if (row) defs.set(hash, row);
-    else if (!version || !excluded.has(hash) || artifacts.has(hash)) lookup.push(hash);
+    else if (!version || !catalogOmits(hash) || artifacts.has(hash)) lookup.push(hash);
   }
   // A new release may contain definitions that are not in the bundled snapshot yet.
   const limit = version ? 16 : lookup.length;
@@ -98,7 +66,7 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
       .map(i=>i.characterId+'/'+i.bucketHash));
     for (const i of owned.values()) {
       if (!needed.size || (i.location!=='inventory' && i.location!=='vault')) continue;
-      const def=defs.get(i.itemHash) ?? (version ? definition(i.itemHash) : undefined);
+      const def=defs.get(i.itemHash) ?? (version ? catalogDefinition(i.itemHash) : undefined);
       if (!def || (i.location==='vault' && (((i.transferStatus??0)&3) || def.nonTransferrable))) continue;
       for (const owner of i.characterId ? [i.characterId] : characters) {
         const key=owner+'/'+(def.inventory?.bucketTypeHash ?? i.bucketHash);
@@ -156,12 +124,12 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
     return [{ ...summary, kind, automaticReplacement, location: i.location, characterId: i.characterId, action, matchedPerks,
       intrinsicHash: def.intrinsicHash || undefined, equipLimit: def.equippingBlock?.uniqueLabelHash || def.equippingBlock?.uniqueLabel }];
   }).sort((a, b) => a.itemHash - b.itemHash || a.itemId!.localeCompare(b.itemId!));
-  const stale = !!version && version !== catalog.version;
+  const stale = !!version && version !== catalogVersion;
   const complete = !missing.length && !unresolved.size && !uncertain.size && !stale;
   const coverage = { complete, countMeaning: complete ? 'exact' : 'at_least', characters,
     vaultChecked: !!profile.profileInventory?.data, missingLocations: missing,
     unresolvedHashes: [...unresolved], unknownFilterHashes: [...uncertain], catalogStale: stale,
-    catalogVersion: version && catalog.version, liveVersion: version };
+    catalogVersion: version && catalogVersion, liveVersion: version };
   return { rows, coverage, owned };
 }
 export type Candidate = Awaited<ReturnType<typeof inventory>>['rows'][number];

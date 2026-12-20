@@ -1,7 +1,7 @@
 import { BungieThrottle, PendingProfile, ProfileReadError, type BungieClient, type Membership } from '../../domain/game.ts';
 import { itemDefinition, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { dispatch, type Journal, type Operation } from './operations.ts';
-import { catalogName } from '../planning/search.ts';
+import { catalogName } from '../../domain/inventory/catalog.ts';
 
 export * from '../../domain/loadouts/style.ts';
 import { chooseStyle, describeStyle, elementOf } from '../../domain/loadouts/style.ts';

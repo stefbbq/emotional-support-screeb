@@ -2,7 +2,8 @@ import {composeClient,type BungieClient,type Definition,type Membership} from '.
 import {type GearProfile,type ItemDetails,inventoryComponents,artifactBucket,listOwned,itemDefinition} from '../../domain/inventory/inventory.ts';
 import {elementOf} from '../../domain/loadouts/style.ts';
 import {artifactPool,chooseArtifact,disabledArtifact,localArtifacts} from './artifact.ts';
-import {inventory,catalogPlug,planningDefinition,catalogVersion} from './search.ts';
+import { inventory } from './search.ts';
+import { catalogPlug, planningDefinition, catalogVersion } from '../../domain/inventory/catalog.ts';
 import {isCrucible} from './armor.ts';
 import type {Selection} from '../execution/operations.ts';
 
