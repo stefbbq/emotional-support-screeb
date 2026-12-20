@@ -1,29 +1,37 @@
-import { BungieRejection, BungieThrottle, type Membership, type BungieAccount, type Definition, type DefinitionCache, type LoadoutPresets } from '../../domain/game.ts';
+import {
+  type BungieAccount,
+  BungieRejection,
+  BungieThrottle,
+  type Definition,
+  type DefinitionCache,
+  type LoadoutPresets,
+  type Membership,
+} from '../../domain/game.ts'
 
 // Memberships rarely change. A caller may keep them across requests for one grant.
-export interface AccountCache { get(): BungieAccount | undefined; set(value: BungieAccount): void }
-export * from '../../domain/game.ts';
-const BUNGIE_ORIGIN = 'https://www.bungie.net';
+export type AccountCache = {
+  get(): BungieAccount | undefined
+  set(value: BungieAccount): void
+}
+export * from '../../domain/game.ts'
+const BUNGIE_ORIGIN = 'https://www.bungie.net'
 
-export interface BungieSecrets {
-  BUNGIE_API_KEY: string;
-  BUNGIE_CLIENT_ID: string;
-  BUNGIE_CLIENT_SECRET: string;
+export type BungieSecrets = {
+  BUNGIE_API_KEY: string
+  BUNGIE_CLIENT_ID: string
+  BUNGIE_CLIENT_SECRET: string
 }
 
-export interface BungieGrant {
-  membershipId: string;
-  accessToken: string;
-  accessExpiresAt: number;
-  refreshToken: string;
+export type BungieGrant = {
+  membershipId: string
+  accessToken: string
+  accessExpiresAt: number
+  refreshToken: string
 }
 
 export class BungieGrantExpired extends Error {}
 
-export async function exchangeBungieToken(
-  env: BungieSecrets,
-  fields: Record<string, string>,
-): Promise<BungieGrant> {
+export async function exchangeBungieToken(env: BungieSecrets, fields: Record<string, string>): Promise<BungieGrant> {
   const response = await fetch(`${BUNGIE_ORIGIN}/Platform/App/OAuth/token/`, {
     method: 'POST',
     redirect: 'error',
@@ -34,138 +42,151 @@ export async function exchangeBungieToken(
     },
     body: new URLSearchParams(fields),
     signal: AbortSignal.timeout(12_000),
-  });
+  })
   const data = await response.json<{
-    access_token?: string;
-    refresh_token?: string;
-    expires_in?: number;
-    membership_id?: string;
-    error?: string;
-  }>();
-  if (data.error === 'invalid_grant') throw new BungieGrantExpired();
-  if (!response.ok || !data.access_token || !data.refresh_token ||
-      !data.expires_in || !data.membership_id) {
-    throw new Error('Bungie could not issue account access. Check the app configuration or try again.');
+    access_token?: string
+    refresh_token?: string
+    expires_in?: number
+    membership_id?: string
+    error?: string
+  }>()
+  if (data.error === 'invalid_grant') throw new BungieGrantExpired()
+  if (!response.ok || !data.access_token || !data.refresh_token || !data.expires_in || !data.membership_id) {
+    throw new Error('Bungie could not issue account access. Check the app configuration or try again.')
   }
   return {
     membershipId: data.membership_id,
     accessToken: data.access_token,
     accessExpiresAt: Date.now() + data.expires_in * 1000,
     refreshToken: data.refresh_token,
-  };
+  }
 }
 
 export abstract class BungieClient {
-  private readonly definitions = new Map<string, Promise<Definition | undefined>>();
-  private accountRequest?: Promise<BungieAccount>;
+  private readonly definitions = new Map<string, Promise<Definition | undefined>>()
+  private accountRequest?: Promise<BungieAccount>
 
-  constructor(private readonly definitionCache: DefinitionCache = new Map(), private readonly accounts?: AccountCache) {}
-  abstract request<T>(path: string, body?: object, authenticated?: boolean): Promise<T>;
-  abstract loadoutPresets(): Promise<LoadoutPresets>;
+  constructor(
+    private readonly definitionCache: DefinitionCache = new Map(),
+    private readonly accounts?: AccountCache,
+  ) {}
+  abstract request<T>(path: string, body?: object, authenticated?: boolean): Promise<T>
+  abstract loadoutPresets(): Promise<LoadoutPresets>
   // Synthetic clients only use their own definitions.
-  catalogVersion(): Promise<string | undefined> { return Promise.resolve(undefined); }
+  catalogVersion(): Promise<string | undefined> {
+    return Promise.resolve(undefined)
+  }
 
   account(): Promise<BungieAccount> {
-    const known = this.accounts?.get();
-    if (known) return Promise.resolve(known);
-    return this.accountRequest ??= this.request<BungieAccount>('/User/GetMembershipsForCurrentUser/').then(account => {
-      this.accounts?.set(account);
-      return account;
-    });
+    const known = this.accounts?.get()
+    if (known) return Promise.resolve(known)
+    return (this.accountRequest ??= this.request<BungieAccount>('/User/GetMembershipsForCurrentUser/').then((account) => {
+      this.accounts?.set(account)
+      return account
+    }))
   }
 
   async membership(id?: string): Promise<Membership> {
-    const account = await this.account();
-    return selectMembership(account, id);
+    const account = await this.account()
+    return selectMembership(account, id)
   }
 
   profile<T>(membership: Membership, components: number[]): Promise<T> {
-    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/?components=${components.join(',')}`);
+    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/?components=${components.join(',')}`)
   }
 
   item<T>(membership: Membership, itemId: string, components: number[]): Promise<T> {
-    return this.request(`/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/Item/${itemId}/?components=${components.join(',')}`);
+    return this.request(
+      `/Destiny2/${membership.membershipType}/Profile/${membership.membershipId}/Item/${itemId}/?components=${components.join(',')}`,
+    )
   }
 
   async definition(type: string, hash: number): Promise<Definition | undefined> {
-    const path = type + '/' + hash;
-    const version = await this.catalogVersion();
-    const key = (version ?? 'local') + '/' + path;
-    const cached = this.definitionCache.get(key);
+    const path = `${type}/${hash}`
+    const version = await this.catalogVersion()
+    const key = `${version ?? 'local'}/${path}`
+    const cached = this.definitionCache.get(key)
     if (cached && cached.expiresAt > Date.now()) {
       // Evict the least recently used definition, not the oldest.
-      this.definitionCache.delete(key);
-      this.definitionCache.set(key, cached);
-      return cached.value;
+      this.definitionCache.delete(key)
+      this.definitionCache.set(key, cached)
+      return cached.value
     }
-    let lookup = this.definitions.get(key);
+    let lookup = this.definitions.get(key)
     if (!lookup) {
       lookup = this.request<Definition>(`/Destiny2/Manifest/${path}/`, undefined, false)
         .then((value) => {
           if (value && version !== 'unknown') {
-            this.definitionCache.delete(key);
-            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 });
-            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!);
+            this.definitionCache.delete(key)
+            this.definitionCache.set(key, { value, expiresAt: Date.now() + 15 * 60_000 })
+            if (this.definitionCache.size > 512) this.definitionCache.delete(this.definitionCache.keys().next().value!)
           }
-          return value;
+          return value
         })
-        .catch(error => {
-          this.definitions.delete(key);
-          if (error instanceof BungieThrottle) throw error;
-          return undefined;
+        .catch((error) => {
+          this.definitions.delete(key)
+          if (error instanceof BungieThrottle) throw error
+          return undefined
         })
-        .then(value => {
-          if (!value) this.definitions.delete(key);
-          return value;
-        });
-      this.definitions.set(key, lookup);
+        .then((value) => {
+          if (!value) this.definitions.delete(key)
+          return value
+        })
+      this.definitions.set(key, lookup)
     }
-    return lookup;
+    return lookup
   }
 }
 
-interface GameManifest { version: string; jsonWorldComponentContentPaths: { en: Record<string, string> } }
-type PublicData = { manifest?: GameManifest; expires?: number; presets?: LoadoutPresets };
-const publicData = new WeakMap<DefinitionCache,PublicData>();
+type GameManifest = {
+  version: string
+  jsonWorldComponentContentPaths: { en: Record<string, string> }
+}
+type PublicData = { manifest?: GameManifest; expires?: number; presets?: LoadoutPresets }
+const publicData = new WeakMap<DefinitionCache, PublicData>()
 export class LiveBungieClient extends BungieClient {
-  private manifestRequest?: Promise<GameManifest>;
-  private presetRequest?: Promise<LoadoutPresets>;
-  private readonly shared: PublicData;
+  private manifestRequest?: Promise<GameManifest>
+  private presetRequest?: Promise<LoadoutPresets>
+  private readonly shared: PublicData
   private manifest() {
-    if (this.shared.manifest && (this.shared.expires ?? 0)>Date.now()) return Promise.resolve(this.shared.manifest);
-    return this.manifestRequest ??= this.request<GameManifest>('/Destiny2/Manifest/', undefined, false).then(manifest=>{
+    if (this.shared.manifest && (this.shared.expires ?? 0) > Date.now()) return Promise.resolve(this.shared.manifest)
+    return (this.manifestRequest ??= this.request<GameManifest>('/Destiny2/Manifest/', undefined, false).then((manifest) => {
       if (manifest?.version) {
-        if (manifest.version!==this.shared.manifest?.version) delete this.shared.presets;
-        this.shared.manifest=manifest;
-        this.shared.expires=Date.now()+60000;
+        if (manifest.version !== this.shared.manifest?.version) delete this.shared.presets
+        this.shared.manifest = manifest
+        this.shared.expires = Date.now() + 60000
       }
-      return manifest;
-    });
+      return manifest
+    }))
   }
 
   override async catalogVersion() {
-    return (await this.manifest().catch(() => undefined))?.version ?? 'unknown';
+    return (await this.manifest().catch(() => undefined))?.version ?? 'unknown'
   }
-  private readonly connectionWaiters: Array<() => void> = [];
-  private activeConnections = 0;
+  private readonly connectionWaiters: Array<() => void> = []
+  private activeConnections = 0
 
-  constructor(private readonly apiKey: string, private readonly accessToken: string,
-    definitionCache: DefinitionCache = new Map(), accounts?: AccountCache) {
-    super(definitionCache, accounts);
-    this.shared = publicData.get(definitionCache) ?? {};
-    publicData.set(definitionCache,this.shared);
+  constructor(
+    private readonly apiKey: string,
+    private readonly accessToken: string,
+    definitionCache: DefinitionCache = new Map(),
+    accounts?: AccountCache,
+  ) {
+    super(definitionCache, accounts)
+    this.shared = publicData.get(definitionCache) ?? {}
+    publicData.set(definitionCache, this.shared)
   }
 
   async request<T>(path: string, body?: object, authenticated = true): Promise<T> {
     // Reserve connection slots until the response bodies have been consumed.
-    if (this.activeConnections < 6) this.activeConnections++;
-    else await new Promise<void>((resolve) => this.connectionWaiters.push(resolve));
+    if (this.activeConnections < 6) this.activeConnections++
+    else await new Promise<void>((resolve) => this.connectionWaiters.push(resolve))
     try {
-      return await this.fetchBungie<T>(path, body, authenticated);
+      return await this.fetchBungie<T>(path, body, authenticated)
     } finally {
-      const next = this.connectionWaiters.shift();
-      if (next) next();
-      else this.activeConnections--;
+      const next = this.connectionWaiters.shift()
+      if (next) next()
+      else this.activeConnections--
     }
   }
 
@@ -181,49 +202,48 @@ export class LiveBungieClient extends BungieClient {
       },
       body: body && JSON.stringify(body),
       signal: AbortSignal.timeout(12_000),
-    });
-    const data = await response.json<{ Response: T; ErrorCode: number; ErrorStatus: string; ThrottleSeconds?: number }>()
-      .catch(() => undefined);
-    if (response.status === 401) throw new Error('Bungie declined account access. Reconnect this MCP.');
+    })
+    const data = await response
+      .json<{ Response: T; ErrorCode: number; ErrorStatus: string; ThrottleSeconds?: number }>()
+      .catch(() => undefined)
+    if (response.status === 401) throw new Error('Bungie declined account access. Reconnect this MCP.')
     if (!response.ok || data?.ErrorCode !== 1) {
-      const message = `Bungie returned ${data?.ErrorStatus || response.status} (${data?.ErrorCode ?? response.status}).`;
+      const message = `Bungie returned ${data?.ErrorStatus || response.status} (${data?.ErrorCode ?? response.status}).`
       if (response.status === 429 || data?.ErrorStatus === 'PerEndpointRequestThrottleExceeded') {
-        const seconds = Number(response.headers.get('Retry-After')) || data?.ThrottleSeconds || 1;
-        throw new BungieThrottle(message, Math.max(550, seconds * 1000));
+        const seconds = Number(response.headers.get('Retry-After')) || data?.ThrottleSeconds || 1
+        throw new BungieThrottle(message, Math.max(550, seconds * 1000))
       }
-      if (data?.ErrorCode && data.ErrorCode !== 1 && response.status < 500) throw new BungieRejection(message, data.ErrorCode);
-      throw new Error(message);
+      if (data?.ErrorCode && data.ErrorCode !== 1 && response.status < 500) throw new BungieRejection(message, data.ErrorCode)
+      throw new Error(message)
     }
-    return data.Response;
+    return data.Response
   }
 
   loadoutPresets() {
-    return this.presetRequest ??= this.fetchPresets();
+    return (this.presetRequest ??= this.fetchPresets())
   }
 
   private async fetchPresets(): Promise<LoadoutPresets> {
-    const manifest = await this.manifest();
-    if (this.shared.presets && this.shared.manifest===manifest) return this.shared.presets;
-    const path = manifest.jsonWorldComponentContentPaths.en.DestinyLoadoutConstantsDefinition;
-    if (!path?.startsWith('/common/destiny2_content/')) throw new Error('Loadout presets are unavailable.');
-    const response = await fetch(`${BUNGIE_ORIGIN}${path}`, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
-    if (!response.ok) throw new Error('Could not read loadout presets from Bungie.');
-    const rows = Object.values(await response.json<Record<string, LoadoutPresets>>());
-    const presets = rows.find((row) => row.loadoutNameHashes?.length &&
-      row.loadoutColorHashes?.length && row.loadoutIconHashes?.length);
-    if (!presets) throw new Error('Bungie returned no loadout presets.');
-    if (this.shared.manifest === manifest) this.shared.presets = presets;
-    return presets;
+    const manifest = await this.manifest()
+    if (this.shared.presets && this.shared.manifest === manifest) return this.shared.presets
+    const path = manifest.jsonWorldComponentContentPaths.en.DestinyLoadoutConstantsDefinition
+    if (!path?.startsWith('/common/destiny2_content/')) throw new Error('Loadout presets are unavailable.')
+    const response = await fetch(`${BUNGIE_ORIGIN}${path}`, { redirect: 'error', signal: AbortSignal.timeout(12_000) })
+    if (!response.ok) throw new Error('Could not read loadout presets from Bungie.')
+    const rows = Object.values(await response.json<Record<string, LoadoutPresets>>())
+    const presets = rows.find((row) => row.loadoutNameHashes?.length && row.loadoutColorHashes?.length && row.loadoutIconHashes?.length)
+    if (!presets) throw new Error('Bungie returned no loadout presets.')
+    if (this.shared.manifest === manifest) this.shared.presets = presets
+    return presets
   }
 }
 
 export function selectMembership(account: BungieAccount, id?: string): Membership {
-  const memberships = account.destinyMemberships;
-  if (!memberships.length) throw new Error('This Bungie account has no Destiny membership.');
-  const selected = id ?? account.primaryMembershipId ??
-    (memberships.length === 1 ? memberships[0].membershipId : undefined);
-  if (!selected) throw new Error('Multiple Destiny memberships are available. A membership ID is required.');
-  const membership = memberships.find((candidate) => candidate.membershipId === selected);
-  if (!membership) throw new Error('That membership does not belong to the connected Bungie account.');
-  return membership;
+  const memberships = account.destinyMemberships
+  if (!memberships.length) throw new Error('This Bungie account has no Destiny membership.')
+  const selected = id ?? account.primaryMembershipId ?? (memberships.length === 1 ? memberships[0].membershipId : undefined)
+  if (!selected) throw new Error('Multiple Destiny memberships are available. A membership ID is required.')
+  const membership = memberships.find((candidate) => candidate.membershipId === selected)
+  if (!membership) throw new Error('That membership does not belong to the connected Bungie account.')
+  return membership
 }

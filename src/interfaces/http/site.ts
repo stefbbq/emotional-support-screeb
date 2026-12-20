@@ -1,32 +1,36 @@
-import type { SiteAccount } from './onboarding.ts';
+import type { SiteAccount } from './onboarding.ts'
 
-const appName = 'Emotional Support Screeb';
+const appName = 'Emotional Support Screeb'
 
 export function escapeHtml(value: string) {
-  const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-  return value.replace(/[&<>"']/g, (character) => escapes[character]);
+  const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+  return value.replace(/[&<>"']/g, (character) => escapes[character])
 }
 
-interface PageOptions {
-  title?: string;
-  headers?: Headers;
-  status?: number;
-  consentRedirect?: URL;
-  copyUrl?: boolean;
-  landing?: boolean;
+type PageOptions = {
+  title?: string
+  headers?: Headers
+  status?: number
+  consentRedirect?: URL
+  copyUrl?: boolean
+  landing?: boolean
 }
 
 function frame(body: string, options: PageOptions = {}) {
-  const headers = new Headers(options.headers);
-  headers.set('Content-Type', 'text/html; charset=utf-8');
-  headers.set('Cache-Control', 'no-store');
+  const headers = new Headers(options.headers)
+  headers.set('Content-Type', 'text/html; charset=utf-8')
+  headers.set('Cache-Control', 'no-store')
   // Keep the Origin on same-site consent form posts, without sending the request URL to a client.
-  headers.set('Referrer-Policy', options.consentRedirect ? 'same-origin' : 'no-referrer');
-  headers.set('X-Content-Type-Options', 'nosniff');
-  const formTargets = options.consentRedirect ? ` https://www.bungie.net ${options.consentRedirect.origin}` : '';
-  headers.set('Content-Security-Policy', `default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`);
-  const title = options.title ? `${options.title} · ${appName}` : appName;
-  return new Response(`<!doctype html>
+  headers.set('Referrer-Policy', options.consentRedirect ? 'same-origin' : 'no-referrer')
+  headers.set('X-Content-Type-Options', 'nosniff')
+  const formTargets = options.consentRedirect ? ` https://www.bungie.net ${options.consentRedirect.origin}` : ''
+  headers.set(
+    'Content-Security-Policy',
+    `default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`,
+  )
+  const title = options.title ? `${options.title} · ${appName}` : appName
+  return new Response(
+    `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -45,14 +49,19 @@ function frame(body: string, options: PageOptions = {}) {
   </header>
   <main class="wrap${options.landing ? ' landing' : ''}">${body}</main>
 </body>
-</html>`, { headers, status: options.status ?? 200 });
+</html>`,
+    { headers, status: options.status ?? 200 },
+  )
 }
 
 export function landingPage(signedIn: boolean, configured: boolean) {
-  const action = signedIn ? '<a class="button primary" href="/setup">Open MCP setup <span aria-hidden="true">↗</span></a>'
-    : configured ? '<a class="button primary" href="/signin">Sign in with Bungie <span aria-hidden="true">↗</span></a>'
-    : '<p class="notice" role="status">Bungie sign-in is being configured.</p>';
-  return frame(`<section class="hero" aria-labelledby="intro">
+  const action = signedIn
+    ? '<a class="button primary" href="/setup">Open MCP setup <span aria-hidden="true">↗</span></a>'
+    : configured
+      ? '<a class="button primary" href="/signin">Sign in with Bungie <span aria-hidden="true">↗</span></a>'
+      : '<p class="notice" role="status">Bungie sign-in is being configured.</p>'
+  return frame(
+    `<section class="hero" aria-labelledby="intro">
     <p class="eyebrow">Destiny 2 companion</p>
     <h1 id="intro">Find your next run.<br><em>Build your next loadout.</em></h1>
     <p class="lede">Connect Destiny 2 to your AI assistant for recommendations based on your quests, gear, and loadouts.</p>
@@ -62,14 +71,26 @@ export function landingPage(signedIn: boolean, configured: boolean) {
     <article><span class="feature-mark" aria-hidden="true">✧</span><h2>Pick an activity</h2><p>See what’s left for your next Guardian Rank, which Prismatic adventures to run, and which quests are nearly done.</p></article>
     <article><span class="feature-mark" aria-hidden="true">◇</span><h2>Build from your vault</h2><p>Get recommendations based on gear you already own.</p></article>
     <article><span class="feature-mark" aria-hidden="true">⊞</span><h2>Save in-game loadouts</h2><p>Equip gear and save it to a loadout slot when you grant gear access.</p></article>
-  </section>`, { landing: true });
+  </section>`,
+    { landing: true },
+  )
 }
 
 export function setupPage(account: string, resource: string) {
-  const stdioConfig = JSON.stringify({ mcpServers: { screeb: {
-    command: 'npx', args: ['-y', 'mcp-remote', resource, '--transport', 'http-only'],
-  } } }, null, 2);
-  return frame(`<section class="panel setup">
+  const stdioConfig = JSON.stringify(
+    {
+      mcpServers: {
+        screeb: {
+          command: 'npx',
+          args: ['-y', 'mcp-remote', resource, '--transport', 'http-only'],
+        },
+      },
+    },
+    null,
+    2,
+  )
+  return frame(
+    `<section class="panel setup">
     <div class="panel-heading">
       <p class="eyebrow">Bungie sign-in complete</p>
       <h1>Connect your MCP client.</h1>
@@ -95,7 +116,9 @@ export function setupPage(account: string, resource: string) {
     </div>
     <form class="sign-out" method="post" action="/signout"><a class="text-button" href="/account">Manage Screeb data</a>
       <button class="text-button" type="submit">Sign out of this site</button></form>
-  </section>`, { title: 'MCP setup', copyUrl: true });
+  </section>`,
+    { title: 'MCP setup', copyUrl: true },
+  )
 }
 
 export function accountPage(account: SiteAccount, hasLoot: boolean) {
@@ -105,23 +128,30 @@ export function accountPage(account: SiteAccount, hasLoot: boolean) {
       <label class="check-option"><input required type="checkbox" name="confirm" value="${action}">
         <span>${label}</span></label>
       <button class="button secondary" type="submit" name="action" value="${action}">${button}</button>
-    </form>`;
-  return frame(`<article class="panel narrow prose">
+    </form>`
+  return frame(
+    `<article class="panel narrow prose">
     <h1>Manage Screeb data</h1>
     <p>Signed in as <strong>${escapeHtml(account.name)}</strong>. These controls affect your Screeb connections across all assistants. Your gear and in-game loadouts stay as they are.</p>
     <h2>Loot history</h2>
-    ${hasLoot ? `<p>Erase stored item IDs and first-seen times for all linked characters. Your assistants stay connected. The next loot refresh starts a new history.</p>
-    ${confirmation('loot', 'I understand this history cannot be restored.', 'Clear loot history')}` :
-    '<p role="status">No loot history is stored. Your next loot refresh will start a new history.</p>'}
+    ${
+      hasLoot
+        ? `<p>Erase stored item IDs and first-seen times for all linked characters. Your assistants stay connected. The next loot refresh starts a new history.</p>
+    ${confirmation('loot', 'I understand this history cannot be restored.', 'Clear loot history')}`
+        : '<p role="status">No loot history is stored. Your next loot refresh will start a new history.</p>'
+    }
     <h2>Delete data and disconnect</h2>
     <p>Erase saved fashion presets, build preferences, loot history and usage counts, revoke all Screeb connections and sign out of this site. You’ll need to authorize each assistant again. A temporary security timestamp blocks old connections for 31 days.</p>
     ${confirmation('all', 'I want to delete my Screeb data and disconnect every assistant.', 'Delete data and disconnect')}
     <div class="actions"><a href="/setup">Back to setup</a><a href="/privacy">Privacy</a></div>
-  </article>`, { title: 'Manage Screeb data' });
+  </article>`,
+    { title: 'Manage Screeb data' },
+  )
 }
 
 export function reviewPage(resource: string) {
-  return frame(`<article class="panel narrow prose">
+  return frame(
+    `<article class="panel narrow prose">
     <h1>Screeb reviewer sandbox</h1>
     <p>Start in your assistant so Screeb can return you to the right connection. You won’t need a Bungie account.</p>
     <ol>
@@ -131,11 +161,14 @@ export function reviewPage(resource: string) {
       <li>Choose <strong>Connect demo Warlock</strong>. Ask which Prismatic adventures you still need or preview a Grandmaster build.</li>
     </ol>
     <p>Gear, quests, and the activity rotation are simulated. Reconnect to reset your sample data or change permissions. Each connection is private and lasts up to 30 days.</p>
-  </article>`, { title: 'Reviewer sandbox' });
+  </article>`,
+    { title: 'Reviewer sandbox' },
+  )
 }
 
 export function consentPage(client: string, handle: string, headers: Headers, callback: URL, review: boolean, live: boolean) {
-  return frame(`<section class="panel narrow">
+  return frame(
+    `<section class="panel narrow">
     <h1>Approve MCP access</h1>
     <p class="lede"><strong>${escapeHtml(client)}</strong> is requesting permission to read your Destiny 2 characters, Guardian Rank progress, quests, unlocks, inventory, and loadouts.</p>
     <p class="caption">Your assistant receives the requested results. Fashion presets and build preferences you ask to save are shared across your connected assistants until you clear them or delete your data. Screeb keeps pseudonymous tool usage counts by client and request country for up to 30 days. Recent loot checks can save private item IDs and first-seen times for seven days after the last refresh. <a class="text-button" href="/privacy" target="_blank" rel="noopener">Privacy and deletion</a></p>
@@ -148,7 +181,9 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
         <button class="button secondary" type="submit" name="decision" value="deny">Deny</button></div>
       <p class="caption">After signing in, you’ll return to ${escapeHtml(callback.host)}.</p>
     </form>
-    ${review ? `<details class="review-login"${live ? '' : ' open'}>
+    ${
+      review
+        ? `<details class="review-login"${live ? '' : ' open'}>
       <summary>Reviewer sandbox</summary>
       <p>Use your demo credentials here. This connects a fresh fictional Warlock to ${escapeHtml(client)}. All data and changes are simulated. Never enter your Bungie password.</p>
       <form method="post" action="/authorize" class="consent-form">
@@ -160,12 +195,17 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
         <label class="check-option"><input type="checkbox" name="fullSlots">Fill every loadout slot</label>
         <button class="button primary" type="submit">Connect demo Warlock</button>
       </form>
-    </details>` : ''}
-  </section>`, { title: 'Approve MCP access', headers, consentRedirect: callback });
+    </details>`
+        : ''
+    }
+  </section>`,
+    { title: 'Approve MCP access', headers, consentRedirect: callback },
+  )
 }
 
 export function supportPage(resource: string) {
-  return frame(`<article class="panel narrow prose">
+  return frame(
+    `<article class="panel narrow prose">
     <h1>Screeb support</h1>
     <h2>Connect your account</h2>
     <p>Open Screeb in your assistant, choose Connect and sign in with Bungie. For a custom connection, use <code>${escapeHtml(resource)}</code> with OAuth. Keep one Screeb connection per assistant.</p>
@@ -180,11 +220,14 @@ export function supportPage(resource: string) {
     <p><a href="/signin">Sign in with Bungie</a> on this site and select <a href="/account">Manage Screeb data</a> on the setup page. Choose Clear loot history to keep your connections, or Delete data and disconnect to revoke them all. Check the matching box and confirm.</p>
     <p>Remove the connection in each assistant and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net settings. To switch to read-only access, reconnect with gear changes unchecked.</p>
     <p><a href="/privacy">Account access and privacy</a> · <a href="/terms">Terms of use</a></p>
-  </article>`, { title: 'Support' });
+  </article>`,
+    { title: 'Support' },
+  )
 }
 
 export function termsPage() {
-  return frame(`<article class="panel narrow prose">
+  return frame(
+    `<article class="panel narrow prose">
     <h1>Terms of use</h1>
     <p>Emotional Support Screeb is an independent Destiny 2 companion by stefbbq. Bungie does not sponsor or operate it.</p>
     <h2>Using Screeb</h2>
@@ -194,11 +237,14 @@ export function termsPage() {
     <h2>Availability</h2>
     <p>Screeb relies on Bungie and your assistant. Progress can lag behind the game and gear changes can stop partway through. Check your character before retrying.</p>
     <p><a href="/support">Get help</a> · <a href="/privacy">Account access and privacy</a></p>
-  </article>`, { title: 'Terms of use' });
+  </article>`,
+    { title: 'Terms of use' },
+  )
 }
 
 export function privacyPage() {
-  return frame(`<article class="panel narrow prose">
+  return frame(
+    `<article class="panel narrow prose">
     <h1>Account access and privacy</h1>
     <p>Fashion presets and build preferences are optional. Presets store a name and cosmetic identifiers for each armor slot. If you explicitly ask to save them, Screeb stores structured choices on your Bungie account across connected assistants until you ask to clear them or choose Delete data and disconnect. These choices are separate from gear changes and loot history. Usage reports exclude their values.</p>
     <h2>Signing in on the website</h2>
@@ -220,18 +266,23 @@ export function privacyPage() {
     <p><a href="/signin">Sign in with Bungie</a> and open <a href="/account">Manage Screeb data</a>. Clear loot history at any time, or choose Delete data and disconnect to clear history and usage counts and revoke all Screeb connections. Screeb keeps a security timestamp for 31 days to reject old credentials.</p>
     <p>Remove Screeb in each assistant and revoke Emotional Support Screeb under Authorized Applications in your Bungie.net settings. Your Destiny account, saved loadouts and existing assistant chats stay with those services. Manage their data directly with each provider.</p>
     <p><a href="/support">Get help</a> · <a href="/terms">Terms of use</a></p>
-  </article>`, { title: 'Privacy' });
+  </article>`,
+    { title: 'Privacy' },
+  )
 }
 
 export function noticePage(title: string, message: string, status: number, options: { headers?: Headers; siteSignIn?: boolean } = {}) {
-  return frame(`<section class="panel narrow"><h1>${escapeHtml(title)}</h1><p class="lede">${escapeHtml(message)}</p>
+  return frame(
+    `<section class="panel narrow"><h1>${escapeHtml(title)}</h1><p class="lede">${escapeHtml(message)}</p>
     <div class="actions"><a class="button ${options.siteSignIn ? 'primary' : 'secondary'}" href="${options.siteSignIn ? '/signin' : '/'}">${options.siteSignIn ? 'Sign in with Bungie' : 'Back to Screeb'}</a></div>
-  </section>`, { title, status, headers: options.headers });
+  </section>`,
+    { title, status, headers: options.headers },
+  )
 }
 
 export function redirect(location: string, headers = new Headers()) {
-  headers.set('Location', location);
-  headers.set('Cache-Control', 'no-store');
-  headers.set('Referrer-Policy', 'no-referrer');
-  return new Response(null, { status: 303, headers });
+  headers.set('Location', location)
+  headers.set('Cache-Control', 'no-store')
+  headers.set('Referrer-Policy', 'no-referrer')
+  return new Response(null, { status: 303, headers })
 }

@@ -1,41 +1,53 @@
-import { createHash } from 'node:crypto';
-import { opsPaths, reportRanges, type QueueFeed } from '../../application/ops/contracts.ts';
-import { emptyMetrics, mergeMetrics, report, type QueueMetrics } from '../../application/queue/metrics.ts';
-import { reportPrefix } from '../../infrastructure/storage/metrics.ts';
-import { readSiteAccount, type OnboardingEnv, type SiteAccount } from './onboarding.ts';
+import { createHash } from 'node:crypto'
 
-const headers = { 'Cache-Control':'private, no-store', 'Vary':'Cookie',
-  'X-Content-Type-Options':'nosniff', 'Cross-Origin-Resource-Policy':'same-origin' };
-const error = (status:number) => new Response(null,{status,headers});
+import { type QueueFeed, opsPaths, reportRanges } from '../../application/ops/contracts.ts'
+import { type QueueMetrics, emptyMetrics, mergeMetrics, report } from '../../application/queue/metrics.ts'
+import { reportPrefix } from '../../infrastructure/storage/metrics.ts'
+import { type OnboardingEnv, type SiteAccount, readSiteAccount } from './onboarding.ts'
 
-export async function dashboardData(request:Request, env:OnboardingEnv & {OAUTH_KV:KVNamespace},
-  authorized:(account:SiteAccount)=>Promise<boolean>,usage:(days:number)=>Promise<unknown>) {
-  if (request.method!=='GET') return error(405);
-  const origin=request.headers.get('Origin');
-  if (origin && origin!==new URL(env.MCP_RESOURCE).origin) return error(403);
-  const account=await readSiteAccount(request,env);
-  if (!account?.primaryMembershipId || !/^\d{1,20}$/.test(account.primaryMembershipId)) return error(401);
+const headers = {
+  'Cache-Control': 'private, no-store',
+  Vary: 'Cookie',
+  'X-Content-Type-Options': 'nosniff',
+  'Cross-Origin-Resource-Policy': 'same-origin',
+}
+const error = (status: number) => new Response(null, { status, headers })
+
+export async function dashboardData(
+  request: Request,
+  env: OnboardingEnv & { OAUTH_KV: KVNamespace },
+  authorized: (account: SiteAccount) => Promise<boolean>,
+  usage: (days: number) => Promise<unknown>,
+) {
+  if (request.method !== 'GET') return error(405)
+  const origin = request.headers.get('Origin')
+  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return error(403)
+  const account = await readSiteAccount(request, env)
+  if (!account?.primaryMembershipId || !/^\d{1,20}$/.test(account.primaryMembershipId)) return error(401)
   try {
-    const digest=createHash('sha256').update(account.primaryMembershipId).digest('hex');
-    if (await env.OAUTH_KV.get('ops:dashboard:owner:v1')!==digest) return error(403);
-    if (!await authorized(account)) return error(401);
+    const digest = createHash('sha256').update(account.primaryMembershipId).digest('hex')
+    if ((await env.OAUTH_KV.get('ops:dashboard:owner:v1')) !== digest) return error(403)
+    if (!(await authorized(account))) return error(401)
 
-    const url=new URL(request.url);
-    if (url.pathname===opsPaths.usage) {
-      const days=Number(url.searchParams.get('days') ?? '14');
-      if (!reportRanges.some(range=>range===days)) return error(400);
-      return Response.json(await usage(days),{headers});
+    const url = new URL(request.url)
+    if (url.pathname === opsPaths.usage) {
+      const days = Number(url.searchParams.get('days') ?? '14')
+      if (!reportRanges.some((range) => range === days)) return error(400)
+      return Response.json(await usage(days), { headers })
     }
     // The request can never select a KV key. A single bulk read covers all UI ranges.
-    const now=Date.now();
-    const dates=Array.from({length:30},(_,i)=>new Date(now-(29-i)*86400000).toISOString().slice(0,10));
-    const rows=await env.OAUTH_KV.get<QueueMetrics>(dates.map(day=>reportPrefix+day),'json');
-    const days=dates.map(date=>{
-      const row=rows.get(reportPrefix+date);
-      return {date,metrics:row ? report(mergeMetrics(emptyMetrics(),row)) : null};
-    });
-    return Response.json({asOf:new Date(now).toISOString(),days} satisfies QueueFeed,{headers});
+    const now = Date.now()
+    const dates = Array.from({ length: 30 }, (_, i) => new Date(now - (29 - i) * 86400000).toISOString().slice(0, 10))
+    const rows = await env.OAUTH_KV.get<QueueMetrics>(
+      dates.map((day) => reportPrefix + day),
+      'json',
+    )
+    const days = dates.map((date) => {
+      const row = rows.get(reportPrefix + date)
+      return { date, metrics: row ? report(mergeMetrics(emptyMetrics(), row)) : null }
+    })
+    return Response.json({ asOf: new Date(now).toISOString(), days } satisfies QueueFeed, { headers })
   } catch {
-    return error(503);
+    return error(503)
   }
 }

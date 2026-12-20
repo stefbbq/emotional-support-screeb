@@ -1,37 +1,91 @@
-import {handler} from './catalog.ts';
-import { z } from 'zod';
-import type { BungieClient } from '../../domain/game.ts';
-import type { BatchTools } from '../../application/queue/batch.ts';
-import { artifactPolicy, id, membershipId, characterId, textFilter, socketChange, appearance, hash, slotNumber } from './schemas.ts';
-import { progressView } from '../../application/queue/progress.ts';
-import { toolResult } from './result.ts';
+import { z } from 'zod'
 
-const selection = z.object({
-  ...artifactPolicy, label:textFilter, itemIds:z.array(id).min(1).max(10), sockets:z.array(socketChange.extend({fallbackShader:hash.optional().describe("Optional approved alternate shader for this exact socket.")}).strict()).max(60).default([]),
-  appearance:appearance.optional(), slot:slotNumber.optional(), overwrite:z.boolean().default(false)
-}).strict();
+import { handler } from './catalog.ts'
+import type { BungieClient } from '../../domain/game.ts'
+import type { BatchTools } from '../../application/queue/batch.ts'
+import { appearance, artifactPolicy, characterId, hash, id, membershipId, slotNumber, socketChange, textFilter } from './schemas.ts'
+import { progressView } from '../../application/queue/progress.ts'
+import { toolResult } from './result.ts'
 
-const group=z.array(selection.extend({characterId:characterId.optional()})).min(1).max(10);
+const selection = z
+  .object({
+    ...artifactPolicy,
+    label: textFilter,
+    itemIds: z.array(id).min(1).max(10),
+    sockets: z
+      .array(
+        socketChange
+          .extend({ fallbackShader: hash.optional().describe('Optional approved alternate shader for this exact socket.') })
+          .strict(),
+      )
+      .max(60)
+      .default([]),
+    appearance: appearance.optional(),
+    slot: slotNumber.optional(),
+    overwrite: z.boolean().default(false),
+  })
+  .strict()
 
-export function registerQueue(client:Pick<BungieClient,'membership'>, batch:BatchTools,
-  nativeTasks:boolean) {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run);
-  const previewBuildQueue = handler({ membershipId, characterId, nextBuilds:group.optional(), keepOnCharacter: z.array(id).max(100).optional()
-      .describe('Instance IDs to exclude from proposed vault moves.'), builds: group }, (args) => respond(async () => {
-    if ([...args.builds,...(args.nextBuilds ?? [])].some(b => b.characterId && b.characterId !== args.characterId)) throw new Error('Choose one character per collection.');
-    return batch.preview(await client.membership(args.membershipId), args.characterId, args.builds, args.keepOnCharacter, args.nextBuilds);
-  }));
+const group = z
+  .array(selection.extend({ characterId: characterId.optional() }))
+  .min(1)
+  .max(10)
 
-  const waitSeconds = z.number().int().min(0).max(20).optional()
-    .describe('Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.');
-  const controlBuildQueue = handler({ batchId: z.string().uuid(), approveVaultMoves: z.boolean().optional()
-      .describe('Legacy collections only. Use true only after approval of a pending vault decision.'), action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
-      revision:z.string().uuid().optional(), replacement:selection.optional(), waitSeconds }, args => respond(async () => {
-    const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement);
-    if (result.status!=='running' || nativeTasks) return result;
-    return progressView(args.waitSeconds===0 ? result : await batch.status(args.batchId,args.waitSeconds ?? 18));
-  }));
+export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) {
+  const respond = <T>(run: () => Promise<T>) => toolResult(run)
+  const previewBuildQueue = handler(
+    {
+      membershipId,
+      characterId,
+      nextBuilds: group.optional(),
+      keepOnCharacter: z.array(id).max(100).optional().describe('Instance IDs to exclude from proposed vault moves.'),
+      builds: group,
+    },
+    (args) =>
+      respond(async () => {
+        if ([...args.builds, ...(args.nextBuilds ?? [])].some((b) => b.characterId && b.characterId !== args.characterId))
+          throw new Error('Choose one character per collection.')
+        return batch.preview(
+          await client.membership(args.membershipId),
+          args.characterId,
+          args.builds,
+          args.keepOnCharacter,
+          args.nextBuilds,
+        )
+      }),
+  )
 
-  const getBuildQueue = handler({ batchId: z.string().uuid().optional(), waitSeconds, full:z.boolean().optional() }, args => respond(async () => progressView(await batch.status(args.batchId,args.waitSeconds ?? 18),args.full)));
-  return { previewBuildQueue, controlBuildQueue, getBuildQueue };
+  const waitSeconds = z
+    .number()
+    .int()
+    .min(0)
+    .max(20)
+    .optional()
+    .describe(
+      'Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.',
+    )
+  const controlBuildQueue = handler(
+    {
+      batchId: z.string().uuid(),
+      approveVaultMoves: z
+        .boolean()
+        .optional()
+        .describe('Legacy collections only. Use true only after approval of a pending vault decision.'),
+      action: z.enum(['start', 'pause', 'resume', 'cancel', 'skip', 'revise']),
+      revision: z.string().uuid().optional(),
+      replacement: selection.optional(),
+      waitSeconds,
+    },
+    (args) =>
+      respond(async () => {
+        const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement)
+        if (result.status !== 'running' || nativeTasks) return result
+        return progressView(args.waitSeconds === 0 ? result : await batch.status(args.batchId, args.waitSeconds ?? 18))
+      }),
+  )
+
+  const getBuildQueue = handler({ batchId: z.string().uuid().optional(), waitSeconds, full: z.boolean().optional() }, (args) =>
+    respond(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? 18), args.full)),
+  )
+  return { previewBuildQueue, controlBuildQueue, getBuildQueue }
 }

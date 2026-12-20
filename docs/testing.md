@@ -11,6 +11,7 @@ Use Node 24, run `npm ci`, then `npm ci --prefix dashboard`. All commands run fr
 | `npm run soak` | 2,000 seeded queue scenarios plus the larger account and slow-replica tests |
 | `npm run soak:grids` | 2,000 twenty-slot grids with up to twelve parallel workers. Pass a smaller count with `npm run soak:grids -- 32` |
 | `npm run check:release` | Coverage gate followed by the soak |
+| `npm run lint` | ESLint with Prettier as a rule. `npm run lint:fix` applies the automatic fixes. Not part of the release check yet |
 
 ## Where tests live
 

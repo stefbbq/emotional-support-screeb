@@ -1,74 +1,100 @@
-import { Buffer } from 'node:buffer';
-import { timingSafeEqual } from 'node:crypto';
-import { authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider';
-import { platform } from '../application/usage/calls.ts';
-import { exchangeBungieToken } from '../infrastructure/bungie/bungie.ts';
-import { bungieAuthorizeUrl, bungieCallback } from '../interfaces/http/onboarding.ts';
-import { consentPage, noticePage, redirect } from '../interfaces/http/site.ts';
-import { bungieReady, read, reviewEnabled, write, type Env, type Handler, type ReviewGrant } from './env.ts';
+import { Buffer } from 'node:buffer'
+import { timingSafeEqual } from 'node:crypto'
+import { authorizationErrorRedirect } from '@cloudflare/workers-oauth-provider'
 
-const unavailable = () => noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503);
+import { platform } from '../application/usage/calls.ts'
+import { exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
+import { bungieAuthorizeUrl, bungieCallback } from '../interfaces/http/onboarding.ts'
+import { consentPage, noticePage, redirect } from '../interfaces/http/site.ts'
+import { type Env, type Handler, type ReviewGrant, bungieReady, read, reviewEnabled, write } from './env.ts'
+
+const unavailable = () => noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', 503)
 
 // An assistant can connect through Bungie or, when a reviewer password is set, through the sandbox.
-export const whenConfigured = (run: Handler): Handler => (request, env, url) =>
-  bungieReady(env) || reviewEnabled(env) ? run(request, env, url) : unavailable();
+export const whenConfigured =
+  (run: Handler): Handler =>
+  (request, env, url) =>
+    bungieReady(env) || reviewEnabled(env) ? run(request, env, url) : unavailable()
 
 async function reviewLogin(body: FormData, env: Env) {
-  const password = body.get('password');
-  if (!reviewEnabled(env) || body.get('username') !== 'reviewer' || typeof password !== 'string' ||
-      password.length !== 43) return false;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password));
-  return timingSafeEqual(new Uint8Array(digest), Buffer.from(env.REVIEW_PASSWORD_SHA256!, 'hex'));
+  const password = body.get('password')
+  if (!reviewEnabled(env) || body.get('username') !== 'reviewer' || typeof password !== 'string' || password.length !== 43) return false
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password))
+  return timingSafeEqual(new Uint8Array(digest), Buffer.from(env.REVIEW_PASSWORD_SHA256!, 'hex'))
 }
 
 export async function showConsent(request: Request, env: Env) {
-  const oauth = env.OAUTH_PROVIDER;
-  const original = await oauth.parseAuthRequest(request);
-  const client = await oauth.lookupClient(original.clientId);
-  const consent = await oauth.beginConsent(original);
-  return consentPage(client?.clientName ?? 'MCP client', consent.handle, consent.headers, new URL(original.redirectUri),
-    reviewEnabled(env), bungieReady(env));
+  const oauth = env.OAUTH_PROVIDER
+  const original = await oauth.parseAuthRequest(request)
+  const client = await oauth.lookupClient(original.clientId)
+  const consent = await oauth.beginConsent(original)
+  return consentPage(
+    client?.clientName ?? 'MCP client',
+    consent.handle,
+    consent.headers,
+    new URL(original.redirectUri),
+    reviewEnabled(env),
+    bungieReady(env),
+  )
 }
 
 export async function decideConsent(request: Request, env: Env, url: URL) {
-  const oauth = env.OAUTH_PROVIDER;
-  const body = await request.formData();
-  const handle = body.get('handle');
-  if (typeof handle !== 'string') return noticePage('Approval expired', 'Start again from your MCP client.', 400);
+  const oauth = env.OAUTH_PROVIDER
+  const body = await request.formData()
+  const handle = body.get('handle')
+  if (typeof handle !== 'string') return noticePage('Approval expired', 'Start again from your MCP client.', 400)
   if (body.get('decision') === 'deny') {
-    const denied = await oauth.denyConsent(request, handle);
-    return redirect(denied.redirectTo, denied.headers);
+    const denied = await oauth.denyConsent(request, handle)
+    return redirect(denied.redirectTo, denied.headers)
   }
-  const review = body.get('decision') === 'review';
-  if (!review && body.get('decision') !== 'approve') return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400);
-  if (!review && !bungieReady(env)) return unavailable();
-  if (review && (request.headers.get('Origin') !== url.origin || !await reviewLogin(body, env))) {
-    return noticePage('Reviewer sign-in failed', 'Restart the connection and check the demo credentials.', 403);
+  const review = body.get('decision') === 'review'
+  if (!review && body.get('decision') !== 'approve')
+    return noticePage('Choose whether to continue', 'Return to your MCP client to start again.', 400)
+  if (!review && !bungieReady(env)) return unavailable()
+  if (review && (request.headers.get('Origin') !== url.origin || !(await reviewLogin(body, env)))) {
+    return noticePage('Reviewer sign-in failed', 'Restart the connection and check the demo credentials.', 403)
   }
-  const scopes = body.has('allowGear') ? [read, write] : [read];
-  const approved = await oauth.approveConsent(request, handle, { scope: scopes });
+  const scopes = body.has('allowGear') ? [read, write] : [read]
+  const approved = await oauth.approveConsent(request, handle, { scope: scopes })
   if (review) {
-    const props: ReviewGrant = { review: true, revision: env.REVIEW_PASSWORD_SHA256!,
-      fullSlots: body.has('fullSlots'), authorizedAt: Date.now() };
-    const completed = await oauth.completeAuthorization({ request: approved.request,
-      userId: 'review-' + crypto.randomUUID(), metadata: {}, scope: scopes, props });
-    return redirect(completed.redirectTo, approved.headers);
+    const props: ReviewGrant = {
+      review: true,
+      revision: env.REVIEW_PASSWORD_SHA256!,
+      fullSlots: body.has('fullSlots'),
+      authorizedAt: Date.now(),
+    }
+    const completed = await oauth.completeAuthorization({
+      request: approved.request,
+      userId: `review-${crypto.randomUUID()}`,
+      metadata: {},
+      scope: scopes,
+      props,
+    })
+    return redirect(completed.redirectTo, approved.headers)
   }
-  const upstream = await oauth.beginUpstream(approved.request, { data: scopes, headers: approved.headers });
-  return redirect(bungieAuthorizeUrl(env, upstream.state), upstream.headers);
+  const upstream = await oauth.beginUpstream(approved.request, { data: scopes, headers: approved.headers })
+  return redirect(bungieAuthorizeUrl(env, upstream.state), upstream.headers)
 }
 
 export async function finishConsent(request: Request, env: Env, url: URL) {
-  const oauth = env.OAUTH_PROVIDER;
-  const upstream = await oauth.finishUpstream<string[]>(request);
-  const code = url.searchParams.get('code');
+  const oauth = env.OAUTH_PROVIDER
+  const upstream = await oauth.finishUpstream<string[]>(request)
+  const code = url.searchParams.get('code')
   if (!code || url.searchParams.has('error')) {
-    return redirect(authorizationErrorRedirect(upstream.request, 'access_denied'), upstream.headers);
+    return redirect(authorizationErrorRedirect(upstream.request, 'access_denied'), upstream.headers)
   }
-  const grant = await exchangeBungieToken(env, { grant_type: 'authorization_code', code,
-    redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href });
-  const client=platform((await oauth.lookupClient(upstream.request.clientId).catch(()=>undefined))?.clientName);
-  const completed = await oauth.completeAuthorization({ request: upstream.request, userId: grant.membershipId,
-    metadata: {}, scope: upstream.data, props: { ...grant, client, authorizedAt: Date.now() } });
-  return redirect(completed.redirectTo, upstream.headers);
+  const grant = await exchangeBungieToken(env, {
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href,
+  })
+  const client = platform((await oauth.lookupClient(upstream.request.clientId).catch(() => undefined))?.clientName)
+  const completed = await oauth.completeAuthorization({
+    request: upstream.request,
+    userId: grant.membershipId,
+    metadata: {},
+    scope: upstream.data,
+    props: { ...grant, client, authorizedAt: Date.now() },
+  })
+  return redirect(completed.redirectTo, upstream.headers)
 }

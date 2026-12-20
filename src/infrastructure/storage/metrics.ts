@@ -1,40 +1,40 @@
-import { emptyMetrics, mergeMetrics, report, type QueueMetrics } from '../../application/queue/metrics.ts';
+import { type QueueMetrics, emptyMetrics, mergeMetrics, report } from '../../application/queue/metrics.ts'
 
-export const rollupName='ops:queue:v1';
-export const reportPrefix='queue:v1:';
-const day=86400000;
-type Daily={counts:QueueMetrics; expires:number; dirty:boolean};
+export const rollupName = 'ops:queue:v1'
+export const reportPrefix = 'queue:v1:'
+const day = 86400000
+type Daily = { counts: QueueMetrics; expires: number; dirty: boolean }
 
 // All calls use a single internal object and its serializer. Only the daily
 // histogram crosses into operator-readable KV. Only the dashboard operator may read reports.
-export async function record(storage:DurableObjectStorage, delta:QueueMetrics, now:number) {
-  const key=reportPrefix+new Date(now).toISOString().slice(0,10);
-  await storage.transaction(async tx=>{
-    const prior=await tx.get<Daily>(key);
-    const counts=mergeMetrics(prior?.counts ?? emptyMetrics(),delta);
-    const expires=(Math.floor(now/day)+30)*day;
-    await tx.put(key,{counts,expires,dirty:true});
-    const alarm=await tx.getAlarm();
-    if (alarm===null || alarm>now+30000) await tx.setAlarm(now+30000);
-  });
+export async function record(storage: DurableObjectStorage, delta: QueueMetrics, now: number) {
+  const key = reportPrefix + new Date(now).toISOString().slice(0, 10)
+  await storage.transaction(async (tx) => {
+    const prior = await tx.get<Daily>(key)
+    const counts = mergeMetrics(prior?.counts ?? emptyMetrics(), delta)
+    const expires = (Math.floor(now / day) + 30) * day
+    await tx.put(key, { counts, expires, dirty: true })
+    const alarm = await tx.getAlarm()
+    if (alarm === null || alarm > now + 30000) await tx.setAlarm(now + 30000)
+  })
 }
 
-export async function publish(storage:DurableObjectStorage, kv:KVNamespace, now:number) {
-  let next=Infinity;
-  for (const [key,row] of await storage.list<Daily>({prefix:reportPrefix})) {
-    if (row.expires<=now) {
-      await storage.delete(key);
-      continue;
+export async function publish(storage: DurableObjectStorage, kv: KVNamespace, now: number) {
+  let next = Infinity
+  for (const [key, row] of await storage.list<Daily>({ prefix: reportPrefix })) {
+    if (row.expires <= now) {
+      await storage.delete(key)
+      continue
     }
-    next=Math.min(next,row.expires);
-    if (row.dirty && row.expires-now>60000) {
+    next = Math.min(next, row.expires)
+    if (row.dirty && row.expires - now > 60000) {
       try {
-        await kv.put(key,JSON.stringify(report(row.counts)),{expiration:row.expires/1000});
-        await storage.put(key,{...row,dirty:false});
+        await kv.put(key, JSON.stringify(report(row.counts)), { expiration: row.expires / 1000 })
+        await storage.put(key, { ...row, dirty: false })
       } catch {
-        next=Math.min(next,now+60000);
+        next = Math.min(next, now + 60000)
       }
     }
   }
-  if (Number.isFinite(next)) await storage.setAlarm(next);
+  if (Number.isFinite(next)) await storage.setAlarm(next)
 }

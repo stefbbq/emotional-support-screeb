@@ -2,7 +2,7 @@
 import prettier from 'eslint-config-prettier'
 import functional from 'eslint-plugin-functional'
 import { flatConfigs as importConfigs, importX } from 'eslint-plugin-import-x'
-import jsdoc from 'eslint-plugin-jsdoc'
+import jsdocPlugin from 'eslint-plugin-jsdoc'
 import prettierPlugin from 'eslint-plugin-prettier'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
@@ -168,7 +168,7 @@ const fp = {
 const levels = { loose: [loose], strict: [loose, strict, documentation], fp: [loose, strict, documentation, fp] }
 const level = levels[process.env.SCREEB_LINT_LEVEL ?? 'fp']
 
-export default [
+const config = [
   {
     ignores: [
       '**/node_modules/**',
@@ -192,7 +192,7 @@ export default [
     plugins: {
       '@typescript-eslint': tseslint.plugin,
       prettier: prettierPlugin,
-      jsdoc,
+      jsdoc: jsdocPlugin,
       functional,
       'import-x': importX,
     },
@@ -233,3 +233,5 @@ export default [
   },
   prettier,
 ]
+
+export default config

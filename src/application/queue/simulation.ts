@@ -1,194 +1,242 @@
-import { composeClient, BungieThrottle, PendingProfile, ProfileReadError, type Definition, type BungieClient, type Membership } from '../../domain/game.ts';
-import { itemDefinition, listOwned, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
-import type { Operation } from '../execution/operations.ts';
-import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts';
-import { socketChoices } from '../planning/sockets.ts';
-import { armorMod } from '../planning/armor.ts';
-import { vaultBucket } from '../planning/vault.ts';
-import type { Timings } from './batch.ts';
+import {
+  type BungieClient,
+  BungieThrottle,
+  type Definition,
+  type Membership,
+  PendingProfile,
+  ProfileReadError,
+  composeClient,
+} from '../../domain/game.ts'
+import { type GearProfile, type ItemDetails, itemDefinition, listOwned } from '../../domain/inventory/inventory.ts'
+import type { Operation } from '../execution/operations.ts'
+import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts'
+import { socketChoices } from '../planning/sockets.ts'
+import { armorMod } from '../planning/armor.ts'
+import { vaultBucket } from '../planning/vault.ts'
+import type { Timings } from './batch.ts'
 
 export async function measure<T>(timing: Timings, stage: string, run: () => Promise<T>) {
-  const start = Date.now();
-  const metric:Timings[string] = timing[stage] ??= { calls: 0, ms: 0, errors: 0 };
-  metric.calls++;
-  try { return await run(); }
-  catch (error) {
-    if (error instanceof PendingProfile) metric.staleReads = (metric.staleReads ?? 0)+1;
-    else metric.errors++;
-    throw error;
+  const start = Date.now()
+  const metric: Timings[string] = (timing[stage] ??= { calls: 0, ms: 0, errors: 0 })
+  metric.calls++
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof PendingProfile) metric.staleReads = (metric.staleReads ?? 0) + 1
+    else metric.errors++
+    throw error
+  } finally {
+    metric.ms += Date.now() - start
   }
-  finally { metric.ms += Date.now() - start; }
 }
 
 // Time actual requests without recording credentials, paths, item IDs or payloads.
-export function timedClient(base: BungieClient, timing: Timings, success?: (key:string,mintedAt?:string,stale?:boolean)=>void,
-  staleAttempt = 0) {
+export function timedClient(
+  base: BungieClient,
+  timing: Timings,
+  success?: (key: string, mintedAt?: string, stale?: boolean) => void,
+  staleAttempt = 0,
+) {
   // Each execution slice uses one definition per hash. A failed or absent
   // response cannot poison the next lookup, even in the same slice.
-  const definitions=new Map<string,Promise<Definition|undefined>>();
-  return composeClient(base,{
-    definition(type,hash) {
-      const key=type+':'+hash;
-      const found=definitions.get(key);
-      if (found) return found;
-      const lookup=measure(timing,'definition',()=>base.definition(type,hash));
-      definitions.set(key,lookup);
-      void lookup.then(value=>{if (!value) definitions.delete(key);},()=>definitions.delete(key));
-      return lookup;
+  const definitions = new Map<string, Promise<Definition | undefined>>()
+  return composeClient(base, {
+    definition(type, hash) {
+      const key = `${type}:${hash}`
+      const found = definitions.get(key)
+      if (found) return found
+      const lookup = measure(timing, 'definition', () => base.definition(type, hash))
+      definitions.set(key, lookup)
+      void lookup.then(
+        (value) => {
+          if (!value) definitions.delete(key)
+        },
+        () => definitions.delete(key),
+      )
+      return lookup
     },
-    loadoutPresets: () => measure(timing,'presets',() => base.loadoutPresets()),
+    loadoutPresets: () => measure(timing, 'presets', () => base.loadoutPresets()),
     profile<T>(m: Membership, c: number[], intent?: 'approval' | 'observe') {
       // Preserve the original request and error budget. Replace a scheduled
       // stale retry with another complete profile, never merge snapshots or
       // retry the mutation. Both inventory and instance views can lag.
-      const requiredKey = c.join(',');
+      const requiredKey = c.join(',')
       if (staleAttempt && c.includes(206)) {
-        const views = c.includes(201) ? [[],[300],[304],[300,304]] :
-          c.includes(205) && c.includes(305) ? [[],[304],[103],[103,304]] :
-          c.includes(205) ? [[],[300],[305],[300,305]] : [[],[205],[205,300],[205,305]];
-        c = [...new Set([...c,...views[staleAttempt % views.length]])];
+        const views = c.includes(201)
+          ? [[], [300], [304], [300, 304]]
+          : c.includes(205) && c.includes(305)
+            ? [[], [304], [103], [103, 304]]
+            : c.includes(205)
+              ? [[], [300], [305], [300, 305]]
+              : [[], [205], [205, 300], [205, 305]]
+        c = [...new Set([...c, ...views[staleAttempt % views.length]])]
       }
-      const key = c.join(',');
-      return measure(timing,requiredKey==='200,206'?'readback':'profile',async () => {
+      const key = c.join(',')
+      return measure(timing, requiredKey === '200,206' ? 'readback' : 'profile', async () => {
         try {
-          const value = await base.profile<T>(m,c,intent);
-          if (!value || typeof value!=='object') throw new Error('Bungie returned an empty profile.');
-          const profile = value as GearProfile;
-          const required: Record<number,unknown> = {102:profile.profileInventory?.data?.items,
-            201:profile.characterInventories?.data, 205:profile.characterEquipment?.data, 206:profile.characterLoadouts?.data};
-          const missing = c.filter(component => component in required && required[component] == null);
-          if (missing.length) throw new Error('Bungie omitted profile components '+missing.join(', ')+'.');
-          success?.(key,profile.responseMintedTimestamp);
-          staleAttempt = 0;
-          return value;
+          const value = await base.profile<T>(m, c, intent)
+          if (!value || typeof value !== 'object') throw new Error('Bungie returned an empty profile.')
+          const profile = value as GearProfile
+          const required: Record<number, unknown> = {
+            102: profile.profileInventory?.data?.items,
+            201: profile.characterInventories?.data,
+            205: profile.characterEquipment?.data,
+            206: profile.characterLoadouts?.data,
+          }
+          const missing = c.filter((component) => component in required && required[component] == null)
+          if (missing.length) throw new Error(`Bungie omitted profile components ${missing.join(', ')}.`)
+          success?.(key, profile.responseMintedTimestamp)
+          staleAttempt = 0
+          return value
         } catch (e) {
-          if (e instanceof PendingProfile) success?.(key,e.details.observed,true);
-          if (e instanceof PendingProfile || e instanceof BungieThrottle) throw e;
-          throw new ProfileReadError(requiredKey,e);
+          if (e instanceof PendingProfile) success?.(key, e.details.observed, true)
+          if (e instanceof PendingProfile || e instanceof BungieThrottle) throw e
+          throw new ProfileReadError(requiredKey, e)
         }
-      });
+      })
     },
     async item<T>(m: Membership, id: string, c: number[]) {
       // A timed-out GET has no side effects. Never replay the enclosing
       // action, or retry a throttle, permission error or explicit cancel.
-      const read = () => measure(timing,'item',() => base.item<T>(m,id,c));
-      try { return await read(); }
-      catch (e) {
-        if (!(e instanceof Error) || (e.name!=='TimeoutError' && e.message!=='The operation was aborted due to timeout')) throw e;
-        return read();
+      const read = () => measure(timing, 'item', () => base.item<T>(m, id, c))
+      try {
+        return await read()
+      } catch (e) {
+        if (!(e instanceof Error) || (e.name !== 'TimeoutError' && e.message !== 'The operation was aborted due to timeout')) throw e
+        return read()
       }
     },
     request<T>(path: string, body?: object, auth?: boolean) {
-      return measure(timing,body ? path.split('/').at(-2)! : 'account',() => base.request<T>(path,body,auth));
+      return measure(timing, body ? path.split('/').at(-2)! : 'account', () => base.request<T>(path, body, auth))
     },
-  });
+  })
 }
 
 export async function requiredDefinitions(client: BungieClient, hashes: number[], full = new Set<number>()) {
   // Compact gear rows prove slot, class and equip limit only. Never use a
   // compact row to infer socket choices, unlocks or transfer eligibility.
-  const bundled = await client.catalogVersion?.() === catalogVersion;
-  const pending = [...new Set(hashes)];
-  const definitions = new Map<number, Definition>();
+  const bundled = (await client.catalogVersion?.()) === catalogVersion
+  const pending = [...new Set(hashes)]
+  const definitions = new Map<number, Definition>()
   async function worker() {
     while (pending.length) {
-      const hash = pending.pop()!;
-      const local = bundled && !full.has(hash) && catalogDefinition(hash);
-      if (local) { definitions.set(hash,local); continue; }
-      for (let attempt=0; attempt<4; attempt++) {
-        let delay = 250 * 3**attempt;
+      const hash = pending.pop()!
+      const local = bundled && !full.has(hash) && catalogDefinition(hash)
+      if (local) {
+        definitions.set(hash, local)
+        continue
+      }
+      for (let attempt = 0; attempt < 4; attempt++) {
+        let delay = 250 * 3 ** attempt
         try {
-          const def = await client.definition(itemDefinition,hash);
-          if (def) { definitions.set(hash,def); break; }
+          const def = await client.definition(itemDefinition, hash)
+          if (def) {
+            definitions.set(hash, def)
+            break
+          }
         } catch (error) {
           if (error instanceof BungieThrottle) {
-            if (error.retryAfterMs > 3000 || attempt === 3) throw error;
-            delay = error.retryAfterMs;
+            if (error.retryAfterMs > 3000 || attempt === 3) throw error
+            delay = error.retryAfterMs
           }
         }
-        if (attempt === 3) throw new Error('Equipment data unavailable for '+hash+' after four attempts. No changes made.');
-        await new Promise(resolve => setTimeout(resolve,delay));
+        if (attempt === 3) throw new Error(`Equipment data unavailable for ${hash} after four attempts. No changes made.`)
+        await new Promise((resolve) => setTimeout(resolve, delay))
       }
     }
   }
-  await Promise.all(Array.from({length: Math.min(4,pending.length)},worker));
-  return definitions;
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+  return definitions
 }
 
 // Only this preview owns the mutable simulation. Never expose the source snapshot.
-export function simulation(base: BungieClient, snapshot: GearProfile, definitions: Map<number,Definition>) {
-  const items = new Map<string, Promise<ItemDetails>>();
-  const client = composeClient(base,{
-    transferDefinition: hash => base.definition(itemDefinition,hash),
-    definition: async (type,hash) => (type === itemDefinition ? definitions.get(hash) : undefined) ?? base.definition(type,hash),
-    async profile<T>() { return snapshot as T; },
+export function simulation(base: BungieClient, snapshot: GearProfile, definitions: Map<number, Definition>) {
+  const items = new Map<string, Promise<ItemDetails>>()
+  const client = composeClient(base, {
+    transferDefinition: (hash) => base.definition(itemDefinition, hash),
+    definition: async (type, hash) => (type === itemDefinition ? definitions.get(hash) : undefined) ?? base.definition(type, hash),
+    async profile<T>() {
+      return snapshot as T
+    },
     async item<T>(member: Membership, id: string) {
-      if (!items.has(id)) items.set(id,base.item<ItemDetails>(member,id,[300,305,307,310]).then(v=>structuredClone(v)));
-      return await items.get(id) as T;
+      if (!items.has(id))
+        items.set(
+          id,
+          base.item<ItemDetails>(member, id, [300, 305, 307, 310]).then((v) => structuredClone(v)),
+        )
+      return (await items.get(id)) as T
     },
     async request<T>(path: string, body?: object, auth?: boolean) {
-      if (body) throw new Error('Preview cannot write to Bungie.');
-      return base.request<T>(path,body,auth);
+      if (body) throw new Error('Preview cannot write to Bungie.')
+      return base.request<T>(path, body, auth)
     },
-  });
+  })
   async function advance(member: Membership, op: Operation) {
-    const { characterId, itemIds, sockets, slot } = op.selection;
-    const profile = snapshot;
-    const inventory = profile.characterInventories!.data![characterId].items;
-    const equipped = profile.characterEquipment!.data![characterId].items;
+    const { characterId, itemIds, sockets, slot } = op.selection
+    const profile = snapshot
+    const inventory = profile.characterInventories!.data![characterId].items
+    const equipped = profile.characterEquipment!.data![characterId].items
     for (const move of op.vaultMoves ?? []) {
-      const index = inventory.findIndex(i => i.itemInstanceId === move.itemId);
-      if (index < 0) throw new Error('Cannot simulate vaulting ' + move.name + '.');
-      const [outgoing] = inventory.splice(index, 1);
-      profile.profileInventory!.data!.items.push({ ...outgoing, bucketHash: vaultBucket });
+      const index = inventory.findIndex((i) => i.itemInstanceId === move.itemId)
+      if (index < 0) throw new Error(`Cannot simulate vaulting ${move.name}.`)
+      const [outgoing] = inventory.splice(index, 1)
+      profile.profileInventory!.data!.items.push({ ...outgoing, bucketHash: vaultBucket })
     }
     for (const id of itemIds) {
-      const item = listOwned(profile).get(id)!;
-      if (item.location === 'equipped') continue;
-      const from = item.characterId ? profile.characterInventories!.data![item.characterId].items : profile.profileInventory!.data!.items;
-      const index = from.findIndex(i => i.itemInstanceId === id);
-      if (index < 0) throw new Error('Unverified transfer source.');
-      const [moved] = from.splice(index, 1);
-      moved.bucketHash = (await client.definition(itemDefinition, moved.itemHash))?.inventory?.bucketTypeHash ?? moved.bucketHash;
-      const old = equipped.findIndex(i => i.bucketHash === moved.bucketHash);
+      const item = listOwned(profile).get(id)!
+      if (item.location === 'equipped') continue
+      const from = item.characterId ? profile.characterInventories!.data![item.characterId].items : profile.profileInventory!.data!.items
+      const index = from.findIndex((i) => i.itemInstanceId === id)
+      if (index < 0) throw new Error('Unverified transfer source.')
+      const [moved] = from.splice(index, 1)
+      moved.bucketHash = (await client.definition(itemDefinition, moved.itemHash))?.inventory?.bucketTypeHash ?? moved.bucketHash
+      const old = equipped.findIndex((i) => i.bucketHash === moved.bucketHash)
       if (old >= 0) {
-        const [displaced] = equipped.splice(old, 1);
-        inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~1 });
+        const [displaced] = equipped.splice(old, 1)
+        inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~1 })
       }
-      equipped.push(moved);
+      equipped.push(moved)
     }
     for (const s of sockets) {
-      const item = await client.item<ItemDetails>(member, s.itemId,[300,305,307,310]);
-      const socket = item.sockets!.data!.sockets[s.socketIndex];
-      const energy = item.instance?.data?.energy;
-      const a = armorMod(socket.plugHash), b = armorMod(s.plugHash);
+      const item = await client.item<ItemDetails>(member, s.itemId, [300, 305, 307, 310])
+      const socket = item.sockets!.data!.sockets[s.socketIndex]
+      const energy = item.instance?.data?.energy
+      const a = armorMod(socket.plugHash),
+        b = armorMod(s.plugHash)
       if (a && b && energy) {
-        energy.energyUsed += b.cost - a.cost;
-        energy.energyUnused = energy.energyCapacity - energy.energyUsed;
+        energy.energyUsed += b.cost - a.cost
+        energy.energyUnused = energy.energyCapacity - energy.energyUsed
       }
       // An active Hunter aspect can carry a duplicate-selection failure on
       // its own socket. Once displaced, the preview can restore that exact
       // plug there. Live execution still re-reads eligibility from Bungie.
-      const hash = item.item?.data?.itemHash;
-      const old = socket.plugHash;
-      socket.plugHash = s.plugHash;
-      if (old && old !== s.plugHash && socket.isEnabled !== false && hash &&
-          definitions.get(hash)?.itemType === 16 && !item.sockets!.data!.sockets.some(x => x.plugHash === old)) {
-        const choices = await socketChoices(client, definitions.get(hash)!, item, profile, characterId, s.socketIndex, false);
-        const prior = choices.find(p => p.plugHash === old);
+      const hash = item.item?.data?.itemHash
+      const old = socket.plugHash
+      socket.plugHash = s.plugHash
+      if (
+        old &&
+        old !== s.plugHash &&
+        socket.isEnabled !== false &&
+        hash &&
+        definitions.get(hash)?.itemType === 16 &&
+        !item.sockets!.data!.sockets.some((x) => x.plugHash === old)
+      ) {
+        const choices = await socketChoices(client, definitions.get(hash)!, item, profile, characterId, s.socketIndex, false)
+        const prior = choices.find((p) => p.plugHash === old)
         if (prior?.canInsert === false && prior.failureIndexes?.length === 1 && prior.failureIndexes[0] === 1) {
           // Shadow a shared unlock on this socket alone. The other aspect
           // socket and other characters must keep their own restrictions.
-          const reusable = item.reusablePlugs ??= {};
-          const data = reusable.data ??= { plugs: {} };
-          const plugs = data.plugs[s.socketIndex] ??= [];
-          data.plugs[s.socketIndex] = [{plugItemHash:old,canInsert:true}, ...plugs.filter(p=>p.plugItemHash!==old)];
+          const reusable = (item.reusablePlugs ??= {})
+          const data = (reusable.data ??= { plugs: {} })
+          const plugs = (data.plugs[s.socketIndex] ??= [])
+          data.plugs[s.socketIndex] = [{ plugItemHash: old, canInsert: true }, ...plugs.filter((p) => p.plugItemHash !== old)]
         }
       }
     }
     profile.characterLoadouts!.data![characterId].loadouts[slot! - 1] = {
-      ...op.presets!, items: itemIds.map(itemInstanceId => ({ itemInstanceId })),
-    };
+      ...op.presets!,
+      items: itemIds.map((itemInstanceId) => ({ itemInstanceId })),
+    }
   }
-  return { ...client, snapshot, advance };
+  return { ...client, snapshot, advance }
 }

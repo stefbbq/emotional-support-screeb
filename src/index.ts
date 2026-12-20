@@ -1,14 +1,14 @@
-import type { Env } from './worker/env.ts';
-import { provider } from './worker/oauth.ts';
+import type { Env } from './worker/env.ts'
+import { provider } from './worker/oauth.ts'
 
-export { PlayerState } from './worker/player-state.ts';
+export { PlayerState } from './worker/player-state.ts'
 
 export default {
   fetch(request, env, ctx) {
-    if (new URL(request.url).origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Not found', { status: 404 });
-    return provider(env).fetch(request, env, ctx);
+    if (new URL(request.url).origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Not found', { status: 404 })
+    return provider(env).fetch(request, env, ctx)
   },
   async scheduled(_event, env) {
-    await provider(env).purgeExpiredData(env);
+    await provider(env).purgeExpiredData(env)
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env>
