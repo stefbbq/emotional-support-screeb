@@ -78,7 +78,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
       profile = await read();
       if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.', verification);
     }
-    if (unexpected(profile)) return { saved: false, outcome: 'failed', verification,
+    if (unexpected(profile)) return { saved: false, outcome: 'failed' as const, verification,
       reason: 'Unexpected gear equipped. Preview again before saving.' };
     verification = await checkEquipped(client, membership, profile, characterId, selection,
       journal.data.batchId ? journal.data.lastWriteAt : undefined);
@@ -88,7 +88,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
       verification.missingItems.every(id => Object.values(journal.data.startGear ?? {}).includes(id) ||
         journal.data.equips?.some(a => a.items.some(i => i.itemId === id)) || journal.data.writes['equip:' + characterId]))
     return pending('Equipped gear has not converged. No snapshot sent.', verification);
-  if (!verification?.matches || verification.inactiveSockets.length) return { saved: false, outcome: 'failed', verification,
+  if (!verification?.matches || verification.inactiveSockets.length) return { saved: false, outcome: 'failed' as const, verification,
     reason: 'Requested gear or sockets are not active. No snapshot was sent.' };
   const savedItems = gearIds(profile);
   profile = await read();
@@ -104,7 +104,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     return pending('Final check still shows earlier equipment. No snapshot sent.', verification);
   if (!savedItems.length || JSON.stringify(savedItems) !== JSON.stringify(gearIds(profile))
     || JSON.stringify(fresh) !== JSON.stringify(row)) {
-    return { saved: false, outcome: 'failed', verification, reason: 'Equipment or destination changed. Preview again.' };
+    return { saved: false, outcome: 'failed' as const, verification, reason: 'Equipment or destination changed. Preview again.' };
   }
   journal.data.beforeSnapshot = JSON.stringify(fresh);
   journal.data.savedItems = savedItems;
@@ -116,7 +116,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
     } });
   } catch (error) {
     if (error instanceof PendingProfile) throw error;
-    if (!journal.data.writes.save) return { saved: false, verification, outcome: 'failed', stage: 'save', reason: message(error),
+    if (!journal.data.writes.save) return { saved: false, verification, outcome: 'failed' as const, stage: 'save', reason: message(error),
       next: 'Bungie declined the snapshot. Review the request before retrying the save only.' };
   }
   return { ...await verifyLoadout(client, membership, journal, !journal.data.batchId), verification,

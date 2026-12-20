@@ -12,9 +12,10 @@ import { delay } from '../../shared/runtime.ts';
 import { equipBuild } from './equip.ts';
 import { checkEquipped, saveBuild } from './save.ts';
 import { planBuildSockets, writeBuildSockets, socketKey } from './change-sockets.ts';
+import type { Ended, StepResult, Waiting } from './step.ts';
 
 export async function applyBuild(client: BungieClient, membership: Membership, args: Selection & { preview: boolean },
-  journal: Journal, byId: boolean, planning?: SpacePreferences) {
+  journal: Journal, byId: boolean, planning?: SpacePreferences): Promise<StepResult> {
   // Background slices are independent of the MCP request timeout. Keep
   // checking cancellation and approval at each journaled mutation.
   const deadline = Date.now() + (journal.data.batchId && !args.preview ? 24_000 : 12_000);
@@ -22,8 +23,8 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   const itemIds = [...(journal.data.gearPlan?.itemIds ?? args.itemIds)];
   const writes = journal.data.writes;
   const expected = { itemIds, sockets };
-  const blocked = (stage: string, reason: string) => ({ status: 'blocked', stage, reason, writes });
-  const waiting = (stage: string, pendingSockets = 0, detail?: string, priorSocketRead = false) => ({
+  const blocked = (stage: string, reason: string): Ended => ({ status: 'blocked', stage, reason, writes });
+  const waiting = (stage: string, pendingSockets = 0, detail?: string, priorSocketRead = false): Waiting => ({
     priorSocketRead,
     status: 'continue', stage, slot, waitingForReadback: true, retryAfterMs: 2000, pendingSockets,
     remainingSockets: sockets.filter(s => !writes[socketKey(s)] &&
@@ -38,7 +39,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     verification.wrongSockets.length && verification.wrongSockets.every(s =>
       (writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] === s.observed) ||
       (s.observed!==null && journal.data.socketHistory?.[socketKey(s)]?.includes(s.observed)));
-  const save = async (initial?: GearProfile) => {
+  const save = async (initial?: GearProfile): Promise<StepResult> => {
     const result = await saveBuild(client, membership, characterId, slot!, overwrite, expected, journal, initial);
     if (result.outcome === 'waiting') return waiting('verify', 0, result.reason);
     if (!writes.save && journal.data.batchId && result.verification?.inactiveSockets.length &&
@@ -238,7 +239,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
   }
   return finishSockets(prepared,profile,needsEquip);
 
-  function checkSocketSources(prepared:Awaited<ReturnType<typeof planBuildSockets>>, live:GearProfile) {
+  function checkSocketSources(prepared:Awaited<ReturnType<typeof planBuildSockets>>, live:GearProfile): StepResult | undefined {
     const previous = journal.data.previousPlugs;
     if (!previous) return;
     for (const p of prepared.plan) {
@@ -267,7 +268,7 @@ export async function applyBuild(client: BungieClient, membership: Membership, a
     return name + position + (plug ? ' (' + plug + ')' : '') + '. ' + (p?.reason ?? 'Bungie reports this option is blocked.');
   }
 
-  async function finishSockets(prepared:Awaited<ReturnType<typeof planBuildSockets>>, profile:GearProfile, needsEquip:boolean) {
+  async function finishSockets(prepared:Awaited<ReturnType<typeof planBuildSockets>>, profile:GearProfile, needsEquip:boolean): Promise<StepResult> {
     if (prepared.lagging) return waiting('sockets',0,prepared.lagging,true);
     if (!prepared.ready || prepared.plan.some(p => !p.alreadyInstalled && p.canInsert === false))
       return { ...blocked('sockets', socketProblem(prepared)), problems: prepared.problems };

@@ -9,6 +9,7 @@ import { waiting } from './transitions.ts';
 import { measure, requiredDefinitions, simulation, timedClient } from './simulation.ts';
 import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
 import { applyBuild } from '../execution/crafting.ts';
+import { isWaiting } from '../execution/step.ts';
 import { gearSlots, inventoryComponents, listOwned, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { Journal, type Operation, type OperationStorage, type Selection } from '../execution/operations.ts';
 import { armorMod } from '../planning/armor.ts';
@@ -162,9 +163,9 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     op.futureIds = [...future];
     const result = await applyBuild(client, member, { ...op.selection, preview: true }, journal, true,
       { keep: protectedIds, future, displaced });
-    if (result.status === 'blocked' && 'problems' in result && result.problems?.some(p => 'suggestion' in p))
+    if (result.status === 'blocked' && result.problems?.some(p => 'suggestion' in p))
       throw new PreviewBlocked({ build:i+1, slot, problems:result.problems, next:'Resolve inventory space and preview again. No changes made.' });
-    if ('armor' in result && result.armor?.length && result.status === 'blocked') {
+    if (result.armor?.length && result.status === 'blocked') {
       const issues = result.armor.map(piece => ({ ...piece,
         affectedSlots: builds.flatMap((b,n) => b.sockets.some(s => s.itemId === piece.itemId) ? [b.slot ?? 'build ' + (n+1)] : []) }));
       throw new PreviewBlocked({ build: i + 1, slot, armor: issues, problems: result.problems,
@@ -172,7 +173,7 @@ export async function previewBatch(base: BungieClient, member: Membership, chara
     }
     if (result.status === 'blocked') throw new PreviewBlocked({build:i+1,slot, ...result,
       next:'Review prerequisites, unlocks and compatible alternatives before previewing again.'});
-    if (!('gear' in result) || !result.gear || !('sockets' in result) || !result.sockets)
+    if (result.status !== 'preview')
       throw new Error('Build ' + (i + 1) + ' could not be previewed. ' + JSON.stringify(result).slice(0, 900));
     const changes = result.sockets.filter(s => !s.alreadyInstalled);
     for (const s of changes) {
@@ -407,27 +408,26 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     const result = await measure(entry.timing, 'execution', () =>
       applyBuild(client, b.member, { ...op.selection, preview: false }, journal, true));
     recordWrites();
-    entry.freshness = op.writes.save && 'freshness' in result && result.freshness==='stale' ?
+    entry.freshness = op.writes.save && result.freshness==='stale' ?
       { observed:result.profileMintedAt, latest:op.profileMint, lastWrite:op.submittedAt } : undefined;
     if (result.status==='saved') delete entry.recovery;
     delete entry.vaultReview;
     delete entry.proposedMoves;
-    if ('proposedMoves' in result && result.proposedMoves?.length) {
+    if (result.proposedMoves?.length) {
       entry.proposedMoves=result.proposedMoves;
       entry.vaultReview=true;
-    } else if ('problems' in result && result.problems) {
+    } else if (result.problems) {
       entry.proposedMoves = result.problems.flatMap(p => 'suggestion' in p && p.suggestion ? [p.suggestion as VaultMove] : []);
     }
-    entry.stage = 'stage' in result ? result.stage ?? 'gear' : 'gear';
-    entry.priorSocketRead = 'priorSocketRead' in result && result.priorSocketRead===true;
-    entry.pendingSockets = 'pendingSockets' in result ? result.pendingSockets : undefined;
-    const reason = ('reason' in result && result.reason) || ('error' in result && result.error) ||
-      ('failed' in result && result.failed?.error) || ('problems' in result && result.problems?.[0]?.reason) || 'Check current gear before resuming.';
+    entry.stage = result.stage ?? 'gear';
+    entry.priorSocketRead = result.priorSocketRead===true;
+    entry.pendingSockets = result.pendingSockets;
+    const reason = result.reason || result.error || result.failed?.error || result.problems?.[0]?.reason || 'Check current gear before resuming.';
     entry.check = { observed: op.latestGear, freshReads: op.freshReads, equips: op.equips, snapshotSent:!!(op.submittedAt || op.writes.save),
       expectedIds: op.selection.itemIds, kind: op.retryAfterMs ? 'throttle' : result.status === 'saved' ? 'confirmed' :
         result.status === 'blocked' ? 'blocked' : op.equips?.at(-1)?.items.some(r => r.code && r.code !== 1) ? 'rejected' :
-        op.writes.save || 'waitingForReadback' in result ? 'readback' : 'continuing' };
-    if(result.status==='blocked' && 'failed' in result && result.failed?.code===1676 &&
+        op.writes.save || isWaiting(result) ? 'readback' : 'continuing' };
+    if(result.status==='blocked' && result.failed?.code===1676 &&
        useApprovedShader(op,result.failed)){
       entry.shaderSwaps=op.shaderSwaps;
       await journal.persist();
@@ -438,13 +438,13 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
     if (result.status === 'saved') op.completed = true;
     await journal.persist();
     if (result.status === 'saved') {
-      if ('readback' in result && result.readback) {
+      if (result.readback) {
         entry.verifiedPlugs = result.readback.confirmedPlugs;
         entry.unreportedPlugs = result.readback.unreportedPlugs;
         if(entry.unreportedPlugs)entry.nextDetailCheck=Date.now()+2000;
       }
       entry.submittedAt = op.submittedAt;
-      if ('profileMintedAt' in result) entry.confirmedMint = result.profileMintedAt;
+      entry.confirmedMint = result.profileMintedAt;
       entry.stage = 'confirmed';
       entry.status = 'confirmed';
       entry.reason = undefined;
@@ -452,7 +452,7 @@ export async function stepBatch(b: Batch, base: BungieClient, store: OperationSt
       b.index++;
       if (b.index === b.entries.length) stopBatch(b,'completed');
       else b.next = Date.now();
-    } else if ('waitingForReadback' in result && result.waitingForReadback) {
+    } else if (isWaiting(result)) {
       wait(reason, result.retryAfterMs);
     } else if (result.status === 'continue') {
       entry.reason = undefined;
