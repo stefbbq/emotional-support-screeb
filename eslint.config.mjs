@@ -48,7 +48,8 @@ const rules = {
   ],
   '@typescript-eslint/prefer-for-of': 'warn',
   '@typescript-eslint/unified-signatures': 'warn',
-  camelcase: 'warn',
+  // Property names are left alone: OAuth and API payloads use snake_case.
+  camelcase: ['warn', { properties: 'never', ignoreDestructuring: true, ignoreImports: true }],
   'default-case': 'warn',
   'max-lines': ['warn', { max: MAX_LINES, skipBlankLines: true, skipComments: true }],
   'no-case-declarations': 'warn',
@@ -125,6 +126,11 @@ const config = [
         SqlStorage: 'readonly',
       },
     },
+  },
+  {
+    // Tests, scripts and the model evaluations are full of literal fixture values, and long test files are fine.
+    files: ['tests/**', 'dashboard/tests/**', 'scripts/**'],
+    rules: { 'no-magic-numbers': 'off', 'max-lines': 'off' },
   },
   prettier,
 ]
