@@ -210,8 +210,8 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
 }
 
 export function transfer(client: BungieClient, membership: Membership, item: Pick<OwnedItem, 'itemHash' | 'itemInstanceId'>, characterId: string, toVault: boolean, journal?: Journal) {
-  return dispatch(client, journal, (toVault ? 'vault:' : 'transfer:') + item.itemInstanceId, actions.transfer, {
+  return dispatch(client, journal, (toVault ? 'vault:' : 'transfer:') + item.itemInstanceId, { path: actions.transfer, body: {
     itemReferenceHash: item.itemHash, itemId: item.itemInstanceId, stackSize: 1, transferToVault: toVault,
     characterId, membershipType: membership.membershipType,
-  });
+  } });
 }

@@ -1,4 +1,4 @@
-import { actions, changedBy } from '../../domain/actions.ts';
+import { actions, asWrite, changedBy, type Write } from '../../domain/actions.ts';
 import { BungieRejection, BungieThrottle, composeClient, PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
 import { gearSlots, listOwned, type GearProfile } from '../../domain/inventory/inventory.ts';
 
@@ -71,12 +71,13 @@ function equipped(profile: GearProfile) {
 // Keep an intent across request boundaries even if a POST response is lost.
 // The operation journal owns retry safety. These short-lived expectations
 // guard fresh previews through a separate MCP connection or after eviction.
-function predict(path: string, value: object, until: number): Record<string,ExpectedLocation> {
-  const body = value as {itemId?:string; characterId?:string; itemIds?:string[]; transferToVault?:boolean};
-  if (path === actions.transfer && body.itemId)
-    return {[body.itemId]:{character:body.transferToVault ? undefined : body.characterId,until}};
-  if (path === actions.equip && body.itemIds)
-    return Object.fromEntries(body.itemIds.map(id=>[id,{character:body.characterId,equipped:true,until}]));
+function predict(write: Write | undefined, until: number): Record<string,ExpectedLocation> {
+  if (write?.path === actions.transfer && write.body.itemId)
+    return {[write.body.itemId]:{character:write.body.transferToVault ? undefined : write.body.characterId,until}};
+  if (write?.path === actions.equip && write.body.itemIds) {
+    const { characterId, itemIds } = write.body;
+    return Object.fromEntries(itemIds.map(id=>[id,{character:characterId,equipped:true,until}]));
+  }
   return {};
 }
 
@@ -149,7 +150,7 @@ export function profileReaders(base: BungieClient, cache: ReturnType<typeof play
       cache.begin();
       const target = member;
       const at = now();
-      const changes = predict(path,body,at+90000);
+      const changes = predict(asWrite(path,body),at+90000);
       const record = async () => {
         if (!target) return;
         const kind = changedBy(path);

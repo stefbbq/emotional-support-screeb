@@ -277,10 +277,10 @@ export async function writeBuildSockets(client: BungieClient, membership: Member
   // Bungie can return the updated item with the insert. Trust only the latest
   // matching instance in this slice and never substitute it for final verification.
   const returned = new Map<string,ItemDetails>();
-  const insert = (change: SocketChange) => dispatch<{item?:ItemDetails}>(client, journal, socketKey(change), actions.insertPlug, {
+  const insert = (change: SocketChange) => dispatch<{item?:ItemDetails}>(client, journal, socketKey(change), { path: actions.insertPlug, body: {
     characterId, membershipType: membership.membershipType, itemId: change.itemId,
     plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
-  });
+  } });
   for (const change of pending.slice(0, maxWrites)) {
     if (Date.now() >= deadline || nextWriteAt >= deadline) break;
     if (deferred.has(change.itemId)) continue;

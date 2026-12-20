@@ -128,9 +128,9 @@ export async function equipSlot(client:BungieClient, state:OperationStorage,
         throw new Error('The saved loadout changed during transfers. Check the slot again.');
     }
   }
-  if (!journal.data.writes.loadout) await journal.send(client,'loadout',actions.equipLoadout, {
+  if (!journal.data.writes.loadout) await journal.send(client,'loadout',{ path: actions.equipLoadout, body: {
     characterId: args.characterId, membershipType: membership.membershipType, loadoutIndex: args.slot - 1,
-  });
+  } });
   const live = await client.profile<GearProfile>(membership,[200,205]);
   const verified = await checkEquipped(client,membership,live,args.characterId,{itemIds});
   if (!verified.matches) return {status:'pending',operationId:journal.id,verification:verified};

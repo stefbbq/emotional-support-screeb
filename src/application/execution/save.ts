@@ -111,9 +111,9 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   journal.data.beforeMint = profile.responseMintedTimestamp;
   journal.data.submittedAt = Date.now();
   try {
-    await dispatch(client, journal, 'save', actions.snapshotLoadout, {
+    await dispatch(client, journal, 'save', { path: actions.snapshotLoadout, body: {
       characterId, membershipType: membership.membershipType, loadoutIndex: slot - 1, ...presets,
-    });
+    } });
   } catch (error) {
     if (error instanceof PendingProfile) throw error;
     if (!journal.data.writes.save) return { saved: false, verification, outcome: 'failed', stage: 'save', reason: message(error),

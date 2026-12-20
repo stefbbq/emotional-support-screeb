@@ -122,8 +122,8 @@ export async function customize(client: BungieClient, member: Membership, journa
   op.beforeMint = fresh.responseMintedTimestamp;
   op.submittedAt = Date.now();
   try {
-    await dispatch(client, journal, 'save', actions.styleLoadout, {
-      characterId, membershipType: member.membershipType, loadoutIndex: slot - 1, ...ids });
+    await dispatch(client, journal, 'save', { path: actions.styleLoadout, body: {
+      characterId, membershipType: member.membershipType, loadoutIndex: slot - 1, ...ids } });
   } catch (error) {
     if (!op.writes.save) return { outcome: 'failed', reason: error instanceof Error ? error.message : 'Change declined.' };
   }

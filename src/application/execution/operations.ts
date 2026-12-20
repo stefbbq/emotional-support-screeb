@@ -1,3 +1,4 @@
+import type { Write } from '../../domain/actions.ts';
 import type { VaultMove } from '../planning/vault.ts';
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
 import type { SocketChange } from '../planning/sockets.ts';
@@ -81,7 +82,7 @@ export class Journal {
     if (Date.now() >= this.data.expiresAt) throw new Error('Build expired. Preview the current gear again.');
     await this.storage.storePlan(this.id, this.data);
   }
-  async send<T>(client: BungieClient, key: string, path: string, body: object, equip?: EquipAttempt) {
+  async send<T>(client: BungieClient, key: string, write: Write, equip?: EquipAttempt) {
     if (this.data.writes[key]) throw new Error('Waiting for Bungie to confirm ' + key + '. Check live state before retrying.');
     if ((this.data.spaceRejections?.[key] ?? 0) >= 2)
       throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.');
@@ -93,7 +94,7 @@ export class Journal {
     if (equip) (this.data.equips ??= []).push(equip);
     await this.persist();
     try {
-      const response = await client.request<T>(path, body);
+      const response = await client.request<T>(write.path, write.body);
       if (equip) {
         const rows = (response as { equipResults?: { itemInstanceId: string; equipStatus: number }[] })?.equipResults;
         for (const item of equip.items) {
@@ -122,8 +123,8 @@ export class Journal {
   }
 }
 
-export function dispatch<T>(client: BungieClient, journal: Journal | undefined, key: string, path: string, body: object) {
-  return journal ? journal.send<T>(client, key, path, body) : client.request<T>(path, body);
+export function dispatch<T>(client: BungieClient, journal: Journal | undefined, key: string, write: Write) {
+  return journal ? journal.send<T>(client, key, write) : client.request<T>(write.path, write.body);
 }
 
 export async function operation(storage: OperationStorage, membership: Membership, selection?: Selection,

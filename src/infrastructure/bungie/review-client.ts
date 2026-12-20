@@ -1,4 +1,4 @@
-import { actions } from '../../domain/actions.ts';
+import { actions, asWrite } from '../../domain/actions.ts';
 import { BungieClient } from './bungie.ts';
 import { postmasterBucket, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { Profile } from '../../application/progression/progress.ts';
@@ -102,30 +102,21 @@ function equip(state: Inventory, ids: string[]) {
   return { equipResults: ids.map(itemInstanceId => ({ itemInstanceId, equipStatus: 1 })) };
 }
 
-interface Action {
-  nameHash: number;
-  colorHash: number;
-  iconHash: number;
-  characterId: string;
-  itemId: string;
-  itemIds: string[];
-  transferToVault: boolean;
-  loadoutIndex: number;
-  plug: { socketIndex: number; plugItemHash: number };
-}
-function apply(state: Inventory, path: string, action: Action) {
-  if (action.characterId !== warlock) throw new Error('Unknown demo character.');
-  const { itemId, loadoutIndex } = action;
-  switch (path) {
-    case actions.transfer:
+function apply(state: Inventory, path: string, body: { characterId?: string }) {
+  if (body.characterId !== warlock) throw new Error('Unknown demo character.');
+  const write = asWrite(path, body);
+  switch (write?.path) {
+    case actions.transfer: {
+      const { itemId, transferToVault } = write.body;
       if (gear[itemId]?.bucket === 3284755031) throw new Error('A subclass stays on its character.');
-      if (action.transferToVault) move(state.carried, state.vault, itemId);
+      if (transferToVault) move(state.carried, state.vault, itemId);
       else move(state.vault, state.carried, itemId);
       break;
+    }
     case actions.equip:
-      return equip(state, action.itemIds);
+      return equip(state, write.body.itemIds);
     case actions.insertPlug: {
-      const { socketIndex, plugItemHash } = action.plug;
+      const { itemId, plug: { socketIndex, plugItemHash } } = write.body;
       if ((!state.equipped.includes(itemId) && !state.carried.includes(itemId)) ||
           !gear[itemId]?.choices[socketIndex]?.includes(plugItemHash) || plugItemHash === lockedAspect) {
         throw new Error('Unavailable demo socket option.');
@@ -135,17 +126,17 @@ function apply(state: Inventory, path: string, action: Action) {
     }
     case actions.styleLoadout:
     case actions.snapshotLoadout: {
-      const { nameHash, iconHash, colorHash } = action;
+      const { nameHash, iconHash, colorHash, loadoutIndex } = write.body;
       if (!demoPresets.loadoutNameHashes.includes(nameHash) || !demoPresets.loadoutColorHashes.includes(colorHash) ||
           !demoPresets.loadoutIconHashes.includes(iconHash)) throw new Error('Invalid demo presets.');
       if (!state.loadouts[loadoutIndex]) throw new Error('Unknown slot.');
-      if (path === actions.snapshotLoadout) state.loadouts[loadoutIndex] = snapshot(state);
+      if (write.path === actions.snapshotLoadout) state.loadouts[loadoutIndex] = snapshot(state);
       else if (!Object.keys(state.loadouts[loadoutIndex]).length) throw new Error('Empty slot.');
       (state.styles ??= {})[loadoutIndex] = { nameHash, iconHash, colorHash };
       break;
     }
     case actions.equipLoadout: {
-      const saved = state.loadouts[loadoutIndex];
+      const saved = state.loadouts[write.body.loadoutIndex];
       if (!saved || !Object.keys(saved).length) throw new Error('Empty slot.');
       for (const id of Object.keys(saved)) if (state.vault.includes(id)) move(state.vault, state.carried, id);
       equip(state, Object.keys(saved));
@@ -172,7 +163,7 @@ export class ReviewClient extends BungieClient {
     if (body) {
       if (!this.canWrite) throw new Error('Read-only demo session.');
       const state = await this.inventory();
-      const result = apply(state, path, body as Action);
+      const result = apply(state, path, body);
       await this.storage.put('review', state);
       return result as T;
     }

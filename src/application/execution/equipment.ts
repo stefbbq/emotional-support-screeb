@@ -73,8 +73,8 @@ export async function sendEquipment(client: BungieClient, member: Membership, ch
   const attempt: EquipAttempt = { characterId, phase, items };
   try {
     await journal.send(client, 'equip:' + characterId + ':' + (data.equips?.length ?? 0),
-      actions.equip, { characterId, membershipType: member.membershipType,
-        itemIds: items.map(p => p.itemId) }, attempt);
+      { path: actions.equip, body: { characterId, membershipType: member.membershipType,
+        itemIds: items.map(p => p.itemId) } }, attempt);
   } catch (error) {
     if (error instanceof BungieThrottle || error instanceof BungieRejection || !data.equips?.includes(attempt)) throw error;
     return { complete: false, pending: true, results: items,
