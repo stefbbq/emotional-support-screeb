@@ -5,6 +5,7 @@ import { type Result } from './result.ts';
 import { instructions } from './instructions.ts';
 import { characterId, expectedBuild, hash, id, membershipId, page, slotNumber, textFilter, socketChange } from './schemas.ts';
 import { type Tool, toolNames } from '../../application/usage/calls.ts';
+import { dressBuild } from '../../application/planning/fashion.ts';
 import release from '../../../package.json' with { type: 'json' };
 
 
@@ -260,16 +261,8 @@ export function publishCatalog(h:ReturnType<typeof handlers>,resource:string,can
             const style=z.looseObject({ready:z.boolean().optional(),reason:z.string().optional(),issues:z.array(z.string()).optional()}).parse(look.value);
             if(style.status==='waiting')return success({status:'waiting',summary:style.reason??'Waiting for outfit details',data:style},review);
             if(!style.ready)return failure(style.reason??style.issues?.join(' ')??'Outfit cannot be verified.','OUTFIT_UNAVAILABLE');
-            for(const change of z.array(socketChange).parse(style.sockets)){
-              const prior=selection.sockets.find(s=>s.itemId===change.itemId && s.socketIndex===change.socketIndex);
-              if(prior && prior.plugHash!==change.plugHash)throw Error('Requested cosmetic conflicts with a required socket.');
-              if(!prior){
-                const alternate=z.array(socketChange.extend({fallbackShader:hash})).parse(style.alternatives??[])
-                  .find(s=>s.itemId===change.itemId && s.socketIndex===change.socketIndex && s.plugHash===change.plugHash);
-                selection.sockets.push(alternate??change);
-              }
-              if(!selection.itemIds.includes(change.itemId))selection.itemIds.push(change.itemId);
-            }
+            dressBuild(selection,z.array(socketChange).parse(style.sockets),
+              z.array(socketChange.extend({fallbackShader:hash})).parse(style.alternatives??[]));
             data.builds[0]=builds.element.parse(selection);
             data.outfit=style.preview;
             data.flexibleShaders=style.alternatives;

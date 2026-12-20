@@ -1,13 +1,13 @@
 import { publishCatalog, handler } from './catalog.ts';
 import { z } from 'zod';
-import { PendingProfile, type BungieClient } from '../../domain/game.ts';
-import { applyBuild as executeKit } from '../../application/execution/crafting.ts';
-import { checkEquipped, saveBuild } from '../../application/execution/save.ts';
+import type { BungieClient } from '../../domain/game.ts';
+import { customizeSlot, runBuild, saveSlot, verifyOperation } from '../../application/execution/builds.ts';
+import { checkEquipped } from '../../application/execution/save.ts';
 import { transferOne, equipCarried, equipSlot, setSockets, equipSelection } from '../../application/execution/direct.ts';
 import { findBuildGear } from '../../application/planning/build-gear.ts';
 import {
   classes, gearSlots, inventoryComponents, itemDefinition, occupied, requireCharacter, usableId,
-  listOwned, type GearProfile, type Item, type ItemDetails,
+  type GearProfile, type Item, type ItemDetails,
 } from '../../domain/inventory/inventory.ts';
 import { recentLoot, type LootStore } from '../../application/loot/loot.ts';
 import type { OperationStorage } from '../../application/execution/operations.ts';
@@ -21,10 +21,9 @@ import {cosmetic} from '../../domain/inventory/fashion.ts';
 import { inventory, searchInventory } from '../../application/planning/search.ts';
 import { catalogPlug } from '../../domain/inventory/catalog.ts';
 import { observation } from '../../application/execution/equipment.ts';
-import { operation } from '../../application/execution/operations.ts';
 import { artifactPolicy } from './schemas.ts';
 import { compareBuilds } from '../../application/planning/compare.ts';
-import { customize, describeStyle, elementPosition, presetMenu, verifyLoadout } from '../../application/execution/loadouts.ts';
+import { describeStyle, elementPosition, presetMenu } from '../../application/execution/loadouts.ts';
 import { nextSteps, questPage, type Milestone, type Profile } from '../../application/progression/progress.ts';
 import { readJournal, questPath, weekly } from '../../application/progression/journey.ts';
 import { evaluateLoot, auditLoadouts } from '../../application/planning/assessment.ts';
@@ -201,23 +200,8 @@ export function handlers(client: BungieClient, canWrite: boolean, state: ToolCon
 
   const getLoadoutPresets = handler({}, () => respond(async () => presetMenu(await client.loadoutPresets())));
 
-  const verifyLoadoutHandler = handler({ membershipId, operationId: z.string().min(10).max(64) }, (args) => respond(async () => {
-    const member = await client.membership(args.membershipId);
-    const journal=await operation({...state,storePlan:async()=>{}},member,undefined,args.operationId);
-    const {writes,selection}=journal.data;
-    if(writes.save)return verifyLoadout(client,member,journal);
-    const profile=await client.profile<GearProfile>(member,inventoryComponents);
-    const itemId=selection.itemIds[0];
-    if(selection.itemIds.length===1 && !selection.slot && !journal.data.gearPlan &&
-        (writes['vault:'+itemId]||writes['transfer:'+itemId])){
-      const row=listOwned(profile).get(itemId);
-      const verified=writes['vault:'+itemId]?row?.location==='vault':
-        row?.characterId===selection.characterId && ['inventory','equipped'].includes(row.location);
-      return {operationId:journal.id,status:verified?'confirmed':'pending',itemId,location:row?.location};
-    }
-    const verification=await checkEquipped(client,member,profile,selection.characterId,selection);
-    return {operationId:journal.id,status:verification.matches?'confirmed':'pending',verification};
-  }));
+  const verifyLoadoutHandler = handler({ membershipId, operationId: z.string().min(10).max(64) },
+    (args) => respond(() => verifyOperation(client, state, args)));
 
   const optimizeArmorHandler = handler({ membershipId,characterId,...armorGoals,exotic:textFilter,retain:z.array(id).max(5).optional(),armorMods:z.boolean().default(true) }, (args)=>respond(async()=>optimizeArmor(browse,await client.membership(args.membershipId),args)));
   const evaluateLootHandler = handler({membershipId,itemId:id.optional(),name:textFilter,mode:z.enum(['pve','pvp']).optional(),...page}, (args)=>respond(async()=>evaluateLoot(browse,await client.membership(args.membershipId),args)));
@@ -232,63 +216,14 @@ export function handlers(client: BungieClient, canWrite: boolean, state: ToolCon
 
 
 
-  const customizeLoadout = handler({ membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) }, (args) => mutate(async () => {
-    const member = await client.membership(args.membershipId);
-    await state.batch.checkIdle({membershipId:member.membershipId,characterId:args.characterId,slot:args.slot});
-    const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot,
-      appearance: args.appearance, itemIds: [], sockets: [], overwrite: false }, undefined, 'customize');
-    return customize(client, member, journal, args.preview);
-  }));
+  const customizeLoadout = handler({ membershipId, characterId, slot: slotNumber, appearance, preview: z.boolean().default(true) },
+    (args) => mutate(() => customizeSlot(client, state, args)));
 
   const applyBuild = handler({ membershipId, characterId, ...artifactPolicy, planId: z.string().min(10).max(64).optional(),
       itemIds: z.array(id).min(1).max(10).optional(), replacements: z.array(z.object({ equippedId: id, replacementId: id })).max(2).optional(),
       sockets: z.array(socketChange).max(60).optional(), slot: slotNumber.optional(), firstEmpty: z.boolean().optional(),
-      appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) }, (args) => (args.preview ? respond : mutate)(async () => {
-    const member = await client.membership(args.membershipId);
-    const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args;
-    if (planId && (args.activity || args.artifact || itemIds || sockets || replacements || args.slot || overwrite || firstEmpty || args.appearance))
-      throw new Error('Send just the plan ID, character, membership and preview flag. Preview changes as a new build.');
-    let slot = args.slot;
-    if (firstEmpty) {
-      if (!preview || slot || overwrite) throw new Error('Resolve the first empty slot in preview, then use that plan ID.');
-      const profile = await client.profile<GearProfile>(member, [200, 206]);
-      const recent = (await state.recentPlans?.() ?? []).filter(op => op.membershipId === member.membershipId &&
-        op.selection.characterId === characterId && op.writes.save && op.expiresAt > Date.now());
-      const index = profile.characterLoadouts?.data?.[characterId]?.loadouts.findIndex((row, i) =>
-        !occupied(row) && !recent.some(op => op.selection.slot === i + 1));
-      if (index === undefined || index < 0) return { status: 'blocked', reason: 'No available empty slot.' };
-      slot = index + 1;
-    }
-    const selection = itemIds && { characterId, itemIds, sockets: sockets ?? [], slot, overwrite: overwrite ?? false,
-      activity: args.activity, artifact: args.artifact, replacements, appearance: args.appearance };
-    const storage = preview ? state.previews : {...state,
-      getPlan:async(id:string)=>(await state.getPlan(id))??state.previews.getPlan(id)};
-    const journal = await operation(storage, member, selection, planId, false, preview);
-    if(!preview && (!planId || !journal.data.approvedForeground)) throw Error('A preview is required.');
-    if (journal.data.batchId) throw new Error('Use batch controls for a queued build.');
-    if (preview) journal.data.makeRoom=true;
-    if (!preview && journal.data.selection.slot) await state.batch.checkIdle({membershipId:member.membershipId,characterId,slot:journal.data.selection.slot});
-    if (journal.data.selection.characterId !== characterId) throw new Error('Plan belongs to a different character.');
-    if(journal.data.completed && !journal.data.writes.save)
-      return {status:'applied',planId:journal.id,alreadyCompleted:true};
-    try {
-      const result = await executeKit(client, member, { ...journal.data.selection, preview }, journal, !!planId);
-      if(preview && result.status==='preview'){
-        journal.data.approvedForeground=true;
-        await journal.persist();
-      }
-      if (['saved', 'applied'].includes(result.status)) {
-        journal.data.completed = true;
-        await journal.persist();
-      }
-      return { ...result, vaulted:journal.data.automaticMoves?.filter(m=>journal.data.vaulted?.includes(m.itemId)), equips: journal.data.equips, planId: journal.id, expiresAt: journal.data.expiresAt, writes: journal.data.writes };
-    } catch (error) {
-      if (error instanceof PendingProfile) return {status:'waiting', planId:journal.id, writes:journal.data.writes,
-        reason:error.message,freshness:error.details,retryAfterMs:2000};
-      return { status: 'blocked', planId: journal.id, writes: journal.data.writes,
-        reason: error instanceof Error ? error.message : 'Check current gear and slot before resuming.' };
-    }
-  }));
+      appearance: appearance.optional(), overwrite: z.boolean().optional(), preview: z.boolean().default(true) },
+    (args) => (args.preview ? respond : mutate)(() => runBuild(client, state, args)));
 
   const equipBuild = handler({ membershipId, characterId, itemIds: z.array(id).min(1).max(10), preview: z.boolean().default(true) }, (args) => mutate(async () => {
     return equipSelection(client,state,args);
@@ -311,14 +246,8 @@ export function handlers(client: BungieClient, canWrite: boolean, state: ToolCon
   }));
 
   const saveLoadout = handler({ membershipId, characterId, slot: slotNumber, appearance: appearance.optional(),
-      overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() }, (args) => mutate(async () => {
-    const member = await client.membership(args.membershipId);
-    await state.batch.checkIdle({membershipId:member.membershipId,characterId:args.characterId,slot:args.slot});
-    const journal = await operation(state, member, { characterId: args.characterId, slot: args.slot, overwrite: args.overwrite,
-      expectedSubclass: args.expectedSubclass, appearance: args.appearance,
-      itemIds: args.expected?.itemIds ?? [], sockets: args.expected?.sockets ?? [] }, undefined, true);
-    return saveBuild(client, member, args.characterId, args.slot, args.overwrite, args.expected, journal);
-  }));
+      overwrite: z.boolean().default(false), expectedSubclass: textFilter, expected: expectedBuild.optional() },
+    (args) => mutate(() => saveSlot(client, state, args)));
   return {
     proposals:state.proposals,
     getAccount,

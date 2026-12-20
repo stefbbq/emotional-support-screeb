@@ -395,3 +395,41 @@ test('Hunter planning pairs Lucky Raspberry with Arcbolt, rejects an unavailable
   assert.equal(locked.options.length,0);
   assert.match(locked.rejected[0].reason,/Threaded Specter/);
 });
+
+test('a foreground build runs only from its own approved preview and resolves the first empty slot in it', async () => {
+  const { runBuild, verifyOperation } = await import('../src/application/execution/builds.ts');
+  const { add, client, equipped, loadouts } = account();
+  client.membership = async () => member;
+  const itemIds = [add(2849050827, equipped)];
+  loadouts[0].items = [{ itemInstanceId: '99' }];
+  const checked = [];
+  const state = { ...storage(), previews: storage(), batch: { checkIdle: async target => { checked.push(target); } } };
+  let posts = 0;
+  client.request = async (path, body) => {
+    assert.match(path, /SnapshotLoadout/);
+    posts++;
+    loadouts[body.loadoutIndex] = { nameHash: body.nameHash, colorHash: body.colorHash, iconHash: body.iconHash,
+      items: [{ itemInstanceId: itemIds[0] }] };
+  };
+  const build = { characterId: '100', itemIds, sockets: [], firstEmpty: true };
+  await assert.rejects(runBuild(client, state, { ...build, preview: false }), /first empty slot in preview/);
+  const preview = await runBuild(client, state, { ...build, preview: true });
+  assert.equal(preview.status, 'preview');
+  assert.equal(preview.slot, 2);
+  const run = { characterId: '100', planId: preview.planId, preview: false };
+  await assert.rejects(runBuild(client, state, { ...run, slot: 2 }), /just the plan ID/);
+  await assert.rejects(runBuild(client, state, { ...run, characterId: '200' }), /different character/);
+  const unapproved = await operation(state, member, { characterId: '100', itemIds, sockets: [], slot: 3, overwrite: false });
+  await unapproved.persist();
+  await assert.rejects(runBuild(client, state, { ...run, planId: unapproved.id }), /preview is required/);
+  assert.equal(posts, 0);
+  const saved = await runBuild(client, state, run);
+  assert.equal(saved.status, 'saved');
+  assert.equal(saved.savedSlot, 2);
+  assert.deepEqual(checked.at(-1), { membershipId: '1', characterId: '100', slot: 2 });
+  assert.equal((await runBuild(client, state, run)).status, 'saved');
+  assert.equal(posts, 1);
+  assert.equal((await verifyOperation(client, state, { operationId: preview.planId })).outcome, 'confirmed');
+  for (const row of loadouts) row.items = [{ itemInstanceId: '99' }];
+  assert.deepEqual(await runBuild(client, state, { ...build, preview: true }), { status: 'blocked', reason: 'No available empty slot.' });
+});

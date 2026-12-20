@@ -189,3 +189,15 @@ export async function fashion(client:BungieClient,store:Wardrobe,args:Request,
     next:!plan.ready?'Resolve the listed issues before applying.':!equipped?'Merge sockets into the planned build. No items moved.':
       !apply?'Gear permission required to apply.':plan.changes.length?'After player approval repeat these inputs with action apply and the approval value.':'Already wearing this outfit.'};
 }
+
+// Adds an outfit's cosmetic sockets to a build. A cosmetic never replaces a socket the build already requires.
+// Where the outfit allows a second-choice shader, the build keeps it so the queue can fall back.
+export function dressBuild(build:{itemIds:string[];sockets:SocketChange[]}, cosmetics:SocketChange[], alternatives:SocketChange[]) {
+  for(const change of cosmetics){
+    const same=(s:SocketChange)=>s.itemId===change.itemId && s.socketIndex===change.socketIndex;
+    const prior=build.sockets.find(same);
+    if(prior && prior.plugHash!==change.plugHash)throw Error('Requested cosmetic conflicts with a required socket.');
+    if(!prior)build.sockets.push(alternatives.find(s=>same(s) && s.plugHash===change.plugHash)??change);
+    if(!build.itemIds.includes(change.itemId))build.itemIds.push(change.itemId);
+  }
+}
