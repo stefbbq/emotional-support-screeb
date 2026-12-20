@@ -17,6 +17,18 @@ import { profileReaders, playerReads, type EvidenceStore } from '../infrastructu
 export const grantLifetimeSeconds = 30 * 24 * 60 * 60;
 const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000;
 
+// The verified grant behind one MCP request. Only the main Worker holds the binding to this object, so only it
+// can supply one. Nothing about the grant is read from the request itself.
+export interface McpGrant {
+  credential: { accessToken: string } | { review: 'full' | 'standard' };
+  canWrite: boolean;
+  authorizedAt: number;
+  // The caller's own access token, kept so an approved batch can continue after the chat closes.
+  batchToken: string;
+  client: string;
+  country: string;
+}
+
 export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOURCE: string; ONBOARDING_SESSION_KEY: string }> extends DurableObject<Env> {
   private queue: Promise<void> = Promise.resolve();
   protected readonly definitions: DefinitionCache = new Map();
@@ -168,13 +180,11 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
     });
   }
 
-  async fetch(request: Request) {
-    // Only the main Worker holds the binding. It supplies the verified grant for this request.
-    const accessToken = request.headers.get('x-screeb-bungie-token');
-    const review = request.headers.get('x-screeb-review');
+  async serveMcp(request: Request, grant: McpGrant) {
+    const accessToken = 'accessToken' in grant.credential ? grant.credential.accessToken : undefined;
+    const review = 'review' in grant.credential ? grant.credential.review : null;
     if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: 401 });
-    const canWrite = request.headers.get('x-screeb-write') === '1';
-    const since = Number(request.headers.get('x-screeb-authorized-at'));
+    const { canWrite, authorizedAt: since } = grant;
     if (!await this.authorized(since)) return new Response('Connection revoked', { status: 401 });
     const expires = since + grantLifetimeSeconds * 1000;
     if (review && !await this.ctx.storage.get('reviewExpires')) {
@@ -203,7 +213,7 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
         if(value) await this.ctx.storage.put('build-preferences:v1',value);
         else await this.ctx.storage.delete('build-preferences:v1');
       },
-      batch: runner.tools(since, client, request.headers.get('x-screeb-batch-access') ?? '', canWrite),
+      batch: runner.tools(since, client, grant.batchToken, canWrite),
       storePlan: async (id, value) => {
         if (!canWrite) throw new Error('Gear permission required.');
         await plans.storePlan(id, value);
@@ -220,10 +230,10 @@ export abstract class PlayerBase<Env extends { BUNGIE_API_KEY: string; MCP_RESOU
       const start=Date.now();
       const tool=!review && source?.method==='tools/call' ? toolName(source.params?.name) : undefined;
       const clientName=platform(clientHint(source?.params?._meta),source?.params?.clientInfo?.name,
-        this.platforms.get(since),request.headers.get('x-screeb-client'),request.headers.get('User-Agent'));
+        this.platforms.get(since),grant.client,request.headers.get('User-Agent'));
       const track=(response?:Response)=>{
         if (!tool) return;
-        const fields={tool,platform:clientName,country:country(request.headers.get('x-screeb-country')),ms:Date.now()-start};
+        const fields={tool,platform:clientName,country:country(grant.country),ms:Date.now()-start};
         this.ctx.waitUntil((async()=>{
           const failed=response ? await toolFailed(response.clone()) : true;
           await this.report({...fields,failed},since);

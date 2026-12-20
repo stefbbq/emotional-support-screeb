@@ -5,7 +5,7 @@ import {
 import { country, platform } from '../application/usage/calls.ts';
 import { BungieGrantExpired, exchangeBungieToken, type BungieGrant } from '../infrastructure/bungie/bungie.ts';
 import { read, validReviewGrant, write, type AccessProps, type Env } from './env.ts';
-import { grantLifetimeSeconds } from './player-base.ts';
+import { grantLifetimeSeconds, type McpGrant } from './player-base.ts';
 import { browse } from './routes.ts';
 
 async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
@@ -37,7 +37,6 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
     accessTokenTTL: ttl };
 }
 
-// The player object trusts these headers, so every one a caller could forge is removed before the verified grant is written.
 async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   const context = ctx as OAuthResourceContext<AccessProps>;
   const scopes = context.auth.scope;
@@ -46,25 +45,24 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   const origin = request.headers.get('Origin');
   if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Origin not allowed', { status: 403 });
   if (!context.auth.userId) return new Response('Invalid account grant', { status: 401 });
+  const props = context.props;
+  let credential: McpGrant['credential'];
+  if (props.review) {
+    if (!validReviewGrant(env, context.auth.userId, props)) return new Response('Review expired', { status: 401 });
+    credential = { review: props.fullSlots ? 'full' : 'standard' };
+  } else {
+    if (context.auth.userId.startsWith('review-') || !props.accessToken) return new Response('Invalid grant', { status: 401 });
+    credential = { accessToken: props.accessToken };
+  }
+  const canWrite = scopes.includes(write);
+  const grant: McpGrant = { credential, canWrite, authorizedAt: props.authorizedAt ?? 0,
+    batchToken: canWrite ? context.auth.token : '', client: props.review ? 'Unknown' : platform(props.client),
+    country: country(request.cf?.country) };
+  // The player object needs the MCP message, not the caller's credentials.
   const headers = new Headers(request.headers);
   headers.delete('Authorization');
   headers.delete('Cookie');
-  headers.delete('x-screeb-bungie-token');
-  headers.delete('x-screeb-review');
-  headers.delete('x-screeb-batch-access');
-  if (scopes.includes(write)) headers.set('x-screeb-batch-access', context.auth.token);
-  if (context.props.review) {
-    if (!validReviewGrant(env, context.auth.userId, context.props)) return new Response('Review expired', { status: 401 });
-    headers.set('x-screeb-review', context.props.fullSlots ? 'full' : 'standard');
-  } else {
-    if (context.auth.userId.startsWith('review-') || !context.props.accessToken) return new Response('Invalid grant', { status: 401 });
-    headers.set('x-screeb-bungie-token', context.props.accessToken);
-  }
-  headers.set('x-screeb-client',context.props.review ? 'Unknown' : platform(context.props.client));
-  headers.set('x-screeb-country',country(request.cf?.country));
-  headers.set('x-screeb-authorized-at', String(context.props.authorizedAt ?? 0));
-  headers.set('x-screeb-write', scopes.includes(write) ? '1' : '0');
-  return env.PLAYER_STATE.getByName(context.auth.userId).fetch(new Request(request, { headers }));
+  return env.PLAYER_STATE.getByName(context.auth.userId).serveMcp(new Request(request, { headers }), grant);
 }
 
 export function providerOptions(env: Env): OAuthProviderOptions<Env> {
