@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { completeGear } from '../planning/replacements.ts';
 import { simulateSwaps, releaseSources } from './swaps.ts';
 import type { Journal } from './operations.ts';
@@ -127,7 +128,7 @@ export async function equipSlot(client:BungieClient, state:OperationStorage,
         throw new Error('The saved loadout changed during transfers. Check the slot again.');
     }
   }
-  if (!journal.data.writes.loadout) await journal.send(client,'loadout','/Destiny2/Actions/Loadouts/EquipLoadout/', {
+  if (!journal.data.writes.loadout) await journal.send(client,'loadout',actions.equipLoadout, {
     characterId: args.characterId, membershipType: membership.membershipType, loadoutIndex: args.slot - 1,
   });
   const live = await client.profile<GearProfile>(membership,[200,205]);

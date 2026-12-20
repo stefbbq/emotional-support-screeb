@@ -1,3 +1,4 @@
+import { actions, changedBy } from '../../domain/actions.ts';
 import { BungieRejection, BungieThrottle, composeClient, PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
 import { gearSlots, listOwned, type GearProfile } from '../../domain/inventory/inventory.ts';
 
@@ -72,9 +73,9 @@ function equipped(profile: GearProfile) {
 // guard fresh previews through a separate MCP connection or after eviction.
 function predict(path: string, value: object, until: number): Record<string,ExpectedLocation> {
   const body = value as {itemId?:string; characterId?:string; itemIds?:string[]; transferToVault?:boolean};
-  if (path.endsWith('/TransferItem/') && body.itemId)
+  if (path === actions.transfer && body.itemId)
     return {[body.itemId]:{character:body.transferToVault ? undefined : body.characterId,until}};
-  if (path.endsWith('/EquipItems/') && body.itemIds)
+  if (path === actions.equip && body.itemIds)
     return Object.fromEntries(body.itemIds.map(id=>[id,{character:body.characterId,equipped:true,until}]));
   return {};
 }
@@ -151,8 +152,7 @@ export function profileReaders(base: BungieClient, cache: ReturnType<typeof play
       const changes = predict(path,body,at+90000);
       const record = async () => {
         if (!target) return;
-        const kind = path.includes('TransferItem') ? 'inventory' : path.includes('Equip') ? 'equipment' :
-          path.includes('Socket') ? 'sockets' : 'loadouts';
+        const kind = changedBy(path);
         await update(target,prior=>({
           expiresAt:at+3600000,
           changedAt:{...prior.changedAt,[kind]:at},
@@ -172,7 +172,7 @@ export function profileReaders(base: BungieClient, cache: ReturnType<typeof play
         const rows = (result as {equipResults?:{itemInstanceId:string;equipStatus:number}[]})?.equipResults;
         if (Array.isArray(rows)) {
           for (const row of rows) if (row?.equipStatus>1) delete changes[row.itemInstanceId];
-          if (path.endsWith('/EquipItems/') && !Object.keys(changes).length) return result;
+          if (path === actions.equip && !Object.keys(changes).length) return result;
         }
         await record();
         return result;

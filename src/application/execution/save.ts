@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { PendingProfile, type BungieClient, type Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, occupied, requireCharacter, requireLoadout, type GearProfile, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { SocketChange } from '../planning/sockets.ts';
@@ -110,7 +111,7 @@ export async function saveBuild(client: BungieClient, membership: Membership, ch
   journal.data.beforeMint = profile.responseMintedTimestamp;
   journal.data.submittedAt = Date.now();
   try {
-    await dispatch(client, journal, 'save', '/Destiny2/Actions/Loadouts/SnapshotLoadout/', {
+    await dispatch(client, journal, 'save', actions.snapshotLoadout, {
       characterId, membershipType: membership.membershipType, loadoutIndex: slot - 1, ...presets,
     });
   } catch (error) {

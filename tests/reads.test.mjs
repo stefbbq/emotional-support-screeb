@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { playerReads, profileReaders } from '../src/infrastructure/cache/player-reads.ts';
 import { collectExpired,ensureIndex } from '../src/infrastructure/storage/expiry.ts';
 import { wake } from '../src/infrastructure/storage/alarm.ts';
+import { actions } from '../src/domain/actions.ts';
 import { BungieClient } from '../src/infrastructure/bungie/bungie.ts';
 import { PendingProfile } from '../src/domain/game.ts';
 import { requiredDefinitions } from '../src/application/queue/simulation.ts';
@@ -81,7 +82,7 @@ test('direct save or lost transfer invalidates all grants and blocks pre-write p
     await a.fresh.profile(member,[200,205]);
     advance(500);
     base.lost=lost;
-    await a.fresh.request(lost?'TransferItem':'SnapshotLoadout',{}).catch(()=>{});
+    await a.fresh.request(lost?actions.transfer:actions.snapshotLoadout,{}).catch(()=>{});
     base.old=100000;
     await assert.rejects(readers().fresh.profile(member,[200,201,205,206,305]),PendingProfile);
     assert.ok(await b.browse.profile(member,[200,201]));
@@ -156,7 +157,7 @@ test('a newer timestamp alone cannot authorize moves while an equipment change i
   const profile=base.profile.bind(base);
   base.profile=async(m,c)=>({...await profile(m,c),profileInventory:{data:{items:[]}}});
   await fresh.profile(member,[200,205]);
-  await fresh.request('/EquipItems/',{itemIds:['2'],characterId:'1'});
+  await fresh.request(actions.equip,{itemIds:['2'],characterId:'1'});
   advance(500);
   await assert.rejects(readers('other').fresh.profile(member,[102,200,201,205,206,305],'approval'),
     e=>e instanceof PendingProfile && e.details.lastWrite===100000);
@@ -185,11 +186,11 @@ test('Hunter read order, waiting, rejection and throttling cannot advance a writ
   const read=base.request.bind(base);
   for(const error of [new BungieRejection('refused',1642),new BungieThrottle('throttle',3000)]){
     base.request=async(p,b)=>{if(b)throw error;return read(p,b)};
-    await assert.rejects(fresh.request('/TransferItem/',{itemId:'1',characterId:'1'}));
+    await assert.rejects(fresh.request(actions.transfer,{itemId:'1',characterId:'1'}));
     await fresh.profile(member,[102,200,201,205]);
   }
   base.request=async(p,b)=>b?{equipResults:[{itemInstanceId:'1',equipStatus:1641}]}:read(p,b);
-  await fresh.request('/EquipItems/',{itemIds:['1'],characterId:'1'});
+  await fresh.request(actions.equip,{itemIds:['1'],characterId:'1'});
   await fresh.profile(member,[102,200,201,205]);
 });
 

@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts';
 import { type BungieClient, BungieThrottle, PendingProfile, ProfileReadError, BungieRejection, type Membership } from '../../domain/game.ts';
 import { gearSlots, inventoryComponents, itemDefinition, listOwned, requireCharacter, requireLoadout, type GearProfile, type OwnedItem } from '../../domain/inventory/inventory.ts';
@@ -209,7 +210,7 @@ export async function equipBuild(client: BungieClient, membership: Membership, c
 }
 
 export function transfer(client: BungieClient, membership: Membership, item: Pick<OwnedItem, 'itemHash' | 'itemInstanceId'>, characterId: string, toVault: boolean, journal?: Journal) {
-  return dispatch(client, journal, (toVault ? 'vault:' : 'transfer:') + item.itemInstanceId, '/Destiny2/Actions/Items/TransferItem/', {
+  return dispatch(client, journal, (toVault ? 'vault:' : 'transfer:') + item.itemInstanceId, actions.transfer, {
     itemReferenceHash: item.itemHash, itemId: item.itemInstanceId, stackSize: 1, transferToVault: toVault,
     characterId, membershipType: membership.membershipType,
   });

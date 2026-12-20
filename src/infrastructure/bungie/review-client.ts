@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { BungieClient } from './bungie.ts';
 import { postmasterBucket, type ItemDetails } from '../../domain/inventory/inventory.ts';
 import type { Profile } from '../../application/progression/progress.ts';
@@ -116,14 +117,14 @@ function apply(state: Inventory, path: string, action: Action) {
   if (action.characterId !== warlock) throw new Error('Unknown demo character.');
   const { itemId, loadoutIndex } = action;
   switch (path) {
-    case '/Destiny2/Actions/Items/TransferItem/':
+    case actions.transfer:
       if (gear[itemId]?.bucket === 3284755031) throw new Error('A subclass stays on its character.');
       if (action.transferToVault) move(state.carried, state.vault, itemId);
       else move(state.vault, state.carried, itemId);
       break;
-    case '/Destiny2/Actions/Items/EquipItems/':
+    case actions.equip:
       return equip(state, action.itemIds);
-    case '/Destiny2/Actions/Items/InsertSocketPlugFree/': {
+    case actions.insertPlug: {
       const { socketIndex, plugItemHash } = action.plug;
       if ((!state.equipped.includes(itemId) && !state.carried.includes(itemId)) ||
           !gear[itemId]?.choices[socketIndex]?.includes(plugItemHash) || plugItemHash === lockedAspect) {
@@ -132,18 +133,18 @@ function apply(state: Inventory, path: string, action: Action) {
       state.sockets[itemId][socketIndex] = plugItemHash;
       break;
     }
-    case '/Destiny2/Actions/Loadouts/UpdateLoadoutIdentifiers/':
-    case '/Destiny2/Actions/Loadouts/SnapshotLoadout/': {
+    case actions.styleLoadout:
+    case actions.snapshotLoadout: {
       const { nameHash, iconHash, colorHash } = action;
       if (!demoPresets.loadoutNameHashes.includes(nameHash) || !demoPresets.loadoutColorHashes.includes(colorHash) ||
           !demoPresets.loadoutIconHashes.includes(iconHash)) throw new Error('Invalid demo presets.');
       if (!state.loadouts[loadoutIndex]) throw new Error('Unknown slot.');
-      if (path.endsWith('/SnapshotLoadout/')) state.loadouts[loadoutIndex] = snapshot(state);
+      if (path === actions.snapshotLoadout) state.loadouts[loadoutIndex] = snapshot(state);
       else if (!Object.keys(state.loadouts[loadoutIndex]).length) throw new Error('Empty slot.');
       (state.styles ??= {})[loadoutIndex] = { nameHash, iconHash, colorHash };
       break;
     }
-    case '/Destiny2/Actions/Loadouts/EquipLoadout/': {
+    case actions.equipLoadout: {
       const saved = state.loadouts[loadoutIndex];
       if (!saved || !Object.keys(saved).length) throw new Error('Empty slot.');
       for (const id of Object.keys(saved)) if (state.vault.includes(id)) move(state.vault, state.carried, id);

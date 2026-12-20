@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { BungieRejection, BungieThrottle, type BungieClient, type Membership } from '../../domain/game.ts';
 import { gearSlots, type GearProfile } from '../../domain/inventory/inventory.ts';
 import type { EquipAttempt, Journal, Operation } from './operations.ts';
@@ -72,7 +73,7 @@ export async function sendEquipment(client: BungieClient, member: Membership, ch
   const attempt: EquipAttempt = { characterId, phase, items };
   try {
     await journal.send(client, 'equip:' + characterId + ':' + (data.equips?.length ?? 0),
-      '/Destiny2/Actions/Items/EquipItems/', { characterId, membershipType: member.membershipType,
+      actions.equip, { characterId, membershipType: member.membershipType,
         itemIds: items.map(p => p.itemId) }, attempt);
   } catch (error) {
     if (error instanceof BungieThrottle || error instanceof BungieRejection || !data.equips?.includes(attempt)) throw error;

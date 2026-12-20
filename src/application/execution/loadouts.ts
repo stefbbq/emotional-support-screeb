@@ -1,3 +1,4 @@
+import { actions } from '../../domain/actions.ts';
 import { BungieThrottle, PendingProfile, ProfileReadError, type BungieClient, type Membership } from '../../domain/game.ts';
 import { itemDefinition, occupied, requireLoadout, type GearProfile } from '../../domain/inventory/inventory.ts';
 import { dispatch, type Journal, type Operation } from './operations.ts';
@@ -121,7 +122,7 @@ export async function customize(client: BungieClient, member: Membership, journa
   op.beforeMint = fresh.responseMintedTimestamp;
   op.submittedAt = Date.now();
   try {
-    await dispatch(client, journal, 'save', '/Destiny2/Actions/Loadouts/UpdateLoadoutIdentifiers/', {
+    await dispatch(client, journal, 'save', actions.styleLoadout, {
       characterId, membershipType: member.membershipType, loadoutIndex: slot - 1, ...ids });
   } catch (error) {
     if (!op.writes.save) return { outcome: 'failed', reason: error instanceof Error ? error.message : 'Change declined.' };
