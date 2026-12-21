@@ -63,6 +63,7 @@ export const socketChoices = async (
   const local = item.reusablePlugs?.data?.plugs[String(index)] ?? []
   const candidates = liveChoices(local, 'item')
   const shared = entry?.reusablePlugSetHash
+
   const liveSets = shared
     ? [profile.profilePlugSets?.data?.plugs[shared], profile.characterPlugSets?.data?.[characterId]?.plugs[shared]].flatMap(
         (set) => set ?? [],
@@ -72,24 +73,31 @@ export const socketChoices = async (
   // A random roll's manifest describes the entire perk pool. Only instance data confirms that roll.
   if (definition.itemType !== ItemType.Weapon) candidates.push(...liveChoices(liveSets, 'unlocks'))
   const fixed = [entry?.singleInitialItemHash, ...(entry?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash)]
+
   if (resolveManifest && shared && !local.length && !liveSets.length && definition.itemType !== ItemType.Weapon) {
     const set = await client.definition('DestinyPlugSetDefinition', shared)
+
     fixed.push(...(set?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash))
   }
+
   for (const hash of fixed) {
     if (hash) candidates.push({ plugHash: hash, source: 'definition' })
   }
 
   const unique = new Map<number, SocketChoice>()
+
   for (const choice of candidates) {
     const previous = unique.get(choice.plugHash)
+
     if (!previous || (choice.canInsert === true && previous.source === 'unlocks')) unique.set(choice.plugHash, choice)
   }
+
   if (current) unique.set(current, { plugHash: current, canInsert: true, source: 'installed' })
   // Shared unlock sets also include disabled subclass sockets. Their plug
   // eligibility alone cannot tell us whether that socket is usable.
   const socket = item.sockets?.data?.sockets[index]
   const disabled = socket?.isEnabled === false || socket?.isVisible === false
+
   return [...unique.values()].map((choice) => (disabled || choice.failureIndexes?.length ? { ...choice, canInsert: false } : choice))
 }
 
@@ -97,16 +105,19 @@ export const describePlug = async (client: BungieClient, hash?: number | null) =
   if (!hash) return null
   // Resolve manifest-backed names without a separate remote request per rolled perk.
   const known = catalogPlug(hash)
+
   if (known?.name && known.effect && /trait|intrinsic|aspect|fragment|grenade|ability|weapon perk/i.test(known.type))
     return { plugHash: hash, name: known.name, type: known.type, description: known.effect, category: known.category }
   const plug = await client.definition(itemDefinition, hash)
   let description = plug?.displayProperties?.description
+
   if (!description && /aspect|fragment|ability|trait|intrinsic|artifact/i.test(plug?.itemTypeDisplayName ?? '')) {
     for (const perk of plug?.perks?.slice(0, MAX_PERK_DESCRIPTIONS) ?? []) {
       description = (await client.definition('DestinySandboxPerkDefinition', perk.perkHash))?.displayProperties?.description
       if (description) break
     }
   }
+
   return {
     plugHash: hash,
     name: plug?.displayProperties?.name || known?.name,
@@ -127,19 +138,24 @@ export const inspectItem = async (
 ) => {
   const sockets = item.sockets?.data?.sockets ?? []
   const base = item.item?.data
+
   if (!base) throw new Error('Bungie did not return that item.')
   const summary = gearSummary(base, definition, item.instance?.data)
   const stats = namedStats(client, item.stats?.data)
   const socketIndex = args.socketIndex
+
   if (socketIndex !== undefined) {
     const socket = sockets[socketIndex]
+
     if (!socket) throw new Error(`Bungie did not report socket ${socketIndex} on this item.`)
     const options = await socketChoices(client, definition, item, profile, target, socketIndex)
     const page = options.slice(args.offset, args.offset + args.limit)
+
     const [current, optionsPage] = await Promise.all([
       describePlug(client, socket.plugHash),
       Promise.all(page.map(async (choice) => ({ ...(await describePlug(client, choice.plugHash)), ...choice }))),
     ])
+
     return {
       item: summary,
       stats: await stats,
@@ -156,17 +172,22 @@ export const inspectItem = async (
   const selected = visible.slice(args.offset, args.offset + args.limit)
   // Resolve every current plug and a bounded number of weapon alternatives within a Worker request.
   const selectedHashes = new Set(selected.flatMap(({ socket }) => (socket.plugHash ? [socket.plugHash] : [])))
+
   const choicesBySocket = await Promise.all(
     selected.map(({ index }) => socketChoices(client, definition, item, profile, target, index, false)),
   )
+
   const rolledChoices = choicesBySocket.map((choices) =>
     definition.itemType === ItemType.Weapon ? choices.filter(({ source }) => source === 'item') : [],
   )
+
   for (const { plugHash } of rolledChoices.flat()) {
     if (selectedHashes.size >= MAX_ROLLED_CHOICES) break
     selectedHashes.add(plugHash)
   }
+
   const plugs = new Map(await Promise.all([...selectedHashes].map(async (hash) => [hash, await describePlug(client, hash)] as const)))
+
   const rows = selected.map(({ socket, index }, position) => ({
     socketIndex: index,
     enabled: socket.isEnabled,
@@ -178,6 +199,7 @@ export const inspectItem = async (
       canInsert,
     })),
   }))
+
   return {
     item: summary,
     stats: await stats,

@@ -16,6 +16,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
   const get = async (id?: string) => {
     const b = await self.storage.get<Batch>(key)
     const draft = id && self.drafts.get(id)
+
     if (draft && draft.since === since && draft.expires > Date.now() && draft.batch && b?.id !== id) return structuredClone(draft.batch)
     if (id && b?.since === since && id !== b.id)
       throw new Refusal('STALE_REVISION', 'This preview has been superseded. Review the current collection before starting it.')
@@ -23,14 +24,18 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       throw new Refusal('STALE_REVISION', 'No matching collection for this connection. It may have expired.')
     return b
   }
+
   const check = async () => {
     if (!canWrite || !(await self.authorized(since))) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission is required.')
   }
+
   const ctx: QueueContext = { self, since, client, token, canWrite, get, check }
   const renew = (b: Batch) => renewAccess(ctx, b)
+
   const tools: BatchTools = {
     checkIdle: async (target) => {
       const b = await self.storage.get<Batch>(key)
+
       if (
         target &&
         b &&
@@ -49,39 +54,51 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       const deadline = Date.now() + waitSeconds * SECOND_MS
       let version = self.generation
       let b = await get(id)
+
       await renew(b).catch(() => {})
       await self.rearm(b).catch(() => {})
       const run = b.run?.id
+
       while (b.status === 'running' && Date.now() < deadline && b.run?.id === run) {
         await self.changed(version, deadline - Date.now())
         version = self.generation
         b = await get(b.id)
       }
+
       const entry = b.entries[b.index]
       const op = entry && (await self.plans(since).getPlan(entry.id))
+
       return { ...summary(b), currentWrites: op?.writes, equipmentAttempts: op?.equips }
     },
     task: async (id, cancel, choice) => {
       await check()
       const b = await self.storage.get<Batch>(key)
+
       if (b?.since === since && b.run?.id === id && b.expires > Date.now() && b.status === 'running') {
         if (choice) return
+
         if (!cancel) {
           await renew(b).catch(() => {})
           return receipt(b)
         }
+
         return (await tools.control(b.id, 'cancel', id)).outcome
       }
+
       const archive = `receipt:${since}:${id}`
+
       type Saved = ReturnType<typeof receipt> & { requestedAction?: string }
       const saved = await self.storage.get<Saved>(archive)
+
       if (!saved || saved.expiresAt <= Date.now()) return
+
       const active =
         b?.since === since &&
         b.run?.id === id &&
         b.expires > Date.now() &&
         (b.status === 'paused' || b.status === 'blocked') &&
         saved.decision?.revision === id
+
       if (!active || saved.requestedAction) return choice ? undefined : saved
       if (cancel) return (await tools.control(b.id, 'cancel', id)).outcome
       if (!choice) return { ...saved, awaitingChoice: true }
@@ -90,6 +107,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       return self.storage.transaction(async (tx) => {
         const live = await tx.get<Batch>(key)
         const current = await tx.get<Saved>(archive)
+
         if (
           !current ||
           current.requestedAction ||
@@ -100,29 +118,35 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
         )
           return
         const allowed = current.decision?.vaultApproval ? 'approveVaultMoves' : 'resume'
+
         if (choice !== 'defer' && choice !== allowed) throw Error('Invalid recovery choice.')
         const answered = { ...current, requestedAction: choice }
+
         await tx.put(archive, answered)
         return answered
       })
     },
     preview: async (member, characterId, builds, keep, nextBuilds) => {
       const plans = new Map<string, Operation>()
+
       const cache = {
         ...self.previews(since),
         storePlan: async (id: string, op: Operation) => {
           plans.set(id, op)
         },
       }
+
       const result = await previewBatch(client, member, characterId, builds, since, cache, keep, undefined, nextBuilds).catch((error) => {
         if (error instanceof PendingProfile)
           return { status: 'waiting', reason: error.message, freshness: error.details, retryAfterMs: RETRY_AFTER_MS, snapshotSent: false }
         if (error instanceof PreviewBlocked) return error
         throw error
       })
+
       if ('status' in result) return result
       if (result instanceof PreviewBlocked) return { status: 'blocked', ...result.details, snapshotSent: false }
       const { batch, previews } = result
+
       // New previews include making room. Older records retain their original scope.
       batch.makeRoom = true
       self.remember(batch.id, { since, expires: batch.expires, batch, plans })
@@ -135,5 +159,6 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
     },
     control: (...args) => controlQueue(ctx, ...args),
   }
+
   return tools
 }

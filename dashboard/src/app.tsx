@@ -25,13 +25,16 @@ const App = () => {
   const current = () => sample() ?? feed()
   const days = createMemo(() => current()?.days.slice(-place().days) ?? [])
   const stats = createMemo(() => aggregate(days()))
+
   const lock = (access: Access) => {
     setFeed(undefined)
     setStatus(access)
   }
+
   const refresh = async () => {
     if (busy() || sampling()) return
     setBusy(true)
+
     try {
       setFeed(await queueFeed())
       setStatus('ready')
@@ -42,12 +45,16 @@ const App = () => {
       setBusy(false)
     }
   }
+
   onMount(() => {
     void refresh()
+
     const update = () => {
       if (!document.hidden && (status() === 'ready' || status() === 'error')) void refresh()
     }
+
     const timer = setInterval(update, REFRESH_INTERVAL_MS)
+
     document.addEventListener('visibilitychange', update)
     onCleanup(() => {
       clearInterval(timer)

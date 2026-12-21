@@ -38,17 +38,20 @@ const sessionKey = async (env: OnboardingEnv) => {
 const cookieContext = (env: OnboardingEnv, name: string) => {
   // Legacy setup cookies authenticated only a display name, never an account ID.
   const purpose = name === sessionCookie ? 'screeb-account-v2' : name
+
   return encoder.encode(`${purpose}:${new URL(env.MCP_RESOURCE).origin}`)
 }
 
 const seal = async (env: OnboardingEnv, purpose: string, value: string, maxAge: number) => {
   const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES))
   const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * SECOND_MS }))
+
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: cookieContext(env, purpose) },
     await sessionKey(env),
     payload,
   )
+
   return `${encode(iv)}.${encode(new Uint8Array(ciphertext))}`
 }
 
@@ -58,16 +61,22 @@ const readCookie = async (request: Request, env: OnboardingEnv, name: string) =>
     ?.split(';')
     .map((part) => part.trim())
     .find((part) => part.startsWith(`${name}=`))
+
   if (!entry || !env.ONBOARDING_SESSION_KEY) return undefined
+
   try {
     const [iv, ciphertext, extra] = entry.slice(name.length + 1).split('.')
+
     if (!iv || !ciphertext || extra !== undefined || ciphertext.length > MAX_COOKIE_LENGTH) return undefined
+
     const plaintext = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: decode(iv), additionalData: cookieContext(env, name) },
       await sessionKey(env),
       decode(ciphertext),
     )
+
     const data: { value: string; expiresAt: number } = JSON.parse(decoder.decode(plaintext))
+
     return data.expiresAt > Date.now() && typeof data.value === 'string' ? data.value : undefined
   } catch {
     return undefined
@@ -88,9 +97,12 @@ export type SiteAccount = {
 
 export const readSiteAccount = async (request: Request, env: OnboardingEnv): Promise<SiteAccount | undefined> => {
   const raw = await readCookie(request, env, sessionCookie)
+
   if (!raw) return undefined
+
   try {
     const account = JSON.parse(raw) as SiteAccount
+
     if (
       typeof account.name === 'string' &&
       /^\d{1,20}$/.test(account.userId) &&
@@ -105,6 +117,7 @@ export const readSiteAccount = async (request: Request, env: OnboardingEnv): Pro
 
 export const bungieAuthorizeUrl = (env: OnboardingEnv, state: string) => {
   const url = new URL('https://www.bungie.net/en/oauth/authorize')
+
   url.search = new URLSearchParams({
     client_id: env.BUNGIE_CLIENT_ID,
     response_type: 'code',
@@ -117,6 +130,7 @@ export const bungieAuthorizeUrl = (env: OnboardingEnv, state: string) => {
 export const beginSiteSignIn = async (env: OnboardingEnv, dashboard = false) => {
   const state = statePrefix + (dashboard ? 'dashboard-' : '') + crypto.randomUUID()
   const sealed = await seal(env, stateCookie, state, stateSeconds)
+
   return { url: bungieAuthorizeUrl(env, state), headers: new Headers({ 'Set-Cookie': cookie(stateCookie, sealed, stateSeconds) }) }
 }
 
@@ -126,9 +140,11 @@ export const isSiteSignIn = (url: URL) => {
 
 export const finishSiteSignIn = async (request: Request, url: URL, env: OnboardingEnv) => {
   const expected = await readCookie(request, env, stateCookie)
+
   if (!expected || expected !== url.searchParams.get('state')) return { status: 'expired' } as const
   const headers = new Headers({ 'Set-Cookie': cookie(stateCookie, '', 0) })
   const code = url.searchParams.get('code')
+
   if (!code || url.searchParams.has('error')) return { status: 'cancelled', headers } as const
 
   const grant = await exchangeBungieToken(env, {
@@ -136,17 +152,20 @@ export const finishSiteSignIn = async (request: Request, url: URL, env: Onboardi
     code,
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href,
   })
+
   const account = await new LiveBungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined)
   const name = account?.bungieNetUser.displayName?.trim().slice(0, MAX_DISPLAY_NAME) || 'Bungie account'
   const primaryMembershipId = account?.destinyMemberships?.find((m) => m.membershipId === account.primaryMembershipId)?.membershipId
   const session: SiteAccount = { name, primaryMembershipId, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() }
   const sealed = await seal(env, sessionCookie, JSON.stringify(session), sessionSeconds)
+
   headers.append('Set-Cookie', cookie(sessionCookie, sealed, sessionSeconds))
   return { status: 'signed-in', dashboard: expected.startsWith(`${statePrefix}dashboard-`), headers } as const
 }
 
 export const clearSiteAccount = () => {
   const headers = new Headers()
+
   headers.append('Set-Cookie', cookie(sessionCookie, '', 0))
   headers.append('Set-Cookie', cookie(stateCookie, '', 0))
   return headers

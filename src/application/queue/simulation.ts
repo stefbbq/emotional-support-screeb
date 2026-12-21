@@ -29,7 +29,9 @@ const MAX_INLINE_RETRY_MS = 3_000
 export const measure = async <T>(timing: Timings, stage: string, run: () => Promise<T>) => {
   const start = Date.now()
   const metric: Timings[string] = (timing[stage] ??= { calls: 0, ms: 0, errors: 0 })
+
   metric.calls++
+
   try {
     return await run()
   } catch (error) {
@@ -51,12 +53,15 @@ export const timedClient = (
   // Each execution slice uses one definition per hash. A failed or absent
   // response cannot poison the next lookup, even in the same slice.
   const definitions = new Map<string, Promise<Definition | undefined>>()
+
   return composeClient(base, {
     definition(type, hash) {
       const key = `${type}:${hash}`
       const found = definitions.get(key)
+
       if (found) return found
       const lookup = measure(timing, 'definition', () => base.definition(type, hash))
+
       definitions.set(key, lookup)
       void lookup.then(
         (value) => {
@@ -72,6 +77,7 @@ export const timedClient = (
       // stale retry with another complete profile, never merge snapshots or
       // retry the mutation. Both inventory and instance views can lag.
       const requiredKey = c.join(',')
+
       if (staleAttempt && c.includes(Component.CharacterLoadouts)) {
         const views = c.includes(Component.CharacterInventories)
           ? [[], [Component.ItemInstances], [Component.ItemStats], [Component.ItemInstances, Component.ItemStats]]
@@ -85,21 +91,28 @@ export const timedClient = (
                   [Component.CharacterEquipment, Component.ItemInstances],
                   [Component.CharacterEquipment, Component.ItemSockets],
                 ]
+
         c = [...new Set([...c, ...views[staleAttempt % views.length]])]
       }
+
       const key = c.join(',')
+
       return measure(timing, requiredKey === '200,206' ? 'readback' : 'profile', async () => {
         try {
           const value = await base.profile<T>(m, c, intent)
+
           if (!value || typeof value !== 'object') throw new Error('Bungie returned an empty profile.')
           const profile = value as GearProfile
+
           const required: Record<number, unknown> = {
             [Component.ProfileInventories]: profile.profileInventory?.data?.items,
             [Component.CharacterInventories]: profile.characterInventories?.data,
             [Component.CharacterEquipment]: profile.characterEquipment?.data,
             [Component.CharacterLoadouts]: profile.characterLoadouts?.data,
           }
+
           const missing = c.filter((component) => component in required && required[component] == null)
+
           if (missing.length) throw new Error(`Bungie omitted profile components ${missing.join(', ')}.`)
           success?.(key, profile.responseMintedTimestamp)
           staleAttempt = 0
@@ -115,6 +128,7 @@ export const timedClient = (
       // A timed-out GET has no side effects. Never replay the enclosing
       // action, or retry a throttle, permission error or explicit cancel.
       const read = () => measure(timing, 'item', () => base.item<T>(m, id, c))
+
       try {
         return await read()
       } catch (e) {
@@ -134,18 +148,23 @@ export const requiredDefinitions = async (client: BungieClient, hashes: number[]
   const bundled = (await client.catalogVersion?.()) === catalogVersion
   const pending = [...new Set(hashes)]
   const definitions = new Map<number, Definition>()
+
   const worker = async () => {
     while (pending.length) {
       const hash = pending.pop()!
       const local = bundled && !full.has(hash) && catalogDefinition(hash)
+
       if (local) {
         definitions.set(hash, local)
         continue
       }
+
       for (let attempt = 0; attempt < DEFINITION_ATTEMPTS; attempt++) {
         let delay = FIRST_RETRY_MS * RETRY_GROWTH ** attempt
+
         try {
           const def = await client.definition(itemDefinition, hash)
+
           if (def) {
             definitions.set(hash, def)
             break
@@ -156,12 +175,14 @@ export const requiredDefinitions = async (client: BungieClient, hashes: number[]
             delay = error.retryAfterMs
           }
         }
+
         if (attempt === DEFINITION_ATTEMPTS - 1)
           throw new Error(`Equipment data unavailable for ${hash} after four attempts. No changes made.`)
         await new Promise((resolve) => setTimeout(resolve, delay))
       }
     }
   }
+
   await Promise.all(Array.from({ length: Math.min(DEFINITION_WORKERS, pending.length) }, worker))
   return definitions
 }
@@ -169,6 +190,7 @@ export const requiredDefinitions = async (client: BungieClient, hashes: number[]
 // Only this preview owns the mutable simulation. Never expose the source snapshot.
 export const simulation = (base: BungieClient, snapshot: GearProfile, definitions: Map<number, Definition>) => {
   const items = new Map<string, Promise<ItemDetails>>()
+
   const client = composeClient(base, {
     transferDefinition: (hash) => base.definition(itemDefinition, hash),
     definition: async (type, hash) => (type === itemDefinition ? definitions.get(hash) : undefined) ?? base.definition(type, hash),
@@ -195,32 +217,44 @@ export const simulation = (base: BungieClient, snapshot: GearProfile, definition
       return base.request<T>(path, body, auth)
     },
   })
+
   const advance = async (member: Membership, op: Operation) => {
     const { characterId, itemIds, sockets, slot } = op.selection
     const profile = snapshot
     const inventory = profile.characterInventories!.data![characterId].items
     const equipped = profile.characterEquipment!.data![characterId].items
+
     for (const move of op.vaultMoves ?? []) {
       const index = inventory.findIndex((i) => i.itemInstanceId === move.itemId)
+
       if (index < 0) throw new Error(`Cannot simulate vaulting ${move.name}.`)
       const [outgoing] = inventory.splice(index, 1)
+
       profile.profileInventory!.data!.items.push({ ...outgoing, bucketHash: vaultBucket })
     }
+
     for (const id of itemIds) {
       const item = listOwned(profile).get(id)!
+
       if (item.location === 'equipped') continue
       const from = item.characterId ? profile.characterInventories!.data![item.characterId].items : profile.profileInventory!.data!.items
       const index = from.findIndex((i) => i.itemInstanceId === id)
+
       if (index < 0) throw new Error('Unverified transfer source.')
       const [moved] = from.splice(index, 1)
+
       moved.bucketHash = (await client.definition(itemDefinition, moved.itemHash))?.inventory?.bucketTypeHash ?? moved.bucketHash
       const old = equipped.findIndex((i) => i.bucketHash === moved.bucketHash)
+
       if (old >= 0) {
         const [displaced] = equipped.splice(old, 1)
+
         inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~TransferStatus.Equipped })
       }
+
       equipped.push(moved)
     }
+
     for (const s of sockets) {
       const item = await client.item<ItemDetails>(member, s.itemId, [
         Component.ItemInstances,
@@ -228,20 +262,26 @@ export const simulation = (base: BungieClient, snapshot: GearProfile, definition
         Component.ItemCommonData,
         Component.ItemReusablePlugs,
       ])
+
       const socket = item.sockets!.data!.sockets[s.socketIndex]
       const energy = item.instance?.data?.energy
+
       const a = armorMod(socket.plugHash),
         b = armorMod(s.plugHash)
+
       if (a && b && energy) {
         energy.energyUsed += b.cost - a.cost
         energy.energyUnused = energy.energyCapacity - energy.energyUsed
       }
+
       // An active Hunter aspect can carry a duplicate-selection failure on
       // its own socket. Once displaced, the preview can restore that exact
       // plug there. Live execution still re-reads eligibility from Bungie.
       const hash = item.item?.data?.itemHash
       const old = socket.plugHash
+
       socket.plugHash = s.plugHash
+
       if (
         old &&
         old !== s.plugHash &&
@@ -252,20 +292,24 @@ export const simulation = (base: BungieClient, snapshot: GearProfile, definition
       ) {
         const choices = await socketChoices(client, definitions.get(hash)!, item, profile, characterId, s.socketIndex, false)
         const prior = choices.find((p) => p.plugHash === old)
+
         if (prior?.canInsert === false && prior.failureIndexes?.length === 1 && prior.failureIndexes[0] === 1) {
           // Shadow a shared unlock on this socket alone. The other aspect
           // socket and other characters must keep their own restrictions.
           const reusable = (item.reusablePlugs ??= {})
           const data = (reusable.data ??= { plugs: {} })
           const plugs = (data.plugs[s.socketIndex] ??= [])
+
           data.plugs[s.socketIndex] = [{ plugItemHash: old, canInsert: true }, ...plugs.filter((p) => p.plugItemHash !== old)]
         }
       }
     }
+
     profile.characterLoadouts!.data![characterId].loadouts[slot! - 1] = {
       ...op.presets!,
       items: itemIds.map((itemInstanceId) => ({ itemInstanceId })),
     }
   }
+
   return { ...client, snapshot, advance }
 }

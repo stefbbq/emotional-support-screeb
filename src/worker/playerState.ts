@@ -66,6 +66,7 @@ export class PlayerState extends PlayerBase<Env> {
 
   protected async resolveBatch(token: string, since: number, verified?: (grantId: string, expiresAt: number) => void) {
     const auth = await getOAuthApi(providerOptions(this.env), this.env).unwrapToken<AccessProps>(token)
+
     if (
       !auth ||
       !auth.scope.includes(write) ||
@@ -79,10 +80,12 @@ export class PlayerState extends PlayerBase<Env> {
       throw new Error('Invalid batch authorization.')
     verified?.(auth.grantId, auth.expiresAt)
     const props = auth.grant.props
+
     if (props.review) {
       if (!validReviewGrant(this.env, auth.userId, props)) throw new Refusal('STALE_REVISION', 'Review expired.')
       return new ReviewClient(this.ctx.storage, since, props.fullSlots, true)
     }
+
     if (auth.userId.startsWith('review-') || !props.accessToken) throw new Error('Invalid account.')
     return new LiveBungieClient(this.env.BUNGIE_API_KEY, props.accessToken, this.definitions)
   }

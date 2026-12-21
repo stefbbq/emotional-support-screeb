@@ -8,6 +8,7 @@ const zero = () => ({ calls: 0, players: 0, ms: 0, errors: 0 })
 export const sampleUsage = (days: Day[]): UsageReport => {
   const clients = ['Claude', 'ChatGPT', 'Claude Code', 'Codex', 'Gemini', 'Unknown']
   const places = ['US', 'CA', 'GB', 'DE', 'AU', 'Unknown', 'JP']
+
   const names = [
     'inventory_search',
     'guardian_inspect',
@@ -22,13 +23,17 @@ export const sampleUsage = (days: Day[]): UsageReport => {
     'loadout_equip',
     'progress_guide',
   ]
+
   type Bucket = Map<string, Group & { ids: Set<number> }>
+
   const tools: Bucket = new Map(),
     platforms: Bucket = new Map(),
     countries: Bucket = new Map(),
     daily: Bucket = new Map()
+
   const people = new Map<number, Person>()
   const totals = zero()
+
   days.forEach(({ date }, i) => {
     for (let j = 0; j < 165 + ((i * 73) % 143); j++) {
       const id = (j * 97 + i * 5) % (48 + ((i * 13) % 47))
@@ -37,8 +42,10 @@ export const sampleUsage = (days: Day[]): UsageReport => {
       const tool = j % 3 ? names[(i * 17 + j * 7) % names.length] : toolNames[(i + j * 13) % toolNames.length]
       const ms = 110 + ((id * 23 + j * 7) % 730) + (tool === 'get_build_queue' ? 8200 : 0)
       const failed = Number((i * 41 + j * 13) % 53 === 1)
+
       const add = (table: Bucket, name: string) => {
         const row = table.get(name) ?? { name, ...zero(), ids: new Set<number>() }
+
         row.ids.add(id)
         row.players = row.ids.size
         row.calls++
@@ -46,10 +53,12 @@ export const sampleUsage = (days: Day[]): UsageReport => {
         row.ms += ms
         table.set(name, row)
       }
+
       add(platforms, client)
       add(countries, place)
       add(tools, tool)
       add(daily, date)
+
       const player = people.get(id) ?? {
         label: ((id + 37) * 2809196673).toString(16).padStart(10, '0'),
         calls: 0,
@@ -58,6 +67,7 @@ export const sampleUsage = (days: Day[]): UsageReport => {
         lastDay: '',
         clients: client,
       }
+
       player.calls++
       player.errors += failed
       if (player.lastDay !== date) player.days++
@@ -70,6 +80,7 @@ export const sampleUsage = (days: Day[]): UsageReport => {
   })
   totals.players = people.size
   const rows = (b: Bucket) => [...b.values()].sort((a, b) => b.calls - a.calls)
+
   return {
     totals,
     platforms: rows(platforms),

@@ -101,6 +101,7 @@ export const usableId = (value?: string): value is string => {
 
 export const requireCharacter = (profile: GearProfile, id: string) => {
   const character = profile.characters?.data?.[id]
+
   if (!character) throw new Error('That character is not on the selected Destiny membership.')
   return character
 }
@@ -108,6 +109,7 @@ export const requireCharacter = (profile: GearProfile, id: string) => {
 export const requireLoadout = (profile: GearProfile, id: string, slot: number) => {
   requireCharacter(profile, id)
   const loadout = profile.characterLoadouts?.data?.[id]?.loadouts[slot - 1]
+
   if (!loadout || !Array.isArray(loadout.items)) throw new Error('That loadout slot is unavailable.')
   return loadout
 }
@@ -126,7 +128,9 @@ export const listOwned = (profile: GearProfile) => {
   if (!profile.profileInventory?.data || !profile.characterInventories?.data || !profile.characterEquipment?.data) {
     throw new Error('Bungie did not return all inventory locations. Try checking inventory again.')
   }
+
   const items = new Map<string, OwnedItem>()
+
   const add = (entries: Item[], location: OwnedItem['location'], characterId?: string) => {
     for (const item of entries) {
       if (!usableId(item.itemInstanceId) || items.has(item.itemInstanceId)) continue
@@ -138,12 +142,15 @@ export const listOwned = (profile: GearProfile) => {
       })
     }
   }
+
   for (const [characterId, itemsOnCharacter] of Object.entries(profile.characterEquipment.data)) {
     add(itemsOnCharacter.items, 'equipped', characterId)
   }
+
   for (const [characterId, itemsOnCharacter] of Object.entries(profile.characterInventories.data)) {
     add(itemsOnCharacter.items, 'inventory', characterId)
   }
+
   add(profile.profileInventory.data.items, 'vault')
   return items
 }

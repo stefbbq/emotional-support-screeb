@@ -16,6 +16,7 @@ const Operations = (p: { stats: ReturnType<typeof aggregate> }) => {
     SnapshotLoadout: 'Loadout saves',
     readback: 'Save checks',
   }
+
   const rows = () =>
     (Object.keys(labels) as (keyof typeof labels)[])
       .map((k) => ({
@@ -24,7 +25,9 @@ const Operations = (p: { stats: ReturnType<typeof aggregate> }) => {
       }))
       .filter((r) => r.calls)
       .sort((a, b) => b.ms - a.ms)
+
   const seconds = (ms: number) => `${(ms / SECOND_MS).toLocaleString('en-US', { maximumFractionDigits: 1 })}s`
+
   return (
     <Show when={rows().length}>
       <article class="table">
@@ -72,13 +75,16 @@ const DailyTable = (p: { days: Day[]; sample: boolean }) => {
       'UTC date,Completed,Paused,Blocked,Cancelled,Confirmed slots,Retries,Stale reads',
       ...p.days.map(({ date, metrics: m }) => [date, ...outcomes.map((k) => m?.runs[k]), m?.confirmed, m?.retries, m?.stale].join(',')),
     ].join('\r\n')
+
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
     const link = document.createElement('a')
+
     link.download = `${(p.sample ? 'screeb-sample-' : 'screeb-queue-') + p.days.at(-1)!.date}.csv`
     link.href = url
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
   }
+
   return (
     <article class="table">
       <div class="heading">

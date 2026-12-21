@@ -35,6 +35,7 @@ const group = z
 
 export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
+
   const previewBuildQueue = handler(
     {
       membershipId,
@@ -66,6 +67,7 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
     .describe(
       'Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.',
     )
+
   const controlBuildQueue = handler(
     {
       batchId: z.string().uuid(),
@@ -81,6 +83,7 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
     (args) =>
       respond(async () => {
         const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement)
+
         if (result.status !== 'running' || nativeTasks) return result
         return progressView(args.waitSeconds === 0 ? result : await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS))
       }),
@@ -89,5 +92,6 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
   const getBuildQueue = handler({ batchId: z.string().uuid().optional(), waitSeconds, full: z.boolean().optional() }, (args) =>
     respond(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS), args.full)),
   )
+
   return { previewBuildQueue, controlBuildQueue, getBuildQueue }
 }

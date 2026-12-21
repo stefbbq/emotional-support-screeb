@@ -20,10 +20,12 @@ export const socketProblem = (prepared: Awaited<ReturnType<typeof planBuildSocke
   const p = prepared.problems[0]
   const denied = prepared.plan.find((c) => !c.alreadyInstalled && c.canInsert === false)
   const issue = p ?? denied
+
   if (!issue) return 'Check socket prerequisites before resuming.'
   const name = ('name' in issue && issue.name) || `Item ${issue.itemId}`
   const position = 'socketIndex' in issue ? ` socket ${issue.socketIndex}` : ''
   const plug = 'plugHash' in issue ? (armorMod(issue.plugHash)?.name ?? String(issue.plugHash)) : ''
+
   return `${name + position + (plug ? ` (${plug})` : '')}. ${p?.reason ?? 'Bungie reports this option is blocked.'}`
 }
 
@@ -34,17 +36,22 @@ export const checkSocketSources = (
 ): StepResult | undefined => {
   const { journal, writes, waiting, blocked } = run
   const previous = journal.data.previousPlugs
+
   if (!previous) return
+
   for (const p of prepared.plan) {
     const key = socketKey(p)
+
     if (p.alreadyInstalled || writes[key] || previous[key] === p.previousPlug) continue
     const label = `${p.name ?? `Item ${p.itemId}`} socket ${p.socketIndex}`
     const reported = live.itemComponents?.sockets?.data?.[p.itemId]?.sockets[p.socketIndex]
+
     // A previous slot can be confirmed before GetItem catches up. Require
     // agreement on a later pass, never authorize a change from a conflict.
     if (journal.data.batchId && reported && (reported.plugHash ?? null) !== p.previousPlug)
       return waiting('sockets', 0, `${label} has conflicting readings. Checking again before changing it.`)
     const describe = (hash?: number | null) => armorMod(hash)?.name ?? (hash ? String(hash) : 'empty')
+
     return blocked(
       'sockets',
       `${label} changed since preview. Expected ${describe(previous[key])}, found ${describe(
@@ -62,12 +69,15 @@ export const finishSockets = async (
 ): Promise<StepResult> => {
   const { client, membership, characterId, journal, byId, deadline, writes, slot, sockets, expected } = run
   const { blocked, waiting, waitingOnSockets, save, read } = run
+
   if (prepared.lagging) return waiting('sockets', 0, prepared.lagging, true)
   if (!prepared.ready || prepared.plan.some((p) => !p.alreadyInstalled && p.canInsert === false))
     return { ...blocked('sockets', socketProblem(prepared)), problems: prepared.problems }
   const conflict = checkSocketSources(run, prepared, profile)
+
   if (conflict) return conflict
   if (prepared.pending.some((p) => p.sent === 'sent')) return waiting('sockets', prepared.pending.length)
+
   const changed = await writeBuildSockets(
     client,
     membership,
@@ -77,6 +87,7 @@ export const finishSockets = async (
     deadline,
     journal,
   )
+
   if (changed.failed && writes[socketKey(changed.failed)] === 'sent') return waiting('sockets', prepared.pending.length + 1)
   if (changed.failed) return { status: 'blocked', stage: 'sockets', ...changed }
   if (changed.waitingForEnergy)
@@ -86,6 +97,7 @@ export const finishSockets = async (
     }
   if (prepared.pending.length && !changed.remaining)
     return { ...waiting('sockets', prepared.pending.length), changedSockets: changed.installed.length }
+
   if (changed.remaining || (changed.installed.length && Date.now() >= deadline)) {
     return {
       status: 'continue',
@@ -95,16 +107,20 @@ export const finishSockets = async (
       slot,
     }
   }
+
   if (slot !== undefined) {
     if (journal.data.batchId) journal.data.verifyOnly = true
     return save(!needsEquip && !sockets.length && journal.data.batchId ? profile : undefined)
   }
+
   let verification = await checkEquipped(client, membership, profile, characterId, expected)
+
   for (const wait of tuning.waitsMs.equipRecheck) {
     if (verification.matches && !verification.inactiveSockets.length) break
     await delay(wait)
     verification = await checkEquipped(client, membership, await read(), characterId, expected)
   }
+
   if (verification.missingItems.length && started(journal.data, characterId)) return waiting('equipment')
   if (waitingOnSockets(verification)) return waiting('verify', verification.wrongSockets.length)
   return { status: verification.matches && !verification.inactiveSockets.length ? 'applied' : 'blocked', stage: 'verify', verification }

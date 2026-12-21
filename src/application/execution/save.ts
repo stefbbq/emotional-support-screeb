@@ -24,6 +24,7 @@ export type BuildSelection = {
   itemIds?: string[]
   sockets?: SocketChange[]
 }
+
 export const checkEquipped = async (
   client: BungieClient,
   membership: Membership,
@@ -34,6 +35,7 @@ export const checkEquipped = async (
 ) => {
   requireCharacter(profile, characterId)
   const items = profile.characterEquipment?.data?.[characterId]?.items
+
   if (!items) throw new Error('Bungie did not report the equipped gear.')
   const equipped = new Set(items.map(({ itemInstanceId }) => itemInstanceId))
   const missingItems = (expected.itemIds ?? []).filter((id) => !equipped.has(id))
@@ -42,10 +44,12 @@ export const checkEquipped = async (
   // A newer, matching profile proves the exact installed sockets in one
   // observation. Incomplete or lagging components still need GetItem.
   const fresh = afterWrite !== undefined && Date.parse(profile.responseMintedTimestamp ?? '') > afterWrite
+
   const currentSockets = new Map(
     await Promise.all(
       [...socketItemIds].map(async (id) => {
         const reported = fresh && profile.itemComponents?.sockets?.data?.[id]?.sockets
+
         if (
           reported &&
           socketChanges
@@ -54,18 +58,23 @@ export const checkEquipped = async (
         )
           return [id, reported] as const
         const item = await client.item<ItemDetails>(membership, id, [Component.ItemSockets])
+
         return [id, item.sockets?.data?.sockets] as const
       }),
     ),
   )
+
   const wrongSockets = []
   const inactiveSockets = []
+
   for (const change of socketChanges) {
     const socket = currentSockets.get(change.itemId)?.[change.socketIndex]
+
     if (!equipped.has(change.itemId) || socket?.plugHash !== change.plugHash) {
       wrongSockets.push({ ...change, observed: socket?.plugHash ?? null })
     } else if (socket.isEnabled === false) inactiveSockets.push(change)
   }
+
   return {
     observed: observation(profile, characterId),
     matches: !missingItems.length && !wrongSockets.length && !inactiveSockets.length,
@@ -86,6 +95,7 @@ export const saveBuild = async (
   initial?: GearProfile,
 ) => {
   if (journal.data.writes.save) return { ...(await verifyLoadout(client, membership, journal)), verification: undefined }
+
   // For a build already active, use the same component set for the
   // final guard. A separately cached, older response cannot authorize a save.
   const components =
@@ -94,15 +104,19 @@ export const saveBuild = async (
       : journal.data.batchId && expected?.sockets?.length
         ? [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts, Component.ItemSockets]
         : [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts]
+
   const read = () => client.profile<GearProfile>(membership, components)
+
   const guard = (profile: GearProfile) => {
     const row = requireLoadout(profile, characterId, slot)
+
     if (occupied(row) && !overwrite)
       throw new Refusal('SLOT_UNAVAILABLE', 'That slot is occupied. Choose an empty slot or explicitly approve overwriting it.')
     if (journal.data.sources?.slot && journal.data.sources.slot !== JSON.stringify(row))
       throw new Error('Slot changed since preview. No snapshot was sent.')
     return row
   }
+
   const pending = (reason: string, verification?: Awaited<ReturnType<typeof checkEquipped>>) => ({
     saved: false,
     outcome: 'waiting' as const,
@@ -111,33 +125,42 @@ export const saveBuild = async (
     retryAfterMs: RETRY_AFTER_MS,
     snapshotSent: false,
   })
+
   let profile = initial ?? (await read())
+
   if (!observeGear(journal.data, profile)) {
     if (!profile.responseMintedTimestamp) profile = await read()
     else return pending('Equipment read is stale or inconsistent. Checking again before saving.')
     if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.')
   }
+
   const row = guard(profile)
   const presets = await saveStyle(client, profile, characterId, slot, journal)
+
   const gearIds = (p: GearProfile) =>
     (p.characterEquipment?.data?.[characterId]?.items ?? [])
       .flatMap((i) =>
         i.itemInstanceId && (gearSlots[i.bucketHash] || expected?.itemIds?.includes(i.itemInstanceId)) ? [i.itemInstanceId] : [],
       )
       .sort()
+
   const selection = expected ?? { itemIds: gearIds(profile) }
+
   const unexpected = (p: GearProfile) =>
     journal.data.startGear &&
     Object.entries(observation(p, characterId).slots).some(
       ([slot, id]) => journal.data.startGear![slot] !== id && !selection.itemIds?.includes(id),
     )
+
   let verification
+
   for (const wait of journal.data.batchId ? [0] : tuning.waitsMs.saveReadback) {
     if (wait) {
       await delay(wait)
       profile = await read()
       if (!observeGear(journal.data, profile)) return pending('Waiting for a consistent equipment read.', verification)
     }
+
     if (unexpected(profile))
       return { saved: false, outcome: 'failed' as const, verification, reason: 'Unexpected gear equipped. Preview again before saving.' }
     verification = await checkEquipped(
@@ -150,6 +173,7 @@ export const saveBuild = async (
     )
     if (verification.matches && !verification.inactiveSockets.length) break
   }
+
   if (
     verification?.missingItems.length &&
     started(journal.data, characterId) &&
@@ -169,13 +193,16 @@ export const saveBuild = async (
       reason: 'Requested gear or sockets are not active. No snapshot was sent.',
     }
   const savedItems = gearIds(profile)
+
   profile = await read()
   if (!observeGear(journal.data, profile)) return pending('Final equipment read is inconsistent. No snapshot sent.', verification)
   const fresh = guard(profile)
+
   if (
     journal.data.batchId &&
     selection.sockets?.some((s) => {
       const current = profile.itemComponents?.sockets?.data?.[s.itemId]?.sockets[s.socketIndex]
+
       return current && (current.plugHash !== s.plugHash || current.isEnabled === false)
     })
   )
@@ -188,6 +215,7 @@ export const saveBuild = async (
     )
   )
     return pending('Final check still shows earlier equipment. No snapshot sent.', verification)
+
   if (
     !savedItems.length ||
     JSON.stringify(savedItems) !== JSON.stringify(gearIds(profile)) ||
@@ -195,10 +223,12 @@ export const saveBuild = async (
   ) {
     return { saved: false, outcome: 'failed' as const, verification, reason: 'Equipment or destination changed. Preview again.' }
   }
+
   journal.data.beforeSnapshot = JSON.stringify(fresh)
   journal.data.savedItems = savedItems
   journal.data.beforeMint = profile.responseMintedTimestamp
   journal.data.submittedAt = Date.now()
+
   try {
     await dispatch(client, journal, 'save', {
       path: actions.snapshotLoadout,
@@ -221,6 +251,7 @@ export const saveBuild = async (
         next: 'Bungie declined the snapshot. Review the request before retrying the save only.',
       }
   }
+
   return {
     ...(await verifyLoadout(client, membership, journal, !journal.data.batchId)),
     verification,

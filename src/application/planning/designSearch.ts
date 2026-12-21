@@ -21,32 +21,42 @@ type Context = Awaited<ReturnType<typeof snapshot>>
 
 const weaponMods = async (ctx: Context, m: Membership, id: string, weapons: Candidate[], wanted: string[], pvp: boolean) => {
   const result: SocketChange[] = []
+
   for (const r of weapons) {
     if (exotic(r)) continue
     const itemId = key(r)
+
     const [item, def] = await Promise.all([
       ctx.client.item<ItemDetails>(m, itemId, [Component.ItemSockets, Component.ItemCommonData, Component.ItemReusablePlugs]),
       ctx.client.definition(itemDefinition, r.itemHash),
     ])
+
     if (!def || item.item?.data?.itemInstanceId !== itemId) continue
+
     for (const [socketIndex, s] of (item.sockets?.data?.sockets ?? []).entries()) {
       if (!s.isEnabled || s.isVisible === false) continue
       const choices = await socketChoices(ctx.client, def, item, ctx.profile, id, socketIndex, false)
+
       const ordered = choices
         .flatMap((c) => {
           const plug = catalogPlug(c.plugHash)
+
           if (!plug || !/weapon mod/i.test(plug.type) || !c.canInsert || c.failureIndexes?.length || c.source === 'definition') return []
+
           const rank = wanted.includes(normalize(plug.name))
             ? worth.wantedMod
             : (pvp ? /targeting adjuster|quick access sling|counterbalance stock/i : /backup mag|quick access sling/i).test(plug.name)
               ? worth.usefulMod
               : 0
+
           return rank ? [{ rank, plugHash: c.plugHash }] : []
         })
         .sort((a, b) => b.rank - a.rank)
+
       if (ordered.length && ordered[0].plugHash !== s.plugHash) result.push({ itemId, socketIndex, plugHash: ordered[0].plugHash })
     }
   }
+
   return result
 }
 
@@ -54,20 +64,24 @@ export const validateSubmission = async (ws: Workspace, plan: Plan, maker: Candi
   const { cls } = ws
   const { b, fixed, pins, element, equipped } = plan
   const { namesFor, candidate, rejects } = maker
+
   if (new Set(b.itemIds).size !== (b.itemIds?.length ?? 0)) return failed('Duplicate item instance.')
   if (fixed.some((c) => !b.itemIds?.includes(c.itemId))) return failed('Include every socket owner in the submitted item IDs.')
   if (!pins.length) return failed('Supply gear or sockets to validate.')
   const effective = [...pins, ...equipped.filter((r) => !pins.some((p) => p.slot === r.slot))]
   const school = elementOf(effective.find((r) => r.kind === 'subclass')?.name) ?? ''
+
   if (element && school !== element) return failed('Submitted gear does not select the requested subclass.')
   if (['weapon', 'armor'].some((k) => effective.filter((r) => r.kind === k && exotic(r)).length > 1))
     return failed('The submitted kit leaves two Exotics equipped. Include a Legendary replacement or use fill.')
   const anchor = effective.find((r) => r.kind === 'armor' && exotic(r))
   const strategy = strategies(cls, school).find((s) => s.exotic === anchor?.name)
   const rules = anchor?.name && requirements[anchor.name]
+
   if (rules && !namesFor(effective, fixed).names.some((n) => new RegExp(rules.source, 'i').test(n)))
     return failed(`${anchor?.name} requires ${rules.source}`)
   const exact = await candidate(pins, fixed, 0, strategy)
+
   return exact ? { failed: undefined, options: [exact] } : failed([...rejects].join(' '))
 }
 
@@ -77,6 +91,7 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
   const { namesFor, artifactFor, candidate, rejects } = maker
   const modChoices = new Map<string, SocketChange[]>()
   const results: NonNullable<Awaited<ReturnType<typeof candidate>>>[] = []
+
   const schools = [
     ...new Set(
       rows
@@ -85,9 +100,11 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
         .filter((s): s is string => !!s && (!element || element === s || (!sub && b.allowPrismatic === true && s === 'Prismatic'))),
     ),
   ]
+
   for (const school of schools) {
     const current = strategies(cls, school)
     const recipes = coverage.catalogStale ? [] : current
+
     // Supply a real source of ability kills for Sunspots when available.
     const defaults: Record<string, string[]> = {
       Solar: ['Throwing Hammer', 'Roaring Flames', 'Solar Grenade', 'Ember of Torches', 'Ember of Empyrean'],
@@ -97,25 +114,33 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
       Stasis: ['Whisper of Shards', 'Whisper of Fissures', 'Whisper of Chains'],
       Prismatic: ['Facet of Protection', 'Facet of Purpose', 'Facet of Courage'],
     }
+
     const desired = new Map(recipes.map((r) => [r.exotic, [...required, ...r.core, ...preferred, ...(defaults[school] ?? [])]]))
+
     desired.set('', [...wanted, ...(defaults[school] ?? [])])
+
     const rank = (r: Candidate) => {
       const recipe = recipes.find((s) => s.exotic === r.name)
+
       return (
         (recipe ? worth.recipe + roleFit(recipe, aim, pvp) : 0) +
         (preferred.some((n) => named(r, n)) ? worth.preferredItem : 0) -
         (!b.preferred?.some((n) => named(r, n)) && prefs.avoid?.some((n) => named(r, n)) ? worth.avoidedItem : 0)
       )
     }
+
     const perkRank = (n: string) =>
       required.some((v) => normalize(v) === normalize(n))
         ? worth.requiredPerk
         : preferred.some((v) => normalize(v) === normalize(n))
           ? worth.preferredPerk
           : 0
+
     const scoreKit = (weapons: Candidate[]) =>
       skip ? 0 : Math.min(worth.kitArtifactCap, artifactFor(school, weapons, namesFor(weapons, []).effects)?.score ?? 0)
+
     const variety = briefs.length > 1 && prefs.variety !== false
+
     const response = await compareBuilds(client, m, {
       characterId,
       goal,
@@ -138,23 +163,30 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
         planMods,
       },
     })
+
     for (const option of response.options) {
       const strategy = recipes.find((s) => s.exotic === option.anchor)
+
       if (!strategy && current.some((r) => r.exotic === option.anchor)) {
         rejects.add(`Waiting for updated game definitions for ${option.anchor}`)
         continue
       }
+
       const kit = option.selection.itemIds.map((id) => byId.get(id)!)
       const guns = kit.filter((r) => r.kind === 'weapon')
       const signature = guns.map(key).join('/')
       let mods = modChoices.get(signature)
+
       if (!mods) {
         mods = await weaponMods(ctx, m, characterId, guns, wanted.map(normalize), pvp)
         modChoices.set(signature, mods)
       }
+
       const changes = [...fixed]
+
       for (const change of [...option.selection.sockets, ...mods]) if (!changes.some((c) => sameSocket(change, c))) changes.push(change)
       const warnings = option.warnings.filter((w): w is string => !!w)
+
       if (option.optimization && !option.optimization.metTargets)
         warnings.push(
           `Stat or set targets unmet. ${(option.optimization.gaps ?? []).map((g) => `${g.stat} short by ${g.shortBy}`).join(', ')}`,
@@ -166,13 +198,16 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
         if ('preferredIfMoreEnergy' in piece && piece.preferredIfMoreEnergy)
           warnings.push(`${piece.slot} needs ${piece.preferredIfMoreEnergy.shortBy} more energy. ${piece.preferredIfMoreEnergy.guidance}`)
       const result = await candidate(kit, changes, option.fit ?? 0, strategy, warnings, option.abilities)
+
       if (result) results.push(result)
     }
+
     if (!response.options.length) {
       for (const r of 'rejected' in response ? (response.rejected ?? []) : [])
         if (pins.some((p) => p.name === r.name)) rejects.add(`${r.name}: ${r.reason}`)
       rejects.add(response.reason ?? 'No compatible kit')
     }
   }
+
   return results
 }

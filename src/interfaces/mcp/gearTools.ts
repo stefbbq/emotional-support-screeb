@@ -6,6 +6,7 @@ import { type Add, type Handlers, outfitShapes, target } from './toolEntries.ts'
 
 export const registerGear = (add: Add, h: Handlers) => {
   const { wardrobe, outfitInput } = outfitShapes(h)
+
   add(
     'loot_checkpoint',
     'Record loot baseline',
@@ -29,6 +30,7 @@ export const registerGear = (add: Add, h: Handlers) => {
         if (!a.outfit?.name || a.values) throw Error('Specify only a named outfit.')
         return h.fashionLoadout.run({ ...a.outfit, action: a.action === 'save_outfit' ? 'save' : 'delete' })
       }
+
       if (a.outfit) throw Error('Choose the outfit action explicitly.')
       return h.setBuildPreferences.run(a)
     },
@@ -73,6 +75,7 @@ export const registerGear = (add: Add, h: Handlers) => {
           action: a.preview ? 'preview' : 'apply',
         })
       }
+
       return h.setBuildSockets.run(a)
     },
   )

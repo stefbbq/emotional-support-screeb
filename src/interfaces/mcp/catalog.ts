@@ -14,6 +14,7 @@ import { output, reply } from './toolReplies.ts'
 // Application handlers own validation of their specific projections, defaults and limits.
 export const handler = <S extends Shape>(shape: S, run: (input: z.output<z.ZodObject<S>>) => Promise<Result>) => {
   const schema = z.object(shape)
+
   return { shape, run: (input: Args) => run(schema.parse(input)) }
 }
 
@@ -29,7 +30,9 @@ export const publishCatalog = (h: Handlers, resource: string, canWrite: boolean,
     },
     { instructions: (review ? 'Reviewer sandbox. Label sample data and changes as simulated. ' : '') + instructions },
   )
+
   const entries = new Map<Tool, Entry>()
+
   const add = <S extends Shape>(
     name: Tool,
     title: string,
@@ -40,8 +43,10 @@ export const publishCatalog = (h: Handlers, resource: string, canWrite: boolean,
   ) => {
     if (!canWrite && (effect === 'gear' || effect === 'queue')) return
     const schema = z.strictObject(shape)
+
     entries.set(name, { title, description, effect, schema, run: (args) => run(schema.parse(args)) })
   }
+
   // Registration order is the order discovery lists tools in.
   registerInspection(add, h, entries)
   registerPlanning(add, h)
@@ -50,8 +55,10 @@ export const publishCatalog = (h: Handlers, resource: string, canWrite: boolean,
 
   for (const name of toolNames) {
     const entry = entries.get(name)
+
     if (!entry) continue
     const read = entry.effect === 'read'
+
     server.registerTool(
       name,
       {
@@ -63,5 +70,6 @@ export const publishCatalog = (h: Handlers, resource: string, canWrite: boolean,
       (input) => reply({ h, entries, review }, name, entry, input as Args),
     )
   }
+
   return server
 }

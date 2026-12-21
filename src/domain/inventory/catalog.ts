@@ -23,13 +23,16 @@ export const catalogOmits = (hash: number) => {
 
 export const catalogPlug = (hash: number) => {
   const row = plugs[hash]
+
   if (row) return { hash, name: row[0]!, type: row[1] ?? '', effect: row[2] ?? '', category: row[3] ?? '' }
 }
 
 export const catalogDefinition = (hash: number): Definition | undefined => {
   const row = gear[hash]
+
   if (!row) return
   const [name, type, label, bucket, tier, cls, ammo, damage, intrinsic, unique] = row
+
   return {
     displayProperties: { name: String(name) },
     itemType: Number(type),
@@ -46,8 +49,10 @@ export const catalogDefinition = (hash: number): Definition | undefined => {
 export const planningDefinition = (hash: number): Definition | undefined => {
   const name = artifacts[hash]
   const base = name ? { displayProperties: { name }, inventory: { bucketTypeHash: artifactBucket } } : catalogDefinition(hash)
+
   if (!base) return
   const entries = catalog.layouts[layouts[hash]]
+
   if (!entries) return base
   return {
     ...base,

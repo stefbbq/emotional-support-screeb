@@ -8,10 +8,13 @@ export const MAX_BUILD_ITEMS = 10
 export const validateDestinations = (builds: readonly { itemIds: string[]; slot?: number; overwrite: boolean }[]) => {
   if (!builds.length || builds.length > MAX_PREVIEW_BUILDS) throw new Error('Preview one to ten builds.')
   const explicit = builds.flatMap((b) => (b.slot ? [b.slot] : []))
+
   if (new Set(explicit).size !== explicit.length) throw new Error('Choose a different slot for each build.')
+
   for (const [i, input] of builds.entries()) {
     if (input.overwrite && !input.slot) throw new Error('Specify the exact slot for an overwrite.')
     if (new Set(input.itemIds).size !== input.itemIds.length) throw new Error(`Duplicate item in build ${i + 1}`)
   }
+
   return explicit
 }

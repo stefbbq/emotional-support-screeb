@@ -2,6 +2,7 @@ import { type Membership, PendingProfile } from '../../domain/game.ts'
 import { type Operation, type Selection } from '../execution/operations.ts'
 import { type VaultMove } from '../planning/vault.ts'
 import type { receipt, summary } from './receipt.ts'
+
 export const BATCH_TTL_MS = 900_000
 export const BATCH_VERSION = 2
 // How long a status call waits for the queue to move before answering.

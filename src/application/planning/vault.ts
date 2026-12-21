@@ -52,9 +52,11 @@ const candidate = async (
 ): Promise<VaultMove | undefined> => {
   const uses = savedUses(profile)
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts ?? []
+
   const choices = [...listOwned(profile).values()]
     .flatMap((item) => {
       const id = item.itemInstanceId
+
       if (
         item.location !== 'inventory' ||
         item.characterId !== characterId ||
@@ -69,13 +71,17 @@ const candidate = async (
       const locked = !!((item.state ?? 0) & 1)
       const usedAgain = preferences?.future.has(id) ?? false
       const displaced = preferences?.displaced.has(id) ?? false
+
       const score =
         Number(usedAgain) * keep.usedAgain + Number(locked) * keep.locked + Number(uses.uses.has(id)) * keep.saved + Number(!displaced)
+
       return [{ item, savedSlots, locked, usedAgain, displaced, score }]
     })
     .sort((a, b) => a.score - b.score || a.item.itemInstanceId.localeCompare(b.item.itemInstanceId))
+
   for (const { item, savedSlots, locked, usedAgain, displaced } of choices) {
     const def = await (client.transferDefinition?.(item.itemHash) ?? client.definition(itemDefinition, item.itemHash))
+
     if (!def || def.nonTransferrable || !gearTypes.includes(def.itemType ?? 0) || def.inventory?.bucketTypeHash !== bucket) continue
     return {
       itemId: item.itemInstanceId,
@@ -107,10 +113,13 @@ export const planTransfers = async (
   const moving = selected.filter((s) => s.moving)
   const steps: Step[] = []
   const proposed: VaultMove[] = []
+
   if (!moving.length) return { steps }
   const carried = profile.characterInventories?.data?.[characterId]?.items
+
   if (!carried) return { steps, problem: { itemId: '', reason: 'Character inventory is unavailable. Refresh the preview.' } }
   const selectedIds = new Set(selected.map((s) => s.item.itemInstanceId))
+
   const rows = await Promise.all(
     moving.map(async (incoming) => {
       const bucket = incoming.definition.inventory?.bucketTypeHash ?? 0
@@ -118,14 +127,19 @@ export const planTransfers = async (
       const reported = bucket ? (await client.definition('DestinyInventoryBucketDefinition', bucket))?.itemCount : undefined
       const total = reported || (gear ? GEAR_BUCKET_SIZE : undefined)
       const equipped = profile.characterEquipment?.data?.[characterId]?.items ?? []
+
       return { incoming, ...destinationSpace(carried, bucket, total, incoming.item.location === 'vault', equipped) }
     }),
   )
+
   let occupied = vaultCount(profile)
+
   const maximum = rows.some((r) => r.full || r.incoming.item.location === 'inventory')
     ? (await client.definition('DestinyInventoryBucketDefinition', vaultBucket))?.itemCount
     : undefined
+
   const owned = listOwned(profile)
+
   for (const { incoming, bucket, full, used, capacity } of rows.sort((a, b) => a.order - b.order)) {
     const { item, slot } = incoming
     const itemId = item.itemInstanceId
@@ -133,21 +147,29 @@ export const planTransfers = async (
     const automatic = op?.automaticMoves?.find((m) => m.forItemId === itemId)
     const approved = automatic ?? op?.vaultMoves?.find((m) => m.forItemId === itemId)
     const problem = (reason: string, suggestion?: VaultMove) => ({ steps, problem: { itemId, reason, suggestion } })
+
     if (op?.writes[`transfer:${itemId}`] || (!fromVault && op?.writes[`vault:${itemId}`]))
       return { steps, waiting: `Confirming transfer of ${incoming.definition.displayProperties?.name ?? itemId}.` }
+
     if (approved && op?.writes[`vault:${approved.itemId}`]) {
       const actual = owned.get(approved.itemId)
+
       if (!actual || (actual.location === 'inventory' && actual.characterId === characterId))
         return { steps, waiting: `Checking whether ${approved.name} reached the vault. No repeat transfer.` }
       if (actual.location !== 'vault') return problem(`${approved.name} changed location. Preview again.`)
     }
+
     let move: VaultMove | undefined
+
     if (!capacity) return problem('Cannot confirm space for the selected item. Check inventory capacity.')
+
     if (full) {
       if (used !== capacity || !gearSlots[bucket] || slot === 'subclass')
         return problem(`Check the ${slot} inventory capacity and preview again.`)
+
       if (approved && !planning) {
         const actual = owned.get(approved.itemId)
+
         if (
           !actual ||
           (automatic && !op?.makeRoom) ||
@@ -167,13 +189,16 @@ export const planTransfers = async (
       } else {
         const preferences = planning ?? { keep: new Set(op?.protectedIds), future: new Set(op?.futureIds), displaced: new Set<string>() }
         const covered = op?.makeRoom === true
+
         move = await candidate(client, profile, characterId, bucket, incoming, selectedIds, preferences)
         if (!move) return problem(`No eligible carried ${slot} item can be vaulted. Free one space or revise protected items.`)
         if (!planning && !covered && op?.batchId) proposed.push(move)
         else if (!planning && !covered) return problem(`Move ${move.name} to the vault to make room for ${move.incoming}?`, move)
       }
     }
+
     const { peak, after } = vaultSpace(occupied, !!move, fromVault)
+
     if (move && !maximum) return problem(`Could not verify vault capacity. Refresh before moving ${move.name}.`, move)
     if (maximum && peak > maximum)
       return problem(
@@ -185,6 +210,7 @@ export const planTransfers = async (
     occupied = after
     steps.push({ item, move })
   }
+
   // Only offer a change once all incoming items, including intermediate
   // vault hops, fit. A partial suggestion cannot authorize a transfer.
   if (proposed.length)

@@ -7,6 +7,7 @@ import type { SocketChange } from '../planning/sockets.ts'
 import type { Appearance, PresetIds } from './loadouts.ts'
 
 const JOURNAL_TTL_MS = 900_000
+
 // Bungie refusing the same transfer for lack of room this many times ends the retries.
 export const MAX_SPACE_REJECTIONS = 2
 
@@ -77,6 +78,7 @@ export type OperationStorage = {
   getPlan(id: string): Promise<Operation | undefined>
   storePlan(id: string, value: Operation): Promise<void>
 }
+
 export const fingerprint = async (value: unknown) => {
   return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))).toString('base64url')
 }
@@ -113,15 +115,20 @@ export class Journal {
     this.data.writes[key] = 'sent'
     if (equip) (this.data.equips ??= []).push(equip)
     await this.persist()
+
     try {
       const response = await client.request<T>(write.path, write.body)
+
       if (equip) {
         const rows = (response as { equipResults?: { itemInstanceId: string; equipStatus: number }[] })?.equipResults
+
         for (const item of equip.items) {
           const matches = Array.isArray(rows) ? rows.filter((r) => r?.itemInstanceId === item.itemId) : []
           const code = matches.length === 1 && matches[0].equipStatus
+
           if (typeof code === 'number' && Number.isSafeInteger(code) && code > 0) item.code = code
         }
+
         // Only the per-item outcomes describe an equip. A missing result remains uncertain.
         delete this.data.writes[key]
       } else this.data.writes[key] = 'accepted'
@@ -130,14 +137,18 @@ export class Journal {
     } catch (error) {
       if (error instanceof BungieThrottle || error instanceof BungieRejection) {
         if (error instanceof BungieThrottle) this.data.retryAfterMs = error.retryAfterMs
+
         if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
           const counts = (this.data.spaceRejections ??= {})
+
           counts[key] = (counts[key] ?? 0) + 1
         }
+
         delete this.data.writes[key]
         if (equip) this.data.equips!.pop()
         await this.persist()
       }
+
       throw error
     }
   }
@@ -157,11 +168,13 @@ export const operation = async (
 ) => {
   const id = planId ?? (newPreview ? crypto.randomUUID() : await fingerprint([membership.membershipId, direct, selection]))
   const saved = await storage.getPlan(id)
+
   if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {
     if (selection && JSON.stringify(selection) !== JSON.stringify(saved.selection))
       throw new Error('Build changed. Preview the new selection.')
     return new Journal(id, saved, storage)
   }
+
   if (planId || !selection) throw new Refusal('STALE_REVISION', 'Unknown or expired build. Preview it again for this account.')
   return new Journal(id, { expiresAt: Date.now() + JOURNAL_TTL_MS, membershipId: membership.membershipId, selection, writes: {} }, storage)
 }

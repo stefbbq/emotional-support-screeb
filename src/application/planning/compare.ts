@@ -22,14 +22,18 @@ import { weaponKits } from './weaponKits.ts'
 const MAX_ALTERNATIVES = 10
 const MAX_REJECTED = 12
 const CANDIDATES_PER_SLOT = 4
+
 export const compareBuilds = async (client: BungieClient, membership: Membership, args: Request) => {
   const { characterId, goal, activity, equippedOnly } = args
   const aim = `${goal} ${activity ?? ''}`.toLowerCase()
   const allowArtifact = args.artifactMods !== false && !disabledArtifact(aim)
+
   const explosions =
     !isCrucible(aim) && /explosi|blow (stuff |things )?up|incandescent|firefly|dragonfly|chain reaction|voltshot|destabilizing/.test(aim)
+
   const preferExotic = /exotic (weapon|gun)/.test(aim)
   const preferNew = /(?:unique|different|unused|new) (?:guns|weapons)/.test(aim)
+
   const profile = await client.profile<GearProfile>(membership, [
     ...inventoryComponents,
     Component.CharacterLoadouts,
@@ -38,19 +42,25 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     Component.ItemSockets,
     ...(args.statGoals || explosions ? [Component.ItemReusablePlugs] : []),
   ])
+
   const { rows, coverage } = args.design?.inventory ?? (await inventory(client, profile, { characterId }))
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped'
+
   const reachable = (r: Candidate) =>
     r.action === 'replace_on_source' ? !equippedOnly && !!r.automaticReplacement : !['blocked', 'retrieve'].includes(r.action)
+
   const subclasses = rows.filter((r) => r.kind === 'subclass' && r.characterId === characterId)
   const elementOf = (r: Candidate) => subclassElement(r.name)
+
   const sub = subclasses.find((r) =>
     !args.subclass || equippedOnly ? on(r) : [normal(r.name), normal(elementOf(r))].includes(normal(args.subclass)),
   )
+
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts
   const savedIds = new Set(saved?.flatMap((row) => row.items.map((i) => i.itemInstanceId)))
   const savedAnchors = new Set(rows.filter((r) => exotic(r) && r.kind === 'armor' && savedIds.has(r.itemId!)).map((r) => r.name))
   const artifact = profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.bucketHash === artifactBucket)
+
   const context = {
     coverage,
     characterId,
@@ -69,27 +79,33 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     savedExotics: saved && [...savedAnchors],
     inspected: 'Active rolls where reported. Mod changes use insertable standard sockets only. Preview to validate current gear.',
   }
+
   if (!equippedOnly && args.excludeSaved && !saved) return { ...context, options: [], reason: 'Saved loadouts are unavailable.' }
   if (!sub) return { ...context, options: [], reason: 'Requested subclass unavailable or unresolved.', available: subclasses.map(brief) }
   const element = elementOf(sub)
   const keep = (args.retain ?? []).map((id) => rows.find((r) => r.itemId === id))
+
   if (
     keep.some((r) => !r || !reachable(r) || (r.kind === 'subclass' && r !== sub)) ||
     new Set(keep.map((r) => r?.slot)).size !== keep.length
   ) {
     return { ...context, options: [], reason: 'Retained items must be accessible, class compatible and in distinct slots.' }
   }
+
   const artifactChoices =
     artifact?.itemInstanceId && !equippedOnly && allowArtifact
       ? await availableArtifact(client, membership, profile, characterId, artifact).catch(() => undefined)
       : undefined
+
   const fixed = new Map(keep.map((r) => [r!.slot, r!]))
   const pinned = (r: Candidate) => !fixed.has(r.slot) || fixed.get(r.slot) === r
   const profileSockets = profile.itemComponents?.sockets?.data ?? {}
+
   const [item, def] = await Promise.all([
     client.item<ItemDetails>(membership, sub.itemId!, [Component.ItemSockets, Component.ItemCommonData, Component.ItemReusablePlugs]),
     client.definition(itemDefinition, sub.itemHash),
   ])
+
   if (args.design && (!def || !item.sockets?.data))
     return { ...context, options: [], reason: `Subclass choices unavailable for ${sub.name}. Check this build individually.` }
   const { subSockets, available } = await plugChoices(client, def, item, profile, characterId)
@@ -101,28 +117,35 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
   const rated = rateGear(scene, pinned, savedGuns)
   const ranked = rated.filter((x) => reachable(x.r))
   const rejected: { name?: string; reason: string }[] = []
+
   const alternatives = rated
     .filter((x) => !reachable(x.r) && (x.r.damage === element || exotic(x.r)))
     .slice(0, MAX_ALTERNATIVES)
     .map((x) => ({ ...brief(x.r), reasons: x.reasons }))
+
   const kits = weaponKits(ranked, args, preferExotic)
   const planMods = args.design?.planMods ?? armorPlanner(client, membership, profile, characterId)
   const options: Awaited<ReturnType<typeof kitOptions>> = []
   const used = new Set<string>()
+
   for (const anchor of exoticAnchors(ranked, args, savedAnchors)) {
     if (anchor && used.has(anchor.r.name!)) continue
     const name = anchor?.r.name ?? ''
     const plan = planAnchor(scene, { anchor, name, sub, subSockets, available, ranked, keep })
+
     if (plan.rejected) {
       rejected.push(plan.rejected)
       continue
     }
+
     const made = await kitOptions(scene, plan, { kits, keep, sub, artifact, artifactChoices, allowArtifact, planMods })
+
     if (!made.length) continue
     options.push(...made)
     used.add(name)
     if (used.size >= args.limit || equippedOnly) break
   }
+
   return {
     ...context,
     element,

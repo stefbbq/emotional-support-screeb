@@ -7,6 +7,7 @@ import tseslint from 'typescript-eslint'
 const PRINT_WIDTH = 140
 const TAB_WIDTH = 2
 const MAX_LINES = 300
+const SPACED = ['multiline-block-like', 'multiline-const', 'multiline-let', 'class']
 
 // Everything here warns except the arrow-callback rule, so `eslint . --quiet` passes while the warnings are worked down.
 const rules = {
@@ -65,6 +66,16 @@ const rules = {
   'no-unsafe-finally': 'warn',
   'no-useless-escape': 'warn',
   'func-style': ['warn', 'expression'],
+  // Blank lines set off anything that spans lines, and separate a run of declarations from the logic that follows it.
+  'padding-line-between-statements': [
+    'warn',
+    { blankLine: 'always', prev: '*', next: SPACED },
+    { blankLine: 'always', prev: SPACED, next: '*' },
+    { blankLine: 'always', prev: ['const', 'let'], next: '*' },
+    { blankLine: 'any', prev: ['singleline-const', 'singleline-let'], next: ['singleline-const', 'singleline-let'] },
+    { blankLine: 'always', prev: 'import', next: '*' },
+    { blankLine: 'any', prev: 'import', next: 'import' },
+  ],
   'prefer-arrow-callback': ['error', { allowNamedFunctions: false, allowUnboundThis: true }],
   'sort-imports': ['warn', { ignoreCase: false, ignoreDeclarationSort: true, ignoreMemberSort: false }],
   'import-x/no-anonymous-default-export': 'off',

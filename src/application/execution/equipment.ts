@@ -6,8 +6,10 @@ import type { EquipAttempt, Journal, Operation } from './operations.ts'
 
 export const observation = (profile: GearProfile, characterId: string) => {
   const items = profile.characterEquipment?.data?.[characterId]?.items
+
   if (!items) throw new Error('Bungie did not report the equipped gear.')
   const slots: Record<string, string> = {}
+
   for (const i of items) if (gearSlots[i.bucketHash] && i.itemInstanceId) slots[gearSlots[i.bucketHash]] = i.itemInstanceId
   return { characterId, slots, mintedAt: profile.responseMintedTimestamp, readAt: Date.now() }
 }
@@ -19,13 +21,17 @@ export const observeGear = (op: Operation, profile: GearProfile) => {
   const previous = op.latestGear
   const time = Date.parse(current.mintedAt ?? '')
   const last = Date.parse(previous?.mintedAt ?? '')
+
   if (op.earliestMint && time < Date.parse(op.earliestMint)) return false
   const key = JSON.stringify(Object.entries(current.slots).sort())
+
   if (time < last || (previous && Number.isFinite(last) && !Number.isFinite(time))) return false
+
   if (previous && !(time > last) && key !== JSON.stringify(Object.entries(previous.slots).sort()) && op.gearConflict !== key) {
     op.gearConflict = key
     return false
   }
+
   delete op.gearConflict
   if (Number.isFinite(time) && (!Number.isFinite(last) || time > last)) op.freshReads = (op.freshReads ?? 0) + 1
   op.latestGear = current
@@ -46,6 +52,7 @@ export type EquipOutcome = {
 
 // PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
 const MAX_EQUIP_ATTEMPTS = 2
+
 const messages: Record<number, string> = {
   [ErrorCode.ItemNotFound]: 'item not found on character',
   [ErrorCode.CannotEquip]: 'item cannot be equipped',
@@ -53,6 +60,7 @@ const messages: Record<number, string> = {
   [ErrorCode.MustEquipInGame]: 'must equip in game',
   [ErrorCode.GameServerThrottle]: 'game server throttle',
 }
+
 export const sendEquipment = async (
   client: BungieClient,
   member: Membership,
@@ -67,16 +75,20 @@ export const sendEquipment = async (
   const missing = plan.filter((p) => p.from !== 'equipped' && (!release.length || release.includes(p.itemId)))
   const items: EquipAttempt['items'] = []
   const pending: string[] = []
+
   for (const p of missing) {
     const last = prior.findLast((r) => r.itemId === p.itemId)
     const name = p.name ?? p.itemId
+
     if (data.writes[`equip:${characterId}`] || (last && (last.code === undefined || last.code === 1))) {
       pending.push(name + (last?.code === 1 ? ' accepted' : ' delivery uncertain'))
       continue
     }
+
     if (last && (!retryable(last) || last.attempt >= MAX_EQUIP_ATTEMPTS)) return refusal(last, prior)
     items.push({ itemId: p.itemId, name, attempt: (last?.attempt ?? 0) + 1 })
   }
+
   if (pending.length)
     return {
       complete: false,
@@ -86,6 +98,7 @@ export const sendEquipment = async (
     }
   if (!items.length) return { complete: true, results: prior }
   const attempt: EquipAttempt = { characterId, phase, items }
+
   try {
     await journal.send(
       client,
@@ -102,10 +115,13 @@ export const sendEquipment = async (
       reason: `Delivery uncertain for ${items.map((i) => i.name ?? i.itemId).join(', ')}. Checking equipment only.`,
     }
   }
+
   const rejected = items.filter((i) => i.code !== undefined && i.code !== 1)
   const stop = rejected.find((i) => !retryable(i) || i.attempt >= MAX_EQUIP_ATTEMPTS)
+
   if (stop || rejected.length) return refusal(stop ?? rejected[0], items)
   const uncertain = items.filter((i) => i.code === undefined)
+
   if (uncertain.length)
     return {
       complete: false,
@@ -117,11 +133,14 @@ export const sendEquipment = async (
 }
 
 type Result = EquipAttempt['items'][number]
+
 const retryable = (i: Result) => {
   return i.code === ErrorCode.UniqueEquipLimit || i.code === ErrorCode.ItemNotFound || i.code === ErrorCode.GameServerThrottle
 }
+
 const refusal = (item: Result, results: Result[]): EquipOutcome => {
   const pending = retryable(item) && item.attempt < MAX_EQUIP_ATTEMPTS
+
   return {
     complete: false,
     pending,

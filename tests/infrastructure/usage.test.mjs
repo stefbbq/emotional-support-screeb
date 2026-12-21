@@ -22,8 +22,10 @@ test('only known clients, network countries and registered tools are reported', 
 
 test('usage windows deduplicate players across days and clients, rotate labels, expire and delete', async (t) => {
   const db = new DatabaseSync(':memory:')
+
   t.after(() => db.close())
   let alarm = null
+
   const storage = {
     sql: {
       exec(query, ...args) {
@@ -31,29 +33,36 @@ test('usage windows deduplicate players across days and clients, rotate labels, 
           .prepare(query)
           .all(...args)
           .map((row) => ({ ...row }))
+
         return { one: () => rows[0], toArray: () => rows }
       },
     },
     getAlarm: () => alarm,
     setAlarm: (at) => (alarm = at),
   }
+
   const key = 'demo-key',
     actor = playerKey(key, 'private-account-id'),
     second = playerKey(key, 'another')
+
   const day = 86400000,
     now = Date.UTC(2026, 11, 31, 12)
+
   const call = { tool: 'get_gear', ms: 500, failed: false, platform: 'Claude', country: 'CA' }
+
   await recordCall(storage, actor, call, now - 12 * day)
   await recordCall(storage, actor, call, now)
   await recordCall(storage, actor, { ...call, platform: 'ChatGPT', country: 'US' }, now)
   await recordCall(storage, second, { ...call, failed: true }, now)
   const week = usageReport(storage, key, 7, now)
+
   assert.deepEqual(week.totals, { calls: 3, errors: 1, ms: 1500, players: 2 })
   assert.equal(week.countries.length, 2)
   assert.equal(week.platforms.length, 2)
   assert.equal(week.tools[0].players, 2)
   assert.ok(!JSON.stringify(week).includes(actor))
   const fortnight = usageReport(storage, key, 14, now)
+
   assert.equal(fortnight.totals.calls, 4)
   assert.equal(fortnight.people[0].days, 2)
   assert.notEqual(fortnight.people[0].label, usageReport(storage, key, 14, now + day).people[0].label)

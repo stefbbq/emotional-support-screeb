@@ -27,6 +27,7 @@ import { toolResult } from './result.ts'
 
 export const registerInventory = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
+
   const searchInventoryHandler = handler(
     {
       membershipId,
@@ -44,6 +45,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
     (args) =>
       respond(async () => {
         const member = await browse.membership(args.membershipId)
+
         const profile = await browse.profile<GearProfile>(member, [
           ...inventoryComponents,
           ...(args.inLoadout != null ? [Component.CharacterLoadouts] : []),
@@ -51,6 +53,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
           ...(args.minStats ? [Component.ItemStats] : []),
           ...(args.perk || args.wishlistOnly ? [Component.ItemSockets, Component.ItemReusablePlugs] : []),
         ])
+
         return searchInventory(browse, profile, args, member.membershipId)
       }),
   )
@@ -67,11 +70,13 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
     (args) =>
       respond(async () => {
         const membership = await browse.membership(args.membershipId)
+
         const profile = await browse.profile<GearProfile>(membership, [
           ...inventoryComponents,
           Component.ItemInstances,
           Component.ItemStats,
         ])
+
         return findBuildGear(browse, profile, args)
       }),
   )
@@ -111,6 +116,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
     (args) =>
       respond(async () => {
         const membership = await client.membership(args.membershipId)
+
         const [item, profile] = await Promise.all([
           client.item<ItemDetails>(membership, args.itemId, [
             Component.ItemInstances,
@@ -121,10 +127,14 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
           ]),
           client.profile<GearProfile>(membership, [Component.Characters, Component.ItemSockets]),
         ])
+
         const base = item.item?.data
+
         if (!base) throw new Error('Bungie did not return this item instance.')
         const definition = await client.definition(itemDefinition, base.itemHash)
+
         if (!definition) throw new Error('Bungie did not return the item definition.')
+
         const target =
           args.characterId ??
           item.characterId ??
@@ -134,6 +144,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
               definition.classType === ClassType.Unknown ||
               definition.classType === character.classType,
           )?.characterId
+
         if (!target) throw new Error('Choose a character to check its unlocked socket options.')
         requireCharacter(profile, target)
         return inspectItem(client, definition, item, profile, target, args)
@@ -153,6 +164,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
     (args) =>
       respond(async () => {
         const membership = await client.membership(args.membershipId)
+
         return recentLoot(client, state, membership, { ...args, refresh: args.refresh ?? args.offset === 0 })
       }),
   )

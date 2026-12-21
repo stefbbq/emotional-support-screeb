@@ -54,6 +54,7 @@ export type Profile = {
 export const fraction = (objectives: Objective[]) => {
   if (!objectives.length) return 0
   const values = objectives.map((o) => (o.complete ? 1 : o.completionValue > 0 ? Math.min(1, (o.progress ?? 0) / o.completionValue) : 0))
+
   return values.reduce((sum, value) => sum + value, 0) / values.length
 }
 
@@ -71,19 +72,24 @@ export const counts = (objectives: Objective[]) => {
 export const activeSteps = (profile: Profile, args: { characterId: string }, prioritize = false) => {
   const progress = profile.characterProgressions?.data?.[args.characterId]
   const steps = new Map<number, { objectives: Objective[]; questHash?: number }>()
+
   for (const quest of progress?.quests ?? []) {
     steps.set(quest.stepHash, { objectives: quest.stepObjectives, questHash: quest.questHash })
   }
+
   for (const item of profile.characterInventories?.data?.[args.characterId]?.items ?? []) {
     const objectives =
       (item.itemInstanceId && profile.itemComponents?.objectives?.data?.[item.itemInstanceId]?.objectives) ||
       progress?.uninstancedItemObjectives?.[item.itemHash]
+
     if (objectives?.length && !steps.has(item.itemHash)) steps.set(item.itemHash, { objectives })
   }
+
   if (prioritize) {
     for (const [hash, objectives] of Object.entries(progress?.uninstancedItemObjectives ?? {})) {
       if (!steps.has(Number(hash))) steps.set(Number(hash), { objectives })
     }
   }
+
   return { steps, progress }
 }

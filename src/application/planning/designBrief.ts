@@ -34,6 +34,7 @@ export const exotic = (r: Candidate) => r.rarity === 'Exotic'
 export const key = (r: Candidate) => r.itemId!
 export const named = (r: Candidate, n: string) => [normalize(r.name), key(r)].includes(normalize(n))
 export const modName = (hash: number) => catalogPlug(hash)?.name || armorMod(hash)?.name
+
 const policy = (b: Brief) => ({
   activity: b.activity,
   artifact: b.artifact,
@@ -41,6 +42,7 @@ const policy = (b: Brief) => ({
   overwrite: b.overwrite ?? false,
   appearance: b.appearance,
 })
+
 export const common = (r: Candidate) => ({ id: key(r), name: r.name, from: r.characterId ?? r.location, slot: r.slot })
 export const failed = (reason: string) => ({ failed: reason })
 
@@ -62,6 +64,7 @@ export const openWorkspace = async (
     undefined,
     briefs.some((b) => b.artifact !== 'keep' && !disabledArtifact(b.activity ?? b.goal)),
   )
+
   const { inventoryData, client, profile, pool } = ctx
   const { rows, coverage } = inventoryData
   const quality = readiness(rows, profile)
@@ -71,6 +74,7 @@ export const openWorkspace = async (
   const planMods = armorPlanner(client, m, profile, characterId)
   const local = localArtifacts(profile, characterId)
   const slots = profile.characterLoadouts?.data?.[characterId]?.loadouts
+
   return {
     ctx,
     m,
@@ -102,33 +106,44 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
   const prefs = { ...saved, ...b.preferences }
   const aim = [b.goal, b.role, b.activity, b.fireteam].join(' ')
   const pvp = isCrucible(aim) || disabledArtifact(aim)
+
   const goal = [aim, pvp ? 'PvP' : 'PvE', !pvp && prefs.explosivePve ? 'explosive' : '', prefs.exoticWeapons ? 'exotic weapon' : ''].join(
     ' ',
   )
+
   const required = b.required ?? []
+
   const preferred = [
     ...(b.preferred ?? prefs.prefer ?? []),
     ...(pvp ? (prefs.pvp ?? []) : (prefs.pve ?? [])),
     ...(!locked ? (b.itemIds ?? []) : []),
     ...(!locked ? (b.sockets ?? []) : []).map((c) => modName(c.plugHash) ?? ''),
   ].filter(Boolean)
+
   const wanted = [...required, ...preferred]
   const fixed = locked ? (b.sockets ?? []) : []
   const ids = new Set(locked ? [...(b.itemIds ?? []), ...fixed.map((c) => c.itemId)] : [])
   const pins = [...ids].flatMap((id) => byId.get(id) ?? [])
+
   if (pins.length !== ids.size) return failed(`Missing or incompatible instance ${[...ids].filter((id) => !byId.has(id)).join(', ')}`)
+
   for (const n of required) {
     if (pins.some((r) => named(r, n))) continue
     const matches = rows.filter((r) => named(r, n))
+
     if (!matches.length) continue // Can also be an ability, perk or mod.
     if (mode === 'validate') return failed(`Required item absent from submission: ${n}`)
+
     const pick = matches
       .filter(reachable)
       .sort((a, b) => quality.get(a)!.penalty - quality.get(b)!.penalty || (b.power ?? 0) - (a.power ?? 0))[0]
+
     if (!pick) return failed(`Unavailable required item: ${n}`)
     pins.push(pick)
   }
+
   const blocked = pins.find((r) => !reachable(r))
+
   if (blocked) return failed(`Cannot move ${blocked.name} from ${blocked.location}`)
   if (
     new Set(pins.map((r) => r.slot)).size !== pins.length ||
@@ -137,23 +152,30 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
     return failed(`Conflicting slots or Exotic limits: ${pins.map((r) => r.name).join(', ')}`)
   const sub = pins.find((r) => r.kind === 'subclass')
   const element = elementOf(b.subclass) ?? elementOf(sub?.name)
+
   if (b.subclass && (!elementOf(b.subclass) || (sub && elementOf(sub.name) !== element)))
     return failed(`Requested subclass conflicts with the supplied selection: ${b.subclass}`)
   const artifact = pins.find((r) => r.kind === 'artifact')
   const skip = skipArtifact({ itemIds: [], sockets: [], artifact: b.artifact, activity: aim })
+
   if (artifact && (skip || !local.some((a) => a.itemInstanceId === key(artifact))))
     return failed('Artifact disabled or on another character.')
   const input = { ...policy(b), ...(skip ? { artifact: 'keep' as const } : {}) }
+
   if (fixed.length) {
     const preview = await planBuildSockets(client, m, characterId, fixed, profile, pins.map(key))
+
     if (!preview.ready) return failed(preview.problems.map((p) => p.reason).join(' '))
+
     for (const c of fixed) {
       const detail = await client.item<ItemDetails>(m, c.itemId, [
         Component.ItemSockets,
         Component.ItemCommonData,
         Component.ItemReusablePlugs,
       ])
+
       const def = await client.definition(itemDefinition, byId.get(c.itemId)!.itemHash)
+
       if (
         !def ||
         detail.sockets?.data?.sockets[c.socketIndex]?.isEnabled === false ||
@@ -164,10 +186,13 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
         return failed(`Locked or unverified socket ${c.socketIndex} on ${c.itemId}`)
     }
   }
+
   const equipped = rows.filter((r) => r.location === 'equipped' && r.characterId === characterId)
   const fallback = new Map<number, string>()
+
   if (mode === 'validate' || fixed.length) {
     const ability = sub ?? equipped.find((r) => r.kind === 'subclass')
+
     const unknown = new Set(
       [
         ...fixed.map((s) => s.plugHash),
@@ -176,13 +201,16 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
         ),
       ].filter((h) => !modName(h)),
     )
+
     await Promise.all(
       [...unknown].slice(0, MAX_NAME_LOOKUPS).map(async (h) => {
         const name = (await client.definition(itemDefinition, h))?.displayProperties?.name
+
         if (name) fallback.set(h, name)
       }),
     )
   }
+
   return {
     failed: undefined,
     b,

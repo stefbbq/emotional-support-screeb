@@ -19,6 +19,7 @@ const MILESTONE_ACTIVITIES = 2
 export const registerProgress = (client: BungieClient, review: boolean) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const sample = review ? demoJournal : undefined
+
   const getNextSteps = handler(
     {
       membershipId,
@@ -37,6 +38,7 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
         Component.CharacterProgressions,
         Component.ItemObjectives,
       ])
+
       requireCharacter(profile, args.characterId)
       return questPage(client, profile, args)
     }),
@@ -46,15 +48,19 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
     respond(async () => {
       const data = await client.request<Record<string, Milestone>>('/Destiny2/Milestones/', undefined, false)
       const milestones = Object.values(data)
+
       const results = await Promise.all(
         milestones.slice(args.offset, args.offset + args.limit).map(async (milestone) => {
           const definition = await client.definition('DestinyMilestoneDefinition', milestone.milestoneHash)
+
           const activities = await Promise.all(
             (milestone.activities ?? []).slice(0, MILESTONE_ACTIVITIES).map(async ({ activityHash }) => {
               const activity = await client.definition('DestinyActivityDefinition', activityHash)
+
               return { hash: activityHash, name: activity?.displayProperties?.name, power: activity?.activityLightLevel }
             }),
           )
+
           return {
             milestoneHash: milestone.milestoneHash,
             startDate: milestone.startDate,
@@ -64,6 +70,7 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
           }
         }),
       )
+
       return { milestones: results, nextOffset: args.offset + args.limit < milestones.length ? args.offset + args.limit : null }
     }),
   )

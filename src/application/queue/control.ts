@@ -28,21 +28,27 @@ export const admit = (b: Batch, action: Action, expectedRun?: string, replacemen
 export const approveRun = (b: Batch, action: Action, expectedRun?: string, approveVaultMoves?: boolean) => {
   if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
     throw new Error(`This collection cannot ${action} from ${b.status}.`)
+
   if (b.conflictSlot && action === 'resume') {
     const conflict = b.entries.find((e) => e.slot === b.conflictSlot)
+
     if (conflict) {
       conflict.detailChecks = 0
       conflict.nextDetailCheck = 0
     }
   }
+
   const approving = action === 'resume' && approveVaultMoves === true
+
   if (approving && (!expectedRun || !receipt(b).decision?.vaultApproval))
     throw new Error('No matching vault proposal for this revision. Check the current queue.')
+
   if (b.entries.some((e) => e.vaultMoves?.length) && !b.vaultApproved) {
     if ((!b.makeRoom && !approveVaultMoves) || action !== 'start')
       throw new Error('Show the proposed vault moves and get player approval before starting with approveVaultMoves set to true.')
     b.vaultApproved = true
   }
+
   return approving
 }
 
@@ -63,6 +69,7 @@ export const beginRun = (b: Batch, run: string, now: number) => {
 // proposed, so approval never covers a move the player did not see.
 export const acceptVaultMoves = (b: Batch, current: BatchEntry, op: Operation | undefined) => {
   const changes = current.proposedMoves!
+
   if (
     !op ||
     op.batchId !== b.id ||

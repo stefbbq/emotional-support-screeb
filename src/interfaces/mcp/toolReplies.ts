@@ -14,6 +14,7 @@ const payload = z.looseObject({
   builds: z.array(z.unknown()).optional(),
   gaps: z.array(z.unknown()).optional(),
 })
+
 export const output = z.object({
   status: z.string(),
   summary: z.string(),
@@ -23,8 +24,10 @@ export const output = z.object({
     .optional(),
   simulated: z.boolean().optional(),
 })
+
 const success = (payload: z.input<typeof output>, review: boolean) => {
   const structuredContent = output.parse({ ...payload, simulated: review || undefined })
+
   return {
     structuredContent,
     content: [
@@ -40,20 +43,26 @@ const failure = (message: string, code = 'INVALID_REQUEST') => {
     : /expired|superseded|stale/i.test(message)
       ? 'Check current state and preview again.'
       : 'Check the supplied fields and current state before retrying.'
+
   return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ code, message, recovery }) }] }
 }
+
 export const reply = async (p: { h: Handlers; entries: Map<Tool, Entry>; review: boolean }, name: Tool, entry: Entry, input: Args) => {
   const { h, entries, review } = p
   const { builds } = h.previewBuildQueue.shape
+
   try {
     const result = await entry.run(input as Args)
+
     if ('error' in result) return failure(result.error, result.code)
     const value = result.value
     const data = payload.parse(Array.isArray(value) ? { items: value } : (value ?? {}))
     const args = input as Args
+
     if (name === 'build_design' && data.builds?.length && !data.gaps?.length) {
       if (args.outfit) {
         const selection = builds.element.parse(data.builds[0])
+
         const look = await h.fashionLoadout.run({
           ...(args.outfit as Args),
           characterId: data.characterId,
@@ -61,10 +70,13 @@ export const reply = async (p: { h: Handlers; entries: Map<Tool, Entry>; review:
           armorIds: z.array(z.looseObject({ armorIds: z.array(id) })).parse(data.options)[0].armorIds,
           action: 'preview',
         })
+
         if ('error' in look) return failure(look.error, 'OUTFIT_UNAVAILABLE')
+
         const style = z
           .looseObject({ ready: z.boolean().optional(), reason: z.string().optional(), issues: z.array(z.string()).optional() })
           .parse(look.value)
+
         if (style.status === 'waiting')
           return success({ status: 'waiting', summary: style.reason ?? 'Waiting for outfit details', data: style }, review)
         if (!style.ready) return failure(style.reason ?? style.issues?.join(' ') ?? 'Outfit cannot be verified.', 'OUTFIT_UNAVAILABLE')
@@ -77,25 +89,35 @@ export const reply = async (p: { h: Handlers; entries: Map<Tool, Entry>; review:
         data.outfit = style.preview
         data.flexibleShaders = style.alternatives
       }
+
       const proposal = h.previewBuildQueue.shape
+
       const proposalInputs = z
         .object(proposal)
         .parse({ characterId: data.characterId, membershipId: args.membershipId, builds: data.builds, nextBuilds: data.nextBuilds })
+
       data.proposalId = h.proposals.remember(proposalInputs)
     }
+
     const status =
       data.status ??
       (typeof data.outcome === 'string' ? data.outcome : undefined) ??
       (data.pending ? 'pending' : data.ready === false ? 'blocked' : data.complete === false ? 'partial' : 'ok')
+
     const next: NonNullable<z.infer<typeof output>['next']> = []
+
     const suggest = (tool: Tool, args: Args, missing: string[] = []) => {
       const dest = entries.get(tool)
+
       if (!dest) return
       const complete = dest.schema.safeParse(missing.includes('approved') ? { ...args, approved: true } : args)
+
       if (!complete.success) return
       next.push({ tool, arguments: args, missing, effect: dest.effect })
     }
+
     if (name === 'build_design' && data.proposalId) suggest('build_preview', { proposalId: data.proposalId })
+
     if (name === 'build_preview' && status === 'preview') {
       if (data.batchId) suggest('build_execute', { batchId: data.batchId }, ['approved'])
       else if (data.planId)
@@ -109,17 +131,20 @@ export const reply = async (p: { h: Handlers; entries: Map<Tool, Entry>; review:
           ['approved'],
         )
     }
+
     if (status === 'running' && data.batchId) suggest('operation_status', { batchId: data.batchId })
     if (['pending', 'accepted'].includes(status) && data.operationId)
       suggest('operation_status', {
         operationId: data.operationId,
         ...(input.membershipId ? { membershipId: input.membershipId } : {}),
       })
+
     const summary =
       (typeof data.outcome === 'object' ? data.outcome.message : undefined) ??
       data.message ??
       data.reason ??
       (data.detailStatus === 'unverified' ? 'Slot saved. Some socket details are still unverified.' : `${entry.title} (${status})`)
+
     return success({ status, summary, data, next: next.length ? next : undefined }, review)
   } catch (e) {
     return failure(

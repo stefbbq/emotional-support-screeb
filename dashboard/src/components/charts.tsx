@@ -26,6 +26,7 @@ const glyphs = {
   info: 'M12 10v6M12 7h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3',
 }
+
 export const Icon = (p: { name: keyof typeof glyphs }) => {
   return (
     <svg
@@ -51,11 +52,13 @@ export const Totals = (p: { stats: DailyReport; days: Day[] }) => {
     ['retry', 'Retries', 'retries'],
     ['stale', 'Stale reads', 'stale'],
   ] as const
+
   return (
     <div class="totals">
       <For each={cards}>
         {([icon, title, key]) => {
           const peak = () => Math.max(1, ...p.days.map((d) => d.metrics?.[key] ?? 0))
+
           return (
             <article>
               <div class="metric-label">
@@ -84,6 +87,7 @@ export const Activity = (p: { days: Day[] }) => {
   const [hover, setHover] = createSignal<number>()
   const step = () => Math.max(1, Math.ceil(Math.max(...p.days.map((d) => d.metrics?.attempts ?? 0)) / GRID_STEPS))
   const selected = () => p.days[hover() ?? -1]
+
   return (
     <article class="activity">
       <div class="heading">
@@ -103,6 +107,7 @@ export const Activity = (p: { days: Day[] }) => {
             {(d, i) => {
               const tick = (intervals: number) =>
                 Array.from({ length: intervals + 1 }, (_, n) => Math.round((n * (p.days.length - 1)) / intervals)).includes(i())
+
               return (
                 <button
                   class="column"
@@ -162,14 +167,17 @@ export const Activity = (p: { days: Day[] }) => {
 export const Outcomes = (p: { stats: DailyReport }) => {
   const ring = createMemo(() => {
     let angle = 0
+
     return `conic-gradient(${outcomes
       .map((k) => {
         const a = angle
+
         angle += (FULL_TURN_DEGREES * p.stats.runs[k]) / Math.max(1, p.stats.attempts)
         return `var(--${k}) ${a}deg ${angle}deg`
       })
       .join(',')})`
   })
+
   return (
     <article>
       <h2>Run outcomes</h2>
@@ -202,7 +210,9 @@ export const Interruptions = (p: { stats: DailyReport }) => {
     Object.entries(p.stats.interruptions)
       .filter(([, n]) => n > 0)
       .sort((a, b) => b[1] - a[1])
+
   const total = () => sum(Object.values(p.stats.interruptions))
+
   return (
     <article>
       <div class="heading">
@@ -235,6 +245,7 @@ export const Timing = (p: { stats: DailyReport }) => {
   const bounds = () => p.stats.upperBoundsSeconds
   const peak = () => Math.max(1, ...values())
   const [tip, setTip] = createSignal('')
+
   return (
     <article class="timing">
       <div class="heading">
@@ -263,8 +274,10 @@ export const Timing = (p: { stats: DailyReport }) => {
           <For each={values()}>
             {(v, i) => {
               const label = () => (i() === bounds().length - 1 ? '>30m' : duration(bounds()[i()]))
+
               const text = () =>
                 `${(i() === 0 ? '0–' : i() === bounds().length - 1 ? '' : `${duration(bounds()[i() - 1])}–`) + label()} · ${count(v)} slots`
+
               return (
                 <button
                   onMouseEnter={() => setTip(text())}

@@ -16,6 +16,7 @@ export type PreferenceStore = {
   serialize<T>(run: () => Promise<T>): Promise<T>
 }
 const names = z.array(z.string().trim().min(1).max(limits.preferenceName)).max(limits.preferenceNames).optional()
+
 const preferences = z
   .object({
     explosivePve: z.boolean(),
@@ -29,6 +30,7 @@ const preferences = z
   })
   .partial()
   .strict()
+
 const base = {
   ...artifactPolicy,
   goal: z.string().max(limits.designGoal).optional(),
@@ -43,25 +45,32 @@ const base = {
   statGoals: z.object(armorGoals).strict().optional(),
   preferences: preferences.optional().describe('Overrides for this request only.'),
 }
+
 const submission = {
   itemIds: z.array(id).max(MAX_BUILD_ITEMS).optional(),
   sockets: z.array(socketChange).max(MAX_SOCKET_CHANGES).optional(),
 }
+
 const target = { membershipId, characterId }
+
 export const registerDesign = (client: BungieClient, state: PreferenceStore) => {
   const run = (args: { characterId: string; membershipId?: string }, briefs: Brief[], mode: Mode) => {
     return respond(async () => {
       const slots = briefs.flatMap((b) => (b.slot ? [b.slot] : []))
+
       if (new Set(slots).size !== slots.length) throw Error('Use distinct loadout slots.')
       return design(client, await client.membership(args.membershipId), args.characterId, briefs, mode, await read())
     })
   }
+
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const read = async () => (await state.readPreferences()) ?? {}
   const designBuild = handler({ ...target, ...base }, (args) => run(args, [args], 'design'))
+
   const evaluateBuild = handler({ ...target, ...base, ...submission, mode: z.enum(['validate', 'fill', 'optimize']) }, (args) =>
     run(args, [args], args.mode),
   )
+
   const designCollection = handler(
     {
       ...target,
@@ -78,11 +87,14 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
       respond(async () => {
         const saved = await read()
         const grid = args.grid ?? args.preferences?.grid ?? (args.requests ? false : saved.grid)
+
         if (!grid && !args.requests) throw Error('Specify grid or one to twenty requests.')
+
         const requests: Brief[] = grid
           ? Array.from({ length: LOADOUT_SLOTS }, (_, i) => {
               const slot = i + 1,
                 pos = elementPosition(slot)!
+
               return {
                 slot,
                 subclass: pos.element,
@@ -92,8 +104,10 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
               }
             })
           : args.requests!
+
         if (grid && args.requests?.some((r) => !r.slot || r.slot > LOADOUT_SLOTS)) throw Error('Grid overrides require slots 1 through 20.')
         const slots = (args.requests ?? []).flatMap((r) => (r.slot ? [r.slot] : []))
+
         if (new Set(slots).size !== slots.length) throw Error('Use distinct loadout slots.')
         return design(
           client,
@@ -105,16 +119,20 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
         )
       }),
   )
+
   const getBuildPreferences = handler({}, () => respond(read))
+
   const setBuildPreferences = handler({ action: z.enum(['update', 'clear']), values: preferences.optional() }, (args) =>
     respond(() =>
       state.serialize(async () => {
         if ((args.action === 'update') !== !!args.values) throw Error('Supply values only for update.')
         const value = args.values ? { ...(await read()), ...args.values } : undefined
+
         await state.savePreferences(value)
         return value ?? {}
       }),
     ),
   )
+
   return { designBuild, evaluateBuild, designCollection, getBuildPreferences, setBuildPreferences }
 }

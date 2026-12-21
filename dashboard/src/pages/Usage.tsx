@@ -36,6 +36,7 @@ const Ranking = (p: { title: string; description: string; rows: Group[]; locatio
 const Tools = (p: { report: UsageReport }) => {
   const [search, setSearch] = createSignal('')
   const [order, setOrder] = createSignal('calls')
+
   const value = (row: Group) =>
     order() === 'latency'
       ? row.ms / Math.max(1, row.calls)
@@ -44,11 +45,13 @@ const Tools = (p: { report: UsageReport }) => {
         : order() === 'errors'
           ? row.errors
           : row.calls
+
   const rows = createMemo(() =>
     allTools(p.report)
       .filter((row) => row.name.includes(search().toLowerCase().trim().replaceAll(' ', '_')))
       .sort((a, b) => value(b) - value(a) || b.calls - a.calls || a.name.localeCompare(b.name)),
   )
+
   return (
     <article class="table tool-list">
       <div class="heading">
@@ -117,10 +120,13 @@ const Tools = (p: { report: UsageReport }) => {
 const Summary = (p: { report: UsageReport; days: Day[] }) => {
   const t = () => p.report.totals
   const [metric, setMetric] = createSignal<'players' | 'calls'>('players')
+
   const values = createMemo(() =>
     p.days.map((d) => ({ date: d.date, value: p.report.daily.find((row) => row.name === d.date)?.[metric()] ?? 0 })),
   )
+
   const max = () => Math.max(1, ...values().map((d) => d.value))
+
   return (
     <>
       <div class="totals usage-totals">
@@ -230,17 +236,22 @@ export const Usage = (p: { days: Day[]; sample: boolean; onDenied: (access: Acce
   const [report, setReport] = createSignal<UsageReport>()
   const [error, setError] = createSignal(false)
   let lastRange = 0
+
   createEffect(() => {
     const days = p.days
+
     setError(false)
+
     if (p.sample) {
       lastRange = 0
       setReport(sampleUsage(days))
       return
     }
+
     if (lastRange !== days.length) setReport(undefined)
     lastRange = days.length
     const abort = new AbortController()
+
     onCleanup(() => abort.abort())
     usageReport(days.length, abort.signal)
       .then((data) => {

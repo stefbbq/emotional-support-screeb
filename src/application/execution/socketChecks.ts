@@ -47,8 +47,10 @@ const subclassProblem = async (p: Plug) => {
   const label = plug?.name ?? `Subclass option ${change.plugHash}`
   const fragment = plug?.category.endsWith('.fragments') && !label.startsWith('Empty ')
   const sockets = row.item.sockets?.data?.sockets ?? []
+
   if (socket.isEnabled === false || (fragment && socket.isEnabled !== true)) {
     let alternative
+
     for (const [index, s] of sockets.entries()) {
       if (
         s.isEnabled !== true ||
@@ -59,6 +61,7 @@ const subclassProblem = async (p: Plug) => {
       )
         continue
       const choices = await socketChoices(client, row.definition, row.item, profile, characterId, index, false)
+
       if (
         choices.some(
           (c) => c.plugHash === change.plugHash && c.canInsert === true && !c.failureIndexes?.length && c.source !== 'definition',
@@ -68,6 +71,7 @@ const subclassProblem = async (p: Plug) => {
         break
       }
     }
+
     return refuse({
       ...change,
       name,
@@ -79,6 +83,7 @@ const subclassProblem = async (p: Plug) => {
       }`,
     })
   }
+
   if (
     fragment &&
     (sockets.some((s, index) => index !== change.socketIndex && s.isEnabled && s.plugHash === change.plugHash) ||
@@ -86,6 +91,7 @@ const subclassProblem = async (p: Plug) => {
   ) {
     return refuse({ ...change, name, reason: `${label} already occupies another socket or was requested twice.` })
   }
+
   if (!choice.canInsert || choice.failureIndexes?.length || choice.source === 'definition') {
     return refuse({
       ...change,
@@ -94,6 +100,7 @@ const subclassProblem = async (p: Plug) => {
       reason: `${label} is locked or unverified in this socket.`,
     })
   }
+
   return undefined
 }
 
@@ -101,9 +108,11 @@ const artifactProblem = async (p: Plug) => {
   const { client, profile, characterId, changes, plannedItems, change, item, definition, name, socket, choice } = p
   const row = { item, definition }
   const plug = await client.definition(itemDefinition, change.plugHash)
+
   const equipped = profile.characterEquipment?.data?.[characterId]?.items.some(
     (i) => i.bucketHash === artifactBucket && i.itemInstanceId === change.itemId,
   )
+
   if (
     (!equipped && !plannedItems.includes(change.itemId)) ||
     row.item.item?.data?.itemInstanceId !== change.itemId ||
@@ -115,7 +124,9 @@ const artifactProblem = async (p: Plug) => {
   ) {
     return refuse({ ...change, name, reason: 'Use an enabled artifact socket and a perk Bungie marks as available on this character.' })
   }
+
   const empty = row.definition.sockets?.socketEntries?.[change.socketIndex]?.singleInitialItemHash
+
   if (
     empty !== change.plugHash &&
     (changes.some(
@@ -125,6 +136,7 @@ const artifactProblem = async (p: Plug) => {
   ) {
     return refuse({ ...change, name, reason: 'That artifact perk already occupies another socket. Clear it before moving it.' })
   }
+
   return undefined
 }
 
@@ -134,9 +146,11 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
   const name = row?.definition?.displayProperties?.name
   const socket = row?.item.sockets?.data?.sockets[change.socketIndex]
   const artifact = row?.definition?.inventory?.bucketTypeHash === artifactBucket
+
   if (!row?.definition || (!artifact && !configurable.includes(row.definition.itemType ?? 0))) {
     return refuse({ ...change, name, reason: 'Choose weapon, armor, artifact or subclass gear on the selected character.' })
   }
+
   if (
     row.definition.classType !== undefined &&
     row.definition.classType < ClassType.Unknown &&
@@ -144,16 +158,20 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
   ) {
     return refuse({ ...change, name, reason: 'This item is for a different class.' })
   }
+
   if (!socket || socket.isVisible === false) {
     return refuse({ ...change, name, reason: 'This socket is unavailable. Equip any prerequisite aspects first and inspect it again.' })
   }
+
   const options = await socketChoices(client, row.definition, row.item, profile, characterId, change.socketIndex)
   const choice = options.find(({ plugHash }) => plugHash === change.plugHash)
+
   if (!choice) {
     const alternatives = options
       .filter((o) => o.canInsert === true && o.source !== 'installed')
       .slice(0, MAX_ALTERNATIVES)
       .map((o) => ({ plugHash: o.plugHash, source: o.source }))
+
     return refuse({
       ...change,
       name,
@@ -161,6 +179,7 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
       reason: 'Bungie did not list this option on the owned item or its socket. Check the roll, unlock, and socket index.',
     })
   }
+
   // A recent queue entry can leave a stale duplicate flag in a shared
   // unlock set even after its old plug is no longer installed.
   if (
@@ -175,16 +194,23 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
       lagging: `Rechecking availability of a previous selection on ${name ?? change.itemId}, socket ${change.socketIndex}.`,
     }
   }
+
   const plug = { ...p, change, item: row.item, definition: row.definition, name, socket, choice }
+
   if (row.definition.itemType === ItemType.Subclass) {
     const refused = await subclassProblem(plug)
+
     if (refused) return refused
   }
+
   if (artifact) {
     const refused = await artifactProblem(plug)
+
     if (refused) return refused
   }
+
   const style = cosmetic(change.plugHash)
+
   if (
     row.definition.itemType === ItemType.Armor &&
     style &&
@@ -197,12 +223,15 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
   ) {
     return refuse({ ...change, name, reason: 'This armor cosmetic is locked, incompatible or unverified. Preview the outfit again.' })
   }
+
   const before = armorMod(socket.plugHash),
     after = armorMod(change.plugHash)
+
   const mod =
     row.definition.itemType === ItemType.Armor && after && before
       ? { from: before.name, to: after.name, cost: after.cost, delta: after.cost - before.cost }
       : undefined
+
   if (
     mod &&
     socket.plugHash !== change.plugHash &&
@@ -210,6 +239,7 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
   ) {
     return refuse({ ...change, name, reason: 'The armor mod is not currently insertable on this item.' })
   }
+
   return {
     kind: 'entry' as const,
     entry: {

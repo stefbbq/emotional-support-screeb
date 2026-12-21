@@ -6,9 +6,12 @@ for (const args of [
   ['node_modules/vite/bin/vite.js', 'build', '--logLevel', 'warn'],
 ]) {
   const result = spawnSync(process.execPath, args, { cwd: 'dashboard', stdio: 'inherit' })
+
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
+
 const source = 'dashboard/.output/public'
+
 if (!existsSync(`${source}/dashboard/index.html`) || !existsSync(`${source}/_build/assets`)) throw Error('Missing SolidStart output')
 mkdirSync('public/dashboard', { recursive: true })
 copyFileSync(`${source}/dashboard/index.html`, 'public/dashboard/index.html')

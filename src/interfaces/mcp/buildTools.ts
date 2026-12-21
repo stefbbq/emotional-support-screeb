@@ -9,6 +9,7 @@ export const registerPlanning = (add: Add, h: Handlers) => {
   const { mode: _mode, ...brief } = h.evaluateBuild.shape
   const { requests, grid } = h.designCollection.shape
   const { avoidExotics, retain, artifactMods, armorMods, excludeSaved, limit, equippedOnly } = h.compareBuilds.shape
+
   add(
     'build_design',
     'Design a build',
@@ -36,8 +37,10 @@ export const registerPlanning = (add: Add, h: Handlers) => {
         if (a.mode && a.mode !== 'design') throw Error('Use design mode for collections.')
         return h.designCollection.run(a)
       }
+
       if (a.outfit && !['design', 'fill', 'optimize', 'fashion', 'cosmetics'].includes(a.mode ?? 'design'))
         throw Error('Supply an outfit with design, fill or optimize.')
+
       switch (a.mode) {
         case 'validate':
         case 'fill':
@@ -65,6 +68,7 @@ export const registerPlanning = (add: Add, h: Handlers) => {
   )
   const { planId: _planId, preview: _preview, ...single } = h.applyBuild.shape
   const { builds, nextBuilds, keepOnCharacter } = h.previewBuildQueue.shape
+
   add(
     'build_preview',
     'Preview a build',
@@ -84,16 +88,19 @@ export const registerPlanning = (add: Add, h: Handlers) => {
           throw Error('Use the proposal ID alone or send the complete revised build.')
         return h.previewBuildQueue.run({ ...h.proposals.resolve(a.proposalId), keepOnCharacter: a.keepOnCharacter })
       }
+
       if (a.builds) {
         if (Object.keys(a).some((k) => !['membershipId', 'characterId', 'builds', 'nextBuilds', 'keepOnCharacter'].includes(k)))
           throw Error('Put per-build choices inside builds.')
         return h.previewBuildQueue.run(a)
       }
+
       if (!a.itemIds || a.nextBuilds || a.keepOnCharacter) throw Error('Supply itemIds or a builds array.')
       return h.applyBuild.run({ ...a, preview: true })
     },
   )
   const { batchId, waitSeconds, full } = h.getBuildQueue.shape
+
   add(
     'operation_status',
     'Check operation status',
@@ -110,6 +117,7 @@ export const registerPlanning = (add: Add, h: Handlers) => {
 export const registerExecution = (add: Add, h: Handlers) => {
   const { planId } = h.applyBuild.shape
   const { batchId, waitSeconds } = h.getBuildQueue.shape
+
   add(
     'build_execute',
     'Execute approved builds',

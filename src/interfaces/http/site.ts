@@ -5,6 +5,7 @@ const appName = 'Emotional Support Screeb'
 
 export const escapeHtml = (value: string) => {
   const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+
   return value.replace(/[&<>"']/g, (character) => escapes[character])
 }
 
@@ -19,17 +20,20 @@ type PageOptions = {
 
 const frame = (body: string, options: PageOptions = {}) => {
   const headers = new Headers(options.headers)
+
   headers.set('Content-Type', 'text/html; charset=utf-8')
   headers.set('Cache-Control', 'no-store')
   // Keep the Origin on same-site consent form posts, without sending the request URL to a client.
   headers.set('Referrer-Policy', options.consentRedirect ? 'same-origin' : 'no-referrer')
   headers.set('X-Content-Type-Options', 'nosniff')
   const formTargets = options.consentRedirect ? ` https://www.bungie.net ${options.consentRedirect.origin}` : ''
+
   headers.set(
     'Content-Security-Policy',
     `default-src 'none'; style-src 'self'; img-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'${formTargets}; base-uri 'none'`,
   )
   const title = options.title ? `${options.title} · ${appName}` : appName
+
   return new Response(
     `<!doctype html>
 <html lang="en">
@@ -61,6 +65,7 @@ export const landingPage = (signedIn: boolean, configured: boolean) => {
     : configured
       ? '<a class="button primary" href="/signin">Sign in with Bungie <span aria-hidden="true">↗</span></a>'
       : '<p class="notice" role="status">Bungie sign-in is being configured.</p>'
+
   return frame(
     `<section class="hero" aria-labelledby="intro">
     <p class="eyebrow">Destiny 2 companion</p>
@@ -90,6 +95,7 @@ export const setupPage = (account: string, resource: string) => {
     null,
     2,
   )
+
   return frame(
     `<section class="panel setup">
     <div class="panel-heading">
@@ -130,6 +136,7 @@ export const accountPage = (account: SiteAccount, hasLoot: boolean) => {
         <span>${label}</span></label>
       <button class="button secondary" type="submit" name="action" value="${action}">${button}</button>
     </form>`
+
   return frame(
     `<article class="panel narrow prose">
     <h1>Manage Screeb data</h1>

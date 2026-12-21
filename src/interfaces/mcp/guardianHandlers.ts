@@ -29,6 +29,7 @@ import { toolResult } from './result.ts'
 
 const describeItem = async (client: BungieClient, item: Item, location: string) => {
   const definition = await client.definition(itemDefinition, item.itemHash)
+
   return {
     name: definition?.displayProperties?.name,
     type: definition?.itemTypeDisplayName,
@@ -41,9 +42,11 @@ const describeItem = async (client: BungieClient, item: Item, location: string) 
 
 export const registerGuardian = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
+
   const getAccount = handler({}, () =>
     respond(async () => {
       const account = await client.account()
+
       return {
         bungieName: account.bungieNetUser.displayName,
         primaryMembershipId: account.primaryMembershipId,
@@ -59,6 +62,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
   const getCharacters = handler({ membershipId }, ({ membershipId }) =>
     respond(async () => {
       const profile = await client.profile<Profile>(await client.membership(membershipId), [Component.Characters])
+
       return Object.values(profile.characters?.data ?? {}).map(({ characterId, classType, light, dateLastPlayed }) => ({
         characterId,
         classType,
@@ -80,35 +84,46 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
     (args) =>
       respond(async () => {
         const reader = args.location === 'equipped' ? client : browse
+
         const component = {
           vault: Component.ProfileInventories,
           inventory: Component.CharacterInventories,
           equipped: Component.CharacterEquipment,
         }[args.location]
+
         const profile = await reader.profile<Profile>(
           await client.membership(args.membershipId),
           args.location === 'vault' && args.slot ? inventoryComponents : [Component.Characters, component],
           'observe',
         )
+
         if (args.characterId) requireCharacter(profile, args.characterId)
+
         if (args.location === 'vault' && args.slot) {
           const { rows, coverage } = await inventory(client, profile, { slot: args.slot, location: 'vault' })
+
           return {
             ...coverage,
             items: rows.slice(args.offset, args.offset + args.limit),
             nextOffset: args.offset + args.limit < rows.length ? args.offset + args.limit : null,
           }
         }
+
         const charData = args.location === 'equipped' ? profile.characterEquipment?.data : profile.characterInventories?.data
+
         if (args.location !== 'vault' && !args.characterId) throw new Error('A character ID is required for this location.')
         const items = args.location === 'vault' ? profile.profileInventory?.data?.items : charData?.[args.characterId!]?.items
+
         if (!items) throw new Error('Bungie did not return the requested inventory.')
+
         const candidates = items.filter(
           (item) => usableId(item.itemInstanceId) && (args.location === 'vault' || !args.slot || gearSlots[item.bucketHash] === args.slot),
         )
+
         const rows = await Promise.all(
           candidates.slice(args.offset, args.offset + args.limit).map((item) => describeItem(client, item, args.location)),
         )
+
         return {
           profileMintedAt: profile.responseMintedTimestamp,
           ...(args.location === 'equipped' && { observed: observation(profile, args.characterId!) }),
@@ -122,6 +137,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
     respond(async () => {
       const membership = await client.membership(args.membershipId)
       const profile = await client.profile<GearProfile>(membership, [Component.Characters, Component.CharacterEquipment])
+
       return checkEquipped(client, membership, profile, args.characterId, args.expected)
     }),
   )
@@ -132,9 +148,12 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
       respond(async () => {
         const member = await client.membership(args.membershipId)
         const profile = await client.profile<Profile>(member, [Component.Characters, Component.CharacterLoadouts])
+
         requireCharacter(profile, args.characterId)
         const slots = profile.characterLoadouts?.data?.[args.characterId]?.loadouts
+
         if (!slots) throw new Error('Bungie did not return loadout slots for this character.')
+
         const reserved = ((await state.recentPlans?.()) ?? []).filter(
           (op) =>
             op.membershipId === member.membershipId &&
@@ -142,6 +161,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
             op.writes.save &&
             op.expiresAt > Date.now(),
         )
+
         return Promise.all(
           slots.map(async (slot, index) => ({
             slot: index + 1,
@@ -171,6 +191,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
                         .map((hash) => {
                           const look = cosmetic(hash),
                             other = catalogPlug(hash)
+
                           return look ?? { hash, name: other?.name, kind: other?.type || other?.category }
                         }),
                     }))

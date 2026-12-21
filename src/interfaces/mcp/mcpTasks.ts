@@ -22,6 +22,7 @@ const ENCODED_SUFFIX = '?='
 const prefix = 'io.modelcontextprotocol/'
 const extension = `${prefix}tasks`
 const versions = [revision, '2025-11-25', '2025-06-18', '2025-03-26']
+
 type Receipt = ReturnType<typeof receipt> & { awaitingChoice?: boolean; requestedAction?: string }
 type Rpc = {
   jsonrpc: string
@@ -40,6 +41,7 @@ type Rpc = {
 const taskResult = (outcome: Receipt, review: boolean, initial = false, forms = false) => {
   const run = outcome.run!
   const statusMessage = (review ? 'Sandbox simulation. ' : '') + outcome.message
+
   const fields = {
     resultType: initial ? 'task' : 'complete',
     taskId: run.id,
@@ -48,11 +50,14 @@ const taskResult = (outcome: Receipt, review: boolean, initial = false, forms = 
     lastUpdatedAt: new Date(run.updated).toISOString(),
     ttlMs: outcome.expiresAt - run.created,
   }
+
   if (outcome.status === 'running')
     return { ...fields, status: 'working', pollIntervalMs: Date.now() - run.created < MINUTE_MS ? FAST_POLL_MS : SLOW_POLL_MS }
   if (outcome.status === 'cancelled') return { ...fields, status: 'cancelled' }
+
   if (forms && outcome.awaitingChoice && outcome.decision) {
     const decision = outcome.decision
+
     return {
       ...fields,
       status: 'input_required',
@@ -79,7 +84,9 @@ const taskResult = (outcome: Receipt, review: boolean, initial = false, forms = 
       },
     }
   }
+
   const { awaitingChoice: _awaitingChoice, ...result } = outcome
+
   const nextStep = outcome.requestedAction
     ? outcome.requestedAction === 'defer'
       ? 'Leave this collection paused. Do not cancel or resume it.'
@@ -89,13 +96,16 @@ const taskResult = (outcome: Receipt, review: boolean, initial = false, forms = 
             outcome.requestedAction
           }. Use operation_update with this batch ID and decision revision. Get approval before starting any revised preview.`
     : outcome.decision?.question
+
   const content = [{ type: 'text', text: JSON.stringify({ ...result, nextStep }) }]
+
   if (review) content.push({ type: 'text', text: 'Sandbox simulation. No live gear was changed.' })
   return { ...fields, status: 'completed', result: { content, isError: false } }
 }
 
 const decodeName = (name: string | null) => {
   if (!name?.startsWith(ENCODED_PREFIX) || !name.endsWith(ENCODED_SUFFIX)) return name
+
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(
       Uint8Array.from(atob(name.slice(ENCODED_PREFIX.length, -ENCODED_SUFFIX.length)), (s) => s.charCodeAt(0)),
@@ -116,6 +126,7 @@ export const handleMcp = async (
   const version = headers.get('mcp-protocol-version')
   const legacy = !version || versions.slice(1).includes(version)
   const rpc = await (legacy ? request.clone() : request).json<Rpc>().catch(() => null)
+
   if (
     legacy &&
     !rpc?.params?._meta?.[`${prefix}protocolVersion`] &&
@@ -123,16 +134,20 @@ export const handleMcp = async (
     !(typeof rpc?.method === 'string' && rpc.method.startsWith('tasks/'))
   )
     return dispatch(request, false, rpc)
+
   const json = (body: object, status = HTTP_OK) =>
     Response.json({ jsonrpc: '2.0', id: rpc?.id ?? null, ...body }, { status, headers: { 'Cache-Control': 'no-store' } })
+
   const fail = (code: number, message: string, status = HTTP_BAD_REQUEST, data?: unknown) =>
     json({ error: { code, message, data } }, status)
+
   if (!rpc || rpc.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof rpc.id) || typeof rpc.method !== 'string')
     return fail(INVALID_REQUEST, 'Invalid request')
   const { method, params } = rpc
   const meta = params?._meta
   const taskMethod = ['tasks/get', 'tasks/cancel', 'tasks/update'].includes(method)
   const name = taskMethod ? params?.taskId : method === 'tools/call' ? params?.name : null
+
   if (
     !version ||
     meta?.[`${prefix}protocolVersion`] !== version ||
@@ -145,23 +160,30 @@ export const handleMcp = async (
     return fail(UNSUPPORTED_VERSION, 'Unsupported protocol version', HTTP_BAD_REQUEST, { supported: versions, requested: version })
   if (!headers.get('content-type')?.toLowerCase().startsWith('application/json'))
     return fail(INVALID_REQUEST, 'Expected JSON', HTTP_UNSUPPORTED_MEDIA_TYPE)
+
   const capabilities = meta[`${prefix}clientCapabilities`] as
     { extensions?: Record<string, unknown>; elicitation?: { form?: unknown } } | undefined
+
   const forms = !!capabilities?.elicitation?.form
   const support = capabilities?.extensions?.[extension]
   const native = !!support && typeof support === 'object' && !Array.isArray(support)
+
   if (taskMethod) {
     if (!native) return fail(MISSING_CAPABILITY, 'Missing required client capability', HTTP_BAD_REQUEST, { required: extension })
     if (!canWrite || typeof name !== 'string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(INVALID_PARAMS, 'Unknown task')
+
     if (method === 'tasks/update') {
       const response = params?.inputResponses?.[`queue-${name}`]
+
       if (!forms || !response) return fail(INVALID_PARAMS, 'No matching queue decision.')
+
       const answer =
         response.action === 'accept'
           ? response.content?.next
           : response.action === 'decline' || response.action === 'cancel'
             ? 'defer'
             : undefined
+
       // Older clients may still have the previous form open. Never turn a
       // dismissal or a legacy cancel option into an instruction to cancel.
       const next =
@@ -172,18 +194,24 @@ export const handleMcp = async (
             : ['defer', 'Leave paused', 'cancel'].includes(answer ?? '')
               ? 'defer'
               : undefined
+
       if (!next) return fail(INVALID_PARAMS, 'Invalid decision.')
       const saved = await batch.task(name, false, next).catch(() => undefined)
+
       if (!saved) return fail(INVALID_PARAMS, 'Unknown or expired decision.')
       return json({ result: { resultType: 'complete' } })
     }
+
     const outcome = await batch.task(name, method === 'tasks/cancel').catch(() => undefined)
+
     if (!outcome) return fail(INVALID_PARAMS, 'Unknown or expired task')
     return json({ result: method === 'tasks/cancel' ? { resultType: 'complete' } : taskResult(outcome, review, false, forms) })
   }
+
   if (!['server/discover', 'ping', 'tools/call', 'tools/list'].includes(method))
     return fail(METHOD_NOT_FOUND, 'Method not found', HTTP_NOT_FOUND)
   const discover = method === 'server/discover'
+
   const message = discover
     ? {
         jsonrpc: '2.0',
@@ -196,6 +224,7 @@ export const handleMcp = async (
         },
       }
     : rpc
+
   const res = await dispatch(
     new Request(request.url, {
       method: 'POST',
@@ -205,7 +234,9 @@ export const handleMcp = async (
     native,
     rpc,
   )
+
   if (!res.ok) return res
+
   const { result, error } = await res.json<{
     result: {
       content?: { text: string }[]
@@ -216,6 +247,7 @@ export const handleMcp = async (
     }
     error?: unknown
   }>()
+
   if (error) return json({ error })
   if (discover)
     return json({
@@ -229,6 +261,7 @@ export const handleMcp = async (
     })
   // The 2025 SDK's execution.taskSupport is specific to the older task protocol.
   if (method === 'tools/list') for (const tool of result.tools ?? []) delete tool.execution
+
   if (
     native &&
     method === 'tools/call' &&
@@ -236,7 +269,9 @@ export const handleMcp = async (
     (name === 'build_execute' || (name === 'operation_update' && params?.arguments?.action === 'resume'))
   ) {
     const outcome = JSON.parse(result.content![0].text).data.outcome as Receipt | undefined
+
     if (outcome?.run && outcome.status === 'running') return json({ result: taskResult(outcome, review, true) })
   }
+
   return json({ result: { ...result, resultType: 'complete' } })
 }

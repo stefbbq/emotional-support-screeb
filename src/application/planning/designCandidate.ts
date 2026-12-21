@@ -18,35 +18,46 @@ export type CandidateMaker = ReturnType<typeof candidateMaker>
 export const candidateMaker = (ws: Workspace, plan: Plan) => {
   const { mode, byId, rows, quality, characterId, profile, pool, slots, coverage } = ws
   const { b, locked, pvp, required, preferred, artifact, skip, input, equipped, fallback } = plan
+
   const namesFor = (gear: Candidate[], sockets: SocketChange[]) => {
     const names = gear.flatMap((r) => [normalize(r.name), key(r)])
     const effects: string[] = []
+
     for (const r of gear) {
       const installed = profile.itemComponents?.sockets?.data?.[key(r)]?.sockets ?? []
+
       const hashes = installed.flatMap((s, i) =>
         s.isEnabled === false ? [] : [sockets.find((c) => c.itemId === key(r) && c.socketIndex === i)?.plugHash ?? s.plugHash],
       )
+
       hashes.push(...sockets.filter((c) => c.itemId === key(r)).map((c) => c.plugHash), r.intrinsicHash)
+
       for (const h of hashes)
         if (h) {
           names.push(normalize(modName(h) ?? fallback.get(h)))
           const plug = catalogPlug(h)
+
           if (plug) effects.push(`${plug.name} ${plug.effect}`)
         }
     }
+
     return { names, effects: effects.join(' ') }
   }
+
   const rejects = new Set<string>()
   const artifactNames = new Set(pool.flatMap((a) => a.sockets.flatMap((s) => [s.current, ...s.choices].map((p) => normalize(p?.name)))))
   const need = required.filter((n) => artifactNames.has(normalize(n)))
   const eligibleArtifacts = pool.filter((a) => !artifact || a.itemId === key(artifact))
   const artifactFits = new Map<string, ReturnType<typeof chooseArtifact>>()
+
   const artifactFor = (school: string | undefined, weapons: Candidate[], effects: string) => {
     const signature = JSON.stringify([school, weapons.map(key), effects])
+
     if (!artifactFits.has(signature))
       artifactFits.set(signature, chooseArtifact(eligibleArtifacts, school, weapons, pvp, effects, preferred, need))
     return artifactFits.get(signature)
   }
+
   const candidate = async (
     kit: Candidate[],
     sockets: SocketChange[],
@@ -59,7 +70,9 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
     const school = elementOf(effective.find((r) => r.kind === 'subclass')?.name)
     const weapons = effective.filter((r) => r.kind === 'weapon')
     const { names, effects } = namesFor(effective, sockets)
+
     names.push(...abilities.map(normalize))
+
     if (
       strategy &&
       (strategy.core.some((n) => !names.includes(normalize(n))) || (strategy.weapon && !weapons.some((w) => w.damage === strategy.weapon)))
@@ -67,10 +80,13 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
       rejects.add(`${strategy.exotic} needs ${[...strategy.core, strategy.weapon].filter(Boolean).join(', ')}`)
       return
     }
+
     const pick = skip || mode === 'validate' || (artifact && locked) ? undefined : artifactFor(school, weapons, effects)
     const selected = [...kit]
+
     if (pick && (pick.score || artifact)) {
       const row = byId.get(pick.itemId)
+
       if (row && !selected.includes(row)) selected.push(row)
       sockets = [...sockets, ...pick.changes.map(({ socketIndex, plugHash }) => ({ itemId: pick.itemId, socketIndex, plugHash }))]
       names.push(normalize(pick.name), pick.itemId, ...pick.active.map((p) => normalize(p.name)))
@@ -79,51 +95,67 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
       selected.push(artifact)
       names.push(...namesFor([artifact], sockets).names)
     }
+
     const missing = required.filter((n) => !names.includes(normalize(n)))
+
     if (missing.length) {
       rejects.add(`Missing, locked or incompatible: ${missing.join(', ')}`)
       return
     }
+
     // Installed requirements are part of the approved state even when no insert is needed.
     // Carry the exact instance and socket forward so later changes cannot go unnoticed.
     const must = new Set([...required, ...(mode === 'validate' ? [] : (strategy?.core ?? []))].map(normalize))
+
     if (must.size) {
       sockets = [...sockets]
+
       for (const row of new Set([...effective, ...selected])) {
         const itemId = key(row)
         const active = profile.itemComponents?.sockets?.data?.[itemId]?.sockets ?? []
+
         for (const [socketIndex, s] of active.entries()) {
           if (!s.plugHash || s.isEnabled === false || sockets.some((c) => c.itemId === itemId && c.socketIndex === socketIndex)) continue
           const name = normalize(modName(s.plugHash) ?? fallback.get(s.plugHash))
+
           if (!name || !must.has(name)) continue
           if (!selected.includes(row)) selected.push(row)
           sockets.push({ itemId, socketIndex, plugHash: s.plugHash })
         }
       }
     }
+
     if (sockets.length > MAX_SOCKET_CHANGES) {
       rejects.add('More than 60 socket changes')
       return
     }
+
     const unmet = preferred.filter((n) => !names.includes(normalize(n)))
+
     const display = unmet.map((n) => {
       const matches = rows.filter((r) => named(r, n) && reachable(r))
       const row = matches[0]
+
       if (!row) return n
       return matches.every((r) => quality.get(r)?.upgrade) ? `${row.name} (well below your other gear)` : row.name
     })
+
     const selection = { characterId, itemIds: selected.map(key), sockets, ...input }
     const destination = b.slot && slots?.[b.slot - 1]
+
     if (b.slot && !destination) warnings.push('Destination not reported by Bungie. Verify before saving.')
     if (strategy?.role === 'support') warnings.push('Team benefit depends on allies using the shared effect.')
     if (unmet.length) warnings.push(`Could not fit ${display.join(', ')}. Kept required choices and compatible gear.`)
+
     const basis = [
       strategy?.role,
       ...weapons.filter((r) => r.damage === school).map((r) => `${r.name} matches ${school}`),
       ...sockets.filter((c) => weapons.some((w) => key(w) === c.itemId)).map((c) => modName(c.plugHash)),
     ].filter(Boolean)
+
     const armor = effective.filter((r) => r.kind === 'armor').map((r) => r.name)
     const transfers = selected.filter((r) => r.action === 'transfer' || r.action === 'replace_on_source')
+
     return {
       selection,
       strategy,
@@ -154,5 +186,6 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
       confidence: coverage.complete && !warnings.length ? 'catalog and owned gear' : 'partial evidence',
     }
   }
+
   return { namesFor, artifactFor, candidate, rejects }
 }

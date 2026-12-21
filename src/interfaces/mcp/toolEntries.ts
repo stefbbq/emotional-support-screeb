@@ -8,6 +8,7 @@ import type { handlers } from './tools.ts'
 
 const EXAMPLE_SLOT = 7
 const EXAMPLE_PLUG_HASH = 200
+
 export type Shape = z.ZodRawShape
 export type Args = Record<string, unknown>
 
@@ -35,6 +36,7 @@ export const optionalTarget = { membershipId, characterId: characterId.optional(
 export const outfitShapes = (h: Handlers) => {
   const wardrobe = h.fashionLoadout.shape
   const { action: _action, approval: _approval, ...outfit } = wardrobe
+
   return { wardrobe, outfitInput: z.strictObject(outfit) }
 }
 
@@ -56,6 +58,7 @@ const examples: Record<Tool, Args> = {
   preferences_update: { action: 'update', values: { explosivePve: true } },
   loot_checkpoint: {},
 }
+
 export const terms: Record<Tool, string> = {
   screeb_discover: 'help guide supported capabilities',
   guardian_inspect: 'account character classes slots outfits loadouts presets inspect',
@@ -74,7 +77,9 @@ export const terms: Record<Tool, string> = {
   preferences_update: 'preferences remember preset outfits',
   loot_checkpoint: 'baseline checkpoint track drops',
 }
+
 export const describe = (name: Tool, entry: Entry) => {
   const fields = entry.schema.shape
+
   return { tool: name, description: entry.description, effect: entry.effect, arguments: Object.keys(fields), example: examples[name] }
 }

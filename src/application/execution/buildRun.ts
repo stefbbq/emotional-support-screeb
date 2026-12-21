@@ -31,6 +31,7 @@ export const openRun = (
   const writes = journal.data.writes
   const expected = { itemIds, sockets }
   const blocked = (stage: string, reason: string): Ended => ({ status: 'blocked', stage, reason, writes })
+
   const waiting = (stage: string, pendingSockets = 0, detail?: string, priorSocketRead = false): Waiting => ({
     priorSocketRead,
     status: 'continue',
@@ -48,6 +49,7 @@ export const openRun = (
     snapshotSent: false,
     next: 'Continue this same plan after the indicated delay. Do not repeat writes or start a new plan.',
   })
+
   const waitingOnSockets = (verification?: Awaited<ReturnType<typeof checkEquipped>>) =>
     verification &&
     !verification.missingItems.length &&
@@ -58,8 +60,10 @@ export const openRun = (
         (writes[socketKey(s)] && journal.data.previousPlugs?.[socketKey(s)] === s.observed) ||
         (s.observed !== null && journal.data.socketHistory?.[socketKey(s)]?.includes(s.observed)),
     )
+
   const save = async (initial?: GearProfile): Promise<StepResult> => {
     const result = await saveBuild(client, membership, characterId, slot!, overwrite, expected, journal, initial)
+
     if (result.outcome === 'waiting') return waiting('verify', 0, result.reason)
     if (
       !writes.save &&
@@ -87,6 +91,7 @@ export const openRun = (
       ...result,
     }
   }
+
   const read = () =>
     client.profile<GearProfile>(
       membership,
@@ -100,6 +105,7 @@ export const openRun = (
       ],
       preview ? 'approval' : undefined,
     )
+
   // Never poll a faster equipment endpoint while transfers, a replacement
   // or a refused item still require a full inventory. That would keep moving
   // the timestamp ahead of the inventory we need in order to make progress.
@@ -115,6 +121,7 @@ export const openRun = (
         Component.ItemReusablePlugs,
       ]
     : [Component.Characters, Component.CharacterEquipment, Component.CharacterLoadouts]
+
   return {
     client,
     membership,

@@ -12,19 +12,24 @@ export const receipt = (b: Batch) => {
   const confirmedSlots = [...(b.previousConfirmed ?? []), ...saved.map((e) => e.slot)]
   const outstandingSlots = b.entries.filter((e) => e.status !== 'confirmed').map((e) => e.slot)
   const current = b.conflictSlot ? b.entries.find((e) => e.slot === b.conflictSlot) : b.entries[b.index]
+
   const moves =
     b.status === 'blocked' && current?.vaultReview && !current.writes?.save && !current.check?.snapshotSent && b.run
       ? current.proposedMoves
       : undefined
+
   const vaultApproval = moves?.length
     ? { batchId: b.id, action: 'resume' as const, revision: b.run!.id, approveVaultMoves: true }
     : undefined
+
   const unverifiedSlots = saved.filter((e) => e.unreportedPlugs).map((e) => e.slot)
+
   const message =
     b.conflictSlot && b.status !== 'cancelled'
       ? `Slot ${b.conflictSlot} no longer matches its approved details. ${b.reason ?? ''}`
       : progressMessage(b, confirmedSlots, current, moves) +
         (unverifiedSlots.length ? ` Saved details still unverified in slots ${unverifiedSlots.join(', ')}.` : '')
+
   const decision =
     current && (b.status === 'paused' || b.status === 'blocked')
       ? {
@@ -56,6 +61,7 @@ export const receipt = (b: Batch) => {
                 : 'Should I try again or leave it paused for now?',
         }
       : undefined
+
   return {
     batchId: b.id,
     characterId: b.characterId,
@@ -120,11 +126,14 @@ export const summary = (b: Batch) => {
   const elapsed = b.entries
     .flatMap((e) => (e.started !== undefined && e.ended !== undefined ? [e.ended - e.started] : []))
     .sort((a, b) => a - b)
+
   const durationMs = elapsed.length
     ? { samples: elapsed.length, median: elapsed[Math.ceil(elapsed.length / 2) - 1], p95: elapsed[Math.ceil(elapsed.length * P95) - 1] }
     : undefined
+
   const outcome = receipt(b)
   const vaultMoveCount = b.entries.reduce((n, e) => n + (e.vaultMoves?.length ?? 0), 0)
+
   return {
     durationMs,
     makeRoom: b.makeRoom,

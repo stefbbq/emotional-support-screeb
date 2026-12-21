@@ -31,6 +31,7 @@ export const requirements: Record<string, RegExp> = {
 // Exotics that are not an upgrade risk come first, then a build with no exotic, then the rest.
 export const exoticAnchors = (ranked: Rated[], args: Request, savedAnchors: Set<string | undefined>) => {
   const { equippedOnly } = args
+
   const anchors = ranked
     .filter(
       (x) =>
@@ -44,11 +45,13 @@ export const exoticAnchors = (ranked: Rated[], args: Request, savedAnchors: Set<
         Number(a.upgrade) - Number(b.upgrade) ||
         (args.design ? b.score - a.score : Number(savedAnchors.has(a.r.name)) - Number(savedAnchors.has(b.r.name)) || b.score - a.score),
     )
+
   return [...anchors.filter((x) => !x.upgrade), undefined, ...anchors.filter((x) => x.upgrade)]
 }
 
 const desiredAbilities = (name: string, sub: Candidate, aim: string, args: Request): string[] => {
   const { equippedOnly } = args
+
   const desired =
     args.design?.desired.get(name) ??
     args.design?.desired.get('') ??
@@ -71,6 +74,7 @@ const desiredAbilities = (name: string, sub: Candidate, aim: string, args: Reque
                 'Echo of Persistence',
               ]
             : [])
+
   return desired
 }
 
@@ -88,11 +92,14 @@ const chooseAbilities = (p: {
   const selected: Effect[] = []
   const abilities: SocketChange[] = []
   const seen = new Set<number>()
+
   for (const [index, choices] of available.entries()) {
     const current = subSockets[index]
+
     if (current.isEnabled === false) continue
     const eligible = choices.filter((o) => !seen.has(o.plugHash) && o.canInsert !== false)
     const installed = eligible.find((o) => o.source === 'installed')
+
     // Preserve a working pair or fragment order. Swapping two occupied sockets in sequence
     // would transiently install the same plug twice, which Bungie rejects.
     const preferred =
@@ -107,7 +114,9 @@ const chooseAbilities = (p: {
               ),
             )
             .find(Boolean)
+
     const forced = args.design?.fixed.find((s) => s.itemId === sub.itemId && s.socketIndex === index)
+
     const pick = forced
       ? eligible.find((o) => o.plugHash === forced.plugHash)
       : args.design && preferred
@@ -121,12 +130,15 @@ const chooseAbilities = (p: {
                     rules?.test(effect(o.plugHash)?.name ?? '') &&
                     !subSockets.some((s, i) => i !== index && s.isEnabled !== false && s.plugHash === o.plugHash),
                 ) ?? preferred)) ?? installed)
+
     if (!pick) continue
     const plug = effect(pick.plugHash)
+
     seen.add(pick.plugHash)
     if (plug && !plug.name.startsWith('Empty ')) selected.push(plug)
     if (current.plugHash !== pick.plugHash) abilities.push({ itemId: sub.itemId!, socketIndex: index, plugHash: pick.plugHash })
   }
+
   return { selected, abilities }
 }
 
@@ -152,9 +164,12 @@ export const planAnchor = (
   const { selected, abilities } = chooseAbilities({ available, subSockets, desired, rules, effect, sub, args })
   const intrinsic = anchor && active.get(anchor.r)!.find((p) => /intrinsic/i.test(p.type))
   const required = rules && !selected.some((p) => rules.test(p.name))
+
   const otherElement =
     !args.design?.desired.has(name) && intrinsic && Object.keys(elements).find((e) => e !== element && intrinsic.effect.includes(e))
+
   const offElement = otherElement && !intrinsic?.effect.includes(element ?? '?') && element !== 'Prismatic' && !rules
+
   if (anchor && !equippedOnly && (required || offElement || (!intrinsic?.effect && !rules))) {
     return {
       rejected: {
@@ -170,6 +185,7 @@ export const planAnchor = (
       },
     }
   }
+
   const optimization =
     args.statGoals && !equippedOnly
       ? solveArmor(
@@ -187,14 +203,18 @@ export const planAnchor = (
           characterId,
         )
       : undefined
+
   if (optimization && !optimization.selection) {
     return { rejected: { name, reason: optimization.reason } }
   }
+
   const armor = optimization?.selection
     ? ranked.filter((x) => optimization.selection!.itemIds.includes(x.r.itemId!))
     : kitSlots.slice(WEAPON_SLOTS).flatMap((slot) => {
         const pick = anchor?.r.slot === slot ? anchor : ranked.find((x) => x.r.slot === slot && !exotic(x.r))
+
         return pick ? [pick] : []
       })
+
   return { rejected: undefined, anchor, name, desired, selected, abilities, intrinsic, required, offElement, optimization, armor }
 }

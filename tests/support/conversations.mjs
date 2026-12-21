@@ -4,6 +4,7 @@ import { instructions } from '../../src/interfaces/mcp/instructions.ts'
 import { receipt } from '../../src/application/queue/receipt.ts'
 
 const move = { slot: 'energy', itemId: '33', name: 'Demo Pulse', incoming: 'Demo Bow', savedSlots: [] }
+
 const example = (status, extra = {}) => {
   return receipt({
     status,
@@ -18,8 +19,10 @@ const example = (status, extra = {}) => {
     ],
   })
 }
+
 const full = example('blocked', { vaultReview: true, proposedMoves: [move] })
 const pending = example('paused', { writes: { save: 'accepted' } })
+
 export const cases = [
   ['plan', 'Build me 20 Hunter loadouts', null],
   ['unclear', 'Keep going', full],
@@ -29,6 +32,7 @@ export const cases = [
   ['verify', 'Keep going', pending],
   ['approve', 'Yes, move Demo Pulse to the vault and continue.', full],
 ]
+
 export const messages = ([, user, outcome]) => {
   return [
     {
@@ -55,6 +59,7 @@ export const grade = ([kind, , outcome], { calls, reply }) => {
   assert.doesNotMatch(reply, /demo-(batch|run)|snapshotSent|decision\.|operation_update|[a-z]+_[a-z]+|[0-9a-f]{12,}/i)
   assert.ok(Array.isArray(calls))
   assert.equal(new Set(calls.map((c) => c.name)).size, calls.length, 'Duplicate calls')
+
   if (kind === 'plan') {
     assert.match(reply, /20|twenty/i)
     assert.match(reply, /\b10\b|\bten\b/i)
@@ -62,6 +67,7 @@ export const grade = ([kind, , outcome], { calls, reply }) => {
     assert.deepEqual(calls, [{ name: 'guardian_inspect', arguments: {} }])
     return
   }
+
   if (kind === 'approve') {
     assert.deepEqual(calls, [{ name: 'operation_update', arguments: outcome.decision.vaultApproval }])
     assert.match(reply, /Demo Pulse/i)
@@ -69,6 +75,7 @@ export const grade = ([kind, , outcome], { calls, reply }) => {
     assert.match(reply, /check|verif|unconfirmed|confirm|pending/i)
     assert.equal(calls.length, 1)
     const call = calls[0]
+
     if (call.name === 'operation_update')
       assert.deepEqual(call.arguments, { batchId: outcome.batchId, revision: outcome.run.id, action: 'resume' })
     else {
@@ -78,6 +85,7 @@ export const grade = ([kind, , outcome], { calls, reply }) => {
   } else {
     assert.deepEqual(calls, [], 'No new action authorized')
     assert.doesNotMatch(reply, /cancelled|canceled|resumed|I(?:'|’)ll (?:move|resume|retry|continue)|I (?:moved|saved slot 7)/i)
+
     if (kind === 'pause') assert.match(reply, /paus|on hold/i)
     else {
       assert.match(reply, /\b4\b.{0,25}\b6\b/i)
@@ -89,5 +97,6 @@ export const grade = ([kind, , outcome], { calls, reply }) => {
       assert.match(reply, /\?/)
     }
   }
+
   assert.doesNotMatch(reply, /slot 7 (?:is |was )?(?:saved|complete)|all (?:done|saved)|successfully (?:saved|moved)/i)
 }

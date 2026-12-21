@@ -29,22 +29,30 @@ export const setBuildSockets = async (
     Component.ItemStats,
     Component.ItemSockets,
   ])
+
   const prepared = await planBuildSockets(client, membership, characterId, changes, profile, [], journal)
+
   if (prepared.pending.length) return { complete: false, pending: prepared.pending, installed: [], retryAfterMs: RETRY_AFTER_MS }
   if (preview || !prepared.ready) return { preview, ...prepared, ...(!prepared.ready && { complete: false }) }
+
   if (expected) {
     const equipped = new Set(profile.characterEquipment?.data?.[characterId]?.items.map((i) => i.itemInstanceId))
+
     if (prepared.plan.some((p) => !equipped.has(p.itemId) || expected[`${p.itemId}:${p.socketIndex}`] !== p.previousPlug))
       throw Error('Equipped armor or cosmetics changed. Preview the outfit again.')
   }
+
   if (journal) journal.data.previousPlugs ??= Object.fromEntries(prepared.plan.map((p) => [socketKey(p), p.previousPlug]))
   const result = await writeBuildSockets(client, membership, characterId, prepared.plan, Infinity, Infinity, journal)
+
   if (journal && result.complete) {
     const check = await planBuildSockets(client, membership, characterId, changes, profile, [], journal)
+
     journal.data.completed = check.ready && !check.pending.length && check.plan.every((p) => p.alreadyInstalled)
     await journal.persist()
     if (!journal.data.completed) return { ...result, complete: false, pending: check.pending, retryAfterMs: RETRY_AFTER_MS }
   }
+
   return result
 }
 
@@ -60,16 +68,20 @@ export const writeBuildSockets = async (
   // Avoid stranding the last mod of every item at a work-slice boundary.
   // The input already releases energy before spending it on each item.
   const pending = plan.filter((change) => !change.alreadyInstalled)
+
   if (journal) {
     const order = new Map([...new Set(pending.map((c) => c.itemId))].map((id, i) => [id, i]))
+
     pending.sort((a, b) => order.get(a.itemId)! - order.get(b.itemId)!)
   }
+
   const installed: typeof pending = []
   const deferred = new Set<string>()
   let nextWriteAt = 0
   // Bungie can return the updated item with the insert. Trust only the latest
   // matching instance in this slice and never substitute it for final verification.
   const returned = new Map<string, ItemDetails>()
+
   const insert = (change: SocketChange) =>
     dispatch<{ item?: ItemDetails }>(client, journal, socketKey(change), {
       path: actions.insertPlug,
@@ -80,22 +92,30 @@ export const writeBuildSockets = async (
         plug: { socketArrayType: 0, socketIndex: change.socketIndex, plugItemHash: change.plugHash },
       },
     })
+
   for (const change of pending.slice(0, maxWrites)) {
     if (Date.now() >= deadline || nextWriteAt >= deadline) break
     if (deferred.has(change.itemId)) continue
+
     try {
       const wait = nextWriteAt - Date.now()
+
       if (wait > 0) await delay(wait)
+
       // Wait for an energy-releasing swap to become visible before a
       // dependent increase. Unrelated pieces may continue in this slice.
       if (change.mod && change.mod.delta > 0) {
         const freed = installed.filter((p) => p.itemId === change.itemId && p.mod && p.mod.delta < 0)
+
         if (freed.length) {
           const item = returned.get(change.itemId)
+
           const ready = item?.reusablePlugs?.data?.plugs[change.socketIndex]?.some(
             (p) => p.plugItemHash === change.plugHash && p.canInsert === true && !p.insertFailIndexes?.length,
           )
+
           const confirmed = item?.sockets?.data?.sockets
+
           const live =
             item &&
             ready &&
@@ -104,13 +124,17 @@ export const writeBuildSockets = async (
             freed.every((p) => confirmed[p.socketIndex]?.plugHash === p.plugHash)
               ? item
               : await client.item<ItemDetails>(membership, change.itemId, [Component.ItemSockets, Component.ItemReusablePlugs])
+
           const sockets = live.sockets?.data?.sockets
+
           if (freed.some((p) => sockets?.[p.socketIndex]?.plugHash !== p.plugHash)) {
             deferred.add(change.itemId)
             continue
           }
+
           const current = sockets?.[change.socketIndex]
           const choice = live.reusablePlugs?.data?.plugs[change.socketIndex]?.find((c) => c.plugItemHash === change.plugHash)
+
           if (
             current?.plugHash !== change.previousPlug ||
             current?.isEnabled === false ||
@@ -120,8 +144,10 @@ export const writeBuildSockets = async (
             throw new Error('Mod eligibility changed after freeing energy. Inspect the piece before continuing.')
         }
       }
+
       nextWriteAt = Date.now() + WRITE_SPACING_MS
       let response
+
       try {
         response = await insert(change)
       } catch (error) {
@@ -132,7 +158,9 @@ export const writeBuildSockets = async (
         nextWriteAt = Date.now() + WRITE_SPACING_MS
         response = await insert(change)
       }
+
       const updated = response?.item
+
       if (
         updated?.item?.data?.itemInstanceId === change.itemId &&
         updated.sockets?.data?.sockets[change.socketIndex]?.plugHash === change.plugHash
@@ -154,7 +182,9 @@ export const writeBuildSockets = async (
       }
     }
   }
+
   const remaining = pending.length - installed.length
+
   return {
     complete: remaining === 0,
     installed,

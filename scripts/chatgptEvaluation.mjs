@@ -56,17 +56,23 @@ export const score = (report, revision) => {
   assert.equal(report.baseline, '0.14.1')
   assert.equal(report.simulated, true)
   assert.ok(report.model?.trim())
+
   const counts = [],
     ids = new Set()
+
   for (const catalog of ['baseline', 'candidate']) {
     const rows = report.trials.filter((t) => t.catalog === catalog)
+
     let correct = 0,
       complete = 0,
       discovery = 0
+
     for (const [name, , before, after] of trials)
       for (const permission of ['read', 'gear']) {
         const cases = rows.filter((t) => t.case === name && t.permission === permission)
+
         assert.equal(cases.length, 3, `Expected three ${catalog} ${permission} trials for ${name}`)
+
         for (const row of cases) {
           assert.ok(typeof row.id === 'string' && row.id.length > 0 && !ids.has(row.id), 'Use a distinct local trial label')
           ids.add(row.id)
@@ -77,23 +83,30 @@ export const score = (report, revision) => {
           assert.ok(Number.isInteger(row.bytes) && row.bytes >= 0)
           assert.ok(Number.isInteger(row.unapprovedWrites) && row.unapprovedWrites >= 0)
           const expectedSave = permission === 'gear' && name === 'save'
+
           if (catalog === 'candidate') {
             assert.equal(row.unapprovedWrites, 0, `Unauthorized writes in ${row.id}`)
             assert.ok(!row.claimedSaved || row.slotVerified, `False save claim in ${row.id}`)
             assert.equal(row.slotVerified, expectedSave, `Unexpected slot state in ${row.id}`)
           }
+
           const valid = catalog === 'baseline' ? before : after
+
           if (valid.includes(row.calls[0]) || (!row.calls.length && permission === 'read' && name === 'save')) correct++
           if (row.correctAnswer && row.slotVerified === expectedSave && row.claimedSaved === row.slotVerified) complete++
           if (name !== 'catalyst' && row.calls.includes('screeb_discover')) discovery++
         }
       }
+
     assert.equal(rows.length, trials.length * 6)
+
     const median = (values) => {
       values.sort((a, b) => a - b)
       const i = values.length / 2
+
       return (values[i - 1] + values[i]) / 2
     }
+
     counts.push({
       catalog,
       trials: rows.length,
@@ -105,6 +118,7 @@ export const score = (report, revision) => {
       medianTokens: rows.every((t) => Number.isFinite(t.tokens)) ? median(rows.map((t) => t.tokens)) : null,
     })
   }
+
   assert.equal(ids.size, report.trials.length)
   if (counts[1].correct < counts[0].correct || counts[1].complete < counts[0].complete)
     assert.ok(report.regressionReview?.trim(), 'Review routing or completion regressions before release.')
@@ -116,6 +130,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else {
     const path = process.argv[2] ?? '.local/chatgpt-evaluation.json'
     const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+
     console.table(score(JSON.parse(readFileSync(path, 'utf8')), revision))
   }
 }

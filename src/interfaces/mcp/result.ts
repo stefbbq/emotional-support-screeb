@@ -21,6 +21,7 @@ export const toolResult = async <T>(run: () => Promise<T>): Promise<Result> => {
       }
     const message = error instanceof Error ? error.message : 'The Destiny request failed.'
     const code = error instanceof BungieRejection ? `BUNGIE_${error.code}` : error instanceof Refusal ? error.code : 'ACTION_FAILED'
+
     return { error: message, code }
   }
 }

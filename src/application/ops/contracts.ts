@@ -5,6 +5,7 @@ export const opsPaths = { queue: '/api/ops/queue', usage: '/api/ops/usage' } as 
 const WEEK = 7
 const FORTNIGHT = 14
 const MONTH = 30
+
 // The day ranges a report can cover.
 export const reportRanges = [WEEK, FORTNIGHT, MONTH] as const
 export const defaultRange = FORTNIGHT

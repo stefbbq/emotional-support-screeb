@@ -24,12 +24,14 @@ const home: Handler = async (request, env) => landingPage(Boolean(await readSite
 
 const setup: Handler = async (request, env) => {
   const account = await readSiteAccount(request, env)
+
   return account ? setupPage(account.name, env.MCP_RESOURCE) : redirect('/')
 }
 
 const signIn: Handler = async (_request, env, url) => {
   if (!siteReady(env)) return noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', HTTP_SERVICE_UNAVAILABLE)
   const started = await beginSiteSignIn(env, url.searchParams.get('next') === 'dashboard')
+
   return redirect(started.url, started.headers)
 }
 
@@ -40,6 +42,7 @@ const signOut: Handler = (request, _env, url) =>
 
 const finishSignIn: Handler = async (request, env, url) => {
   const signedIn = await finishSiteSignIn(request, url, env)
+
   if (signedIn.status === 'signed-in') return redirect(signedIn.dashboard ? '/dashboard/' : '/setup', signedIn.headers)
   if (signedIn.status === 'cancelled')
     return noticePage('Sign-in canceled', 'You can restart Bungie sign-in when you’re ready.', HTTP_BAD_REQUEST, {
@@ -67,6 +70,7 @@ const interrupted = (error: unknown, url: URL) => {
   if (error instanceof AuthorizationError && error.redirectTo) return redirect(error.redirectTo)
   const known = error instanceof AuthorizationError || error instanceof BungieGrantExpired
   const siteSignIn = url.pathname === '/signin' || isSiteSignIn(url)
+
   return noticePage(
     'Sign-in interrupted',
     siteSignIn ? 'Try Bungie sign-in again from this browser.' : 'Start sign-in again from your MCP client.',
@@ -84,6 +88,7 @@ const recovering =
       return failed(error, url)
     }
   }
+
 const signingIn = (run: Handler) => recovering(run, interrupted)
 
 type Route = {
@@ -120,8 +125,10 @@ const routes: Record<string, Route> = {
 export const browse = async (request: Request, env: Env) => {
   const url = new URL(request.url)
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined
+
   if (!route || (route.when && !route.when(env))) return new Response('Not found', { status: HTTP_NOT_FOUND })
   const handler = request.method === 'GET' ? route.GET : request.method === 'POST' ? route.POST : undefined
+
   if (!handler)
     return new Response('Method not allowed', {
       status: HTTP_METHOD_NOT_ALLOWED,

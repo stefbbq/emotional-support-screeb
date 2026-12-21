@@ -19,6 +19,7 @@ export const staleReadBudget = (entry: BatchEntry, op: Operation) => {
   const prior = Date.parse(entry.freshness?.latest ?? '')
   const write = entry.freshness?.lastWrite ?? op.submittedAt ?? op.lastWriteAt ?? 0
   const stale = Number.isFinite(observed) && (observed < prior || observed < write)
+
   if (op.socketHistory && entry.priorSocketRead) return LONG_READ_BUDGET_MS
   if (!stale) return SHORT_READ_BUDGET_MS
   // Once a snapshot was sent, only readback may run, even on lost replies.
@@ -32,23 +33,29 @@ export const waiting = (entry: BatchEntry, op: Operation, reason: string, ms: nu
   entry = { ...entry, reason, timing: structuredClone(entry.timing) }
   const key = JSON.stringify([entry.changed, op.equips?.length, Object.keys(op.writes).length, !!op.verifyOnly])
   const remaining = entry.pendingSockets
+
   if (entry.progressKey !== key || (remaining !== undefined && remaining < (entry.leastPending ?? Infinity))) {
     entry.leastPending = remaining
     entry.progressKey = key
     entry.progressAt = now
     entry.waits = 0
   }
+
   entry.waits++
   ms = Math.max(ms, Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / CHECKS_PER_DOUBLING)))
   const idle = now - entry.progressAt!
   const budget = staleReadBudget(entry, op)
+
   if (idle >= IDLE_THRESHOLD_MS && idle < budget) ms = Math.max(ms, IDLE_WAIT_MS)
+
   if (idle >= budget || entry.waits > MAX_TRANSITION_WAITS) {
     entry.status = 'paused'
     entry.reason = `${reason} No further progress. Check current gear and slot before resuming this collection.`
     return { entry, paused: true as const }
   }
+
   const delay = (entry.timing.backoff ??= { calls: 0, ms: 0, errors: 0 })
+
   delay.calls++
   delay.ms += ms
   entry.status = 'waiting'

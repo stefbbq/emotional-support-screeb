@@ -14,47 +14,64 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
   const ws = await openWorkspace(base, m, characterId, briefs, mode, saved)
   const { ctx, coverage, priorUses, local, pool } = ws
   const gaps: { slot?: number; reason: string }[] = []
+
   const candidates = async (b: Brief) => {
     const fail = (reason: string) => {
       gaps.push({ slot: b.slot, reason })
       return []
     }
+
     const plan = await readBrief(ws, b)
+
     if (plan.failed !== undefined) return fail(plan.failed)
     const maker = candidateMaker(ws, plan)
+
     if (mode === 'validate') {
       const checked = await validateSubmission(ws, plan, maker)
+
       return checked.failed === undefined ? checked.options : fail(checked.failed)
     }
+
     const results = await searchSchools(ws, plan, maker)
     const { rejects } = maker
+
     if (!results.length) return fail([...rejects].slice(0, MAX_REJECT_REASONS).join(' ') || 'No unlocked compatible subclass.')
     // Prefer a ready alternative over an established recipe that needs infusion.
     // Required choices survive because they were pinned before this comparison.
     const minimum = Math.min(...results.map((r) => r.upgrades))
     const ready = results.filter((r) => r.upgrades === minimum)
     const established = ready.filter((r) => r.strategy)
+
     return (established.length ? established : ready).sort((a, b) => b.score - a.score)
   }
+
   const lists = []
+
   for (const b of briefs) {
     const options = await candidates(b)
+
     lists.push(options)
+
     // Feed provisional usage into later shortlists. The final search can
     // still revisit early choices when later builds have hard constraints.
     if (options.length) {
       const score = (o: (typeof options)[number]) =>
         o.score - o.models.reduce((n, h) => n + scoring.reuse.priorUse * (priorUses.get(h) ?? 0), 0)
+
       const selected = options.reduce((a, b) => (score(a) >= score(b) ? a : b))
+
       for (const name of selected.models) priorUses.set(name, (priorUses.get(name) ?? 0) + 1)
     }
   }
+
   const chosen = coordinate(lists, briefs[0].preferences?.variety ?? saved.variety ?? true)
   const seen = new Set<string>()
   const viable = lists.filter((l) => l.length)
+
   const options = chosen.map(
     ({ models, selection, score, changes: _changes, transfers: _transfers, artifact, upgrades: _upgrades, ...info }, i) => {
       const other = viable[i].find((o) => o.strategy && o.strategy.key !== info.strategy?.key)
+
       const comparison = other && {
         alternative: other.strategy!.exotic,
         role: other.strategy!.role,
@@ -65,7 +82,9 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
               ? 'Owned gear and perk fit'
               : 'Role and gear fit for this goal',
       }
+
       const repeated = info.weapons.filter((_, i) => seen.has(models[i]))
+
       models.forEach((h) => seen.add(h))
       return {
         ...info,
@@ -86,7 +105,9 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
       }
     },
   )
+
   const selections = chosen.map((c) => c.selection)
+
   return {
     mode,
     characterId,

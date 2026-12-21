@@ -13,8 +13,10 @@ export type Piece = { slot: Slot; itemId: string; name: string; equipped: boolea
 const MIN_WORD_LENGTH = 3
 
 const labels: Record<number, string[]> = catalog
+
 export const cosmetic = (hash: number): Option | undefined => {
   const row = labels[hash]
+
   return row && { hash, kind: row[0] as Kind, name: row[1] }
 }
 
@@ -60,10 +62,13 @@ const themes: [RegExp, string, string][] = [
 ]
 
 export const normalize = (s: string) => s.toLowerCase().trim().replaceAll('’', "'")
+
 const score = (option: Option, goal: string) => {
   const name = normalize(option.name)
+
   if (name.startsWith('default ')) return 0
   if (goal.includes(name)) return scoring.fashion.exactName
+
   const words = goal
     .split(/[^a-z0-9]+/)
     .filter(
@@ -71,32 +76,42 @@ const score = (option: Option, goal: string) => {
         w.length >= MIN_WORD_LENGTH &&
         !['the', 'and', 'for', 'with', 'armor', 'warlock', 'titan', 'hunter', 'look', 'like', 'make', 'space'].includes(w),
     )
+
   let points = words.filter((w) => name.includes(w)).length * scoring.fashion.perWord
+
   for (const [match, shaders, ornaments] of themes) {
     if (!match.test(goal)) continue
+
     const rank = (option.kind === 'shader' ? shaders : ornaments)
       .toLowerCase()
       .split('|')
       .findIndex((tag) => name.includes(tag))
+
     if (rank >= 0) points += scoring.fashion.theme - rank
   }
+
   return points
 }
 
 export const designLook = (pieces: Piece[], brief: string) => {
   const look: Look = {},
     goal = normalize(brief)
+
   // Prefer one shader that works across the outfit, then per-piece alternatives.
   const coverage = new Map<number, number>()
+
   for (const piece of pieces) for (const o of piece.channels.shader?.options ?? []) coverage.set(o.hash, (coverage.get(o.hash) ?? 0) + 1)
+
   for (const piece of pieces)
     for (const kind of kinds) {
       const best = piece.channels[kind]?.options
         .map((o) => ({ o, score: score(o, goal) * (coverage.get(o.hash) ?? 1) }))
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score || a.o.hash - b.o.hash)[0]
+
       if (best) (look[piece.slot] ??= {})[kind] = best.o.hash
     }
+
   return look
 }
 
@@ -106,32 +121,42 @@ export const planLook = (pieces: Piece[], wanted: Look) => {
     sockets = [],
     outfit: Look = {},
     preview = []
+
   for (const slot of slots) {
     const piece = pieces.find((p) => p.slot === slot)
+
     if (!piece && wanted[slot]) issues.push(`Missing armor for ${slot}.`)
     if (!piece) continue
+
     for (const kind of kinds) {
       const channel = piece.channels[kind],
         requested = wanted[slot]?.[kind]
+
       if (!channel) {
         if (requested) issues.push(`${slot} has no available ${kind} socket.`)
         continue
       }
+
       const hash = requested ?? channel.current
       const choice = channel.options.find((o) => o.hash === hash)
+
       if (!choice) {
         issues.push(`${cosmetic(hash)?.name ?? hash} is locked, unverified or incompatible with ${piece.name} (${slot}).`)
         continue
       }
+
       const { itemId, name } = piece
+
       ;(outfit[slot] ??= {})[kind] = hash
       preview.push({ slot, itemId, armor: name, kind, from: cosmetic(channel.current)?.name ?? channel.current, to: choice.name, hash })
       const socket = { itemId, socketIndex: channel.index, plugHash: hash }
+
       // A previous build in a collection may change even currently matching sockets.
       if (requested) sockets.push(socket)
       if (hash !== channel.current) changes.push(socket)
     }
   }
+
   if (!preview.length && !issues.length) issues.push('No supported armor cosmetics were visible.')
   return { outfit, preview, issues, changes, sockets, ready: !issues.length }
 }

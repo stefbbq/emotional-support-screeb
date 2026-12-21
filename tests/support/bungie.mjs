@@ -8,6 +8,7 @@ import { vault } from './account.mjs'
 const random = (seed) => {
   // xorshift32. Keep the generator and fault order stable for replay.
   let x = (seed ^ 0x9e3779b9) >>> 0
+
   return (max) => {
     x ^= x << 13
     x ^= x >>> 17
@@ -23,26 +24,33 @@ export const simulator = (
   { faults = [], maxLag = 6000, socketMs, historyLimit = 16, splitItems = false, returnItem = false } = {},
 ) => {
   const { state, definitions, details } = account
+
   const pick = random(seed),
     pending = new Set(faults)
+
   const commits = [],
     events = [],
     replicas = new Map(),
     history = []
+
   const clone = structuredClone
   const iso = (ms) => new Date(ms).toISOString()
   let evidence
   const table = (rows, key) => ({ data: Object.fromEntries(Object.entries(rows).map(([id, value]) => [id, { [key]: value }])) })
+
   const publish = (kind) => {
     history.push({ at: Date.now(), state: clone(state), kind })
     if (history.length > historyLimit) history.shift()
   }
+
   publish('initial')
+
   const fire = (name) => {
     if (!pending.delete(name)) return false
     events.push(name)
     return true
   }
+
   // Separate views may disagree about which committed version is visible.
   // A returning request can even be older than the preceding observation.
   const view = (key) => {
@@ -51,27 +59,36 @@ export const simulator = (
     if (!replicas.has(key)) replicas.set(key, pick(maxLag + 1))
     const cutoff = Date.now() - replicas.get(key)
     let snapshot = history.findLast((row) => row.at <= cutoff) ?? history[0]
+
     if (commits.length && fire('regress')) {
       snapshot = history[0]
       return { data: snapshot.state, mint: iso(snapshot.at - 75000) }
     }
+
     const latest = history.at(-1)
+
     return { data: snapshot.state, mint: iso(snapshot === latest ? Date.now() : snapshot.at) }
   }
+
   const itemDetails = (s, id) => {
     const item = [...s.vault, ...Object.values(s.carried).flat(), ...Object.values(s.worn).flat()].find((i) => i.itemInstanceId === id)
+
     const row = clone({
       ...details[id],
       item: { data: item },
       sockets: { data: { sockets: s.plugs[id].map((plugHash) => ({ plugHash, isEnabled: true })) } },
     })
+
     const energy = row.instance.data.energy
+
     if (energy) {
       energy.energyUsed = s.plugs[id].reduce((sum, h) => sum + (armorMod(h)?.cost ?? 0), 0)
       energy.energyUnused = energy.energyCapacity - energy.energyUsed
     }
+
     return row
   }
+
   const base = {
     membership: async () => ({ membershipId: '99', membershipType: 3 }),
     catalogVersion: async () => undefined,
@@ -81,6 +98,7 @@ export const simulator = (
     async profile(_, components) {
       const { data: s, mint } = view(`profile:${components.join(',')}`)
       const has = (n) => components.includes(n)
+
       return clone({
         responseMintedTimestamp: mint,
         characters: { data: s.characters },
@@ -110,6 +128,7 @@ export const simulator = (
     async item(_, id, components) {
       const { data: s } = view(`item:${components.join(',')}${splitItems ? `:${id}` : ''}`)
       const result = itemDetails(s, id)
+
       // Bungie omits the common item identity unless ItemCommonData was requested.
       if (!components.includes(307)) delete result.item
       return result
@@ -117,29 +136,40 @@ export const simulator = (
     async request(path, body) {
       tick(body.plug && socketMs ? socketMs : 25 + pick(100))
       const action = path.split('/').at(-2)
+
       if (fire('throttle')) throw new BungieThrottle('Slow down', 3000)
       const { characterId: character, itemId: id } = body
+
       const carried = state.carried[character],
         worn = state.worn[character]
+
       let result = 1
+
       if (action === 'TransferItem') {
         const from = body.transferToVault ? carried : state.vault
         const to = body.transferToVault ? state.vault : carried
         const bucket = body.transferToVault ? vault : definitions.get(body.itemReferenceHash).inventory.bucketTypeHash
+
         if (to.filter((i) => i.bucketHash === bucket).length >= (body.transferToVault ? 1300 : 9))
           throw new BungieRejection('No room', 1642)
         const index = from.findIndex((i) => i.itemInstanceId === id)
+
         if (index < 0) throw new BungieRejection('Missing source', 1623)
         const [moving] = from.splice(index, 1)
+
         moving.bucketHash = bucket
         to.push(moving)
       } else if (action === 'EquipItems') {
         const partial = body.itemIds.length > 1 && fire('partial')
+
         result = {
           equipResults: body.itemIds.map((itemInstanceId, n) => {
             const index = carried.findIndex((i) => i.itemInstanceId === itemInstanceId)
+
             if (index < 0 || (n === 1 && partial)) return { itemInstanceId, equipStatus: 1623 }
+
             const slot = worn.findIndex((i) => i.bucketHash === carried[index].bucketHash)
+
             ;[worn[slot], carried[index]] = [carried[index], worn[slot]]
             return { itemInstanceId, equipStatus: 1 }
           }),
@@ -150,6 +180,7 @@ export const simulator = (
         )
           throw new BungieRejection('Locked plug', 1655)
         const next = state.plugs[id].with(body.plug.socketIndex, body.plug.plugItemHash)
+
         if (next.reduce((n, h) => n + (armorMod(h)?.cost ?? 0), 0) > 10) throw new BungieRejection('Energy exceeded', 1655)
         state.plugs[id] = next
         if (returnItem) result = { item: itemDetails(state, id) }
@@ -165,6 +196,7 @@ export const simulator = (
       return result
     },
   }
+
   return {
     base,
     commits,

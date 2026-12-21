@@ -1,5 +1,6 @@
 import scoring from '../scoring.json' with { type: 'json' }
 import library from './library.json' with { type: 'json' }
+
 export type Strategy = (typeof library.rows)[number]
 export type Preferences = {
   explosivePve?: boolean
@@ -13,16 +14,21 @@ export type Preferences = {
 }
 const { role: fit, reuse } = scoring
 const BEAM_WIDTH = 24
+
 export const normalize = (s?: string) => s?.replaceAll('’', "'").trim().toLowerCase() ?? ''
+
 export const strategies = (cls: number, element: string) => {
   return library.rows.filter((r) => r.className === ['Titan', 'Hunter', 'Warlock'][cls] && r.element === element)
 }
+
 export const roleFit = (strategy: Strategy, aim: string, pvp: boolean) => {
   const role = strategy.role
+
   if (pvp) return role === 'pvp' ? fit.pvp : 0
   if (role === 'pvp') return fit.pvpInPve
   const wantsDamage = /boss|raid|dps|damage|burst/i.test(aim)
   const solo = /solo|alone/i.test(aim)
+
   if (role === 'support' && solo) return fit.supportSolo
   if (role === 'support' && /support|heal allies/i.test(aim)) return fit.supportAsked
   if (role === 'support' && /well of radiance|teammate heals/i.test(aim)) return fit.supportTeamOnly
@@ -46,40 +52,51 @@ export const diverseTrios = <T extends { score: number; models: string[] }>(trio
   const pool = trios.filter((t) => t.score >= best.score - reuse.trioWindow)
   const chosen = [best]
   const uses = new Map(prior)
+
   while (chosen.length < limit) {
     for (const name of chosen.at(-1)!.models) uses.set(name, (uses.get(name) ?? 0) + 1)
+
     let winner: T | undefined,
       high = -Infinity
+
     for (const t of pool) {
       if (chosen.includes(t)) continue
       const score = t.score - t.models.reduce((sum, n) => sum + reuseCost(uses.get(n) ?? 0), 0)
+
       if (score > high) {
         winner = t
         high = score
       }
     }
+
     if (!winner) break
     chosen.push(winner)
   }
+
   return chosen
 }
 
 type Ranked = { score: number; models: Model[]; strategy?: Strategy; transfers: number; changes: number }
+
 // Keep competing partial grids so a flexible early slot can make way for a later lock.
 export const coordinate = <T extends Ranked>(lists: T[][], variety: boolean) => {
   let beam: { score: number; chosen: T[]; used: Map<Model, number>; loops: Set<string> }[] = [
     { score: 0, chosen: [], used: new Map(), loops: new Set() },
   ]
+
   for (const options of lists) {
     if (!options.length) continue
     beam = beam
       .flatMap((path) =>
         options.map((o) => {
           const loop = o.strategy?.key
+
           const penalty =
             (loop && path.loops.has(loop) ? reuse.repeatedLoop : 0) +
             (variety ? o.models.reduce<number>((s, h) => s + reuseCost(path.used.get(h) ?? 0), 0) : 0)
+
           const used = new Map(path.used)
+
           for (const h of o.models) used.set(h, (used.get(h) ?? 0) + 1)
           return {
             chosen: [...path.chosen, o],
@@ -92,5 +109,6 @@ export const coordinate = <T extends Ranked>(lists: T[][], variety: boolean) => 
       .sort((a, b) => b.score - a.score)
       .slice(0, BEAM_WIDTH)
   }
+
   return beam[0].chosen
 }

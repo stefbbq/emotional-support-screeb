@@ -14,6 +14,7 @@ import { characterId, hash, id, membershipId, page, textFilter } from './schemas
 export const registerFashion = (client: BungieClient, state: ToolContext, canWrite: boolean) => {
   const name = z.string().trim().min(1).max(limits.outfitName).optional()
   const piece = z.object({ shader: hash.optional(), ornament: hash.optional() }).strict()
+
   const fashionLoadout = handler(
     {
       action: z
@@ -56,6 +57,7 @@ export const registerFashion = (client: BungieClient, state: ToolContext, canWri
                   })
               : undefined,
           )
+
         if (['list', 'options', 'preview'].includes(args.action)) return run()
         return state.serialize(async () => {
           if (args.action === 'apply') await state.batch.checkIdle()
@@ -63,5 +65,6 @@ export const registerFashion = (client: BungieClient, state: ToolContext, canWri
         })
       }),
   )
+
   return { fashionLoadout }
 }

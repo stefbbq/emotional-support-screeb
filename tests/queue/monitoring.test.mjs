@@ -15,6 +15,7 @@ const confirmed = {
     execution: { staleReads: 2 },
   },
 }
+
 const blocked = {
   id: 'private',
   characterId: 'private',
@@ -26,11 +27,13 @@ const blocked = {
 
 test('a resume adds only new saves, stale reads and waits, with no identifiers or free text', () => {
   const initial = attemptMetrics(blocked)
+
   assert.equal(initial.runs.blocked, 1)
   assert.equal(initial.interruptions.capacity, 1)
   assert.equal(initial.stale, 2)
   const resumed = attemptMetrics({ ...blocked, metricBaseline: counters(blocked), status: 'completed', entries: [confirmed, confirmed] })
   const row = report(mergeMetrics(initial, { ...resumed, private: 'private', runs: { ...resumed.runs, private: 3 } }))
+
   assert.equal(row.attempts, 2)
   assert.equal(row.completionRate, 0.5)
   assert.equal(row.confirmed, 2)
@@ -44,8 +47,10 @@ test('a resume adds only new saves, stale reads and waits, with no identifiers o
 test('daily reports coalesce writes, retry unavailable KV and expire in 30 days', async () => {
   const now = Date.UTC(2026, 11, 1)
   let alarm = null
+
   const rows = new Map(),
     writes = []
+
   const storage = {
     transaction: (f) => f(storage),
     get: (key) => rows.get(key),
@@ -55,7 +60,9 @@ test('daily reports coalesce writes, retry unavailable KV and expire in 30 days'
     getAlarm: () => alarm,
     setAlarm: (v) => (alarm = v),
   }
+
   const kv = { put: async (...args) => writes.push(args) }
+
   await record(storage, attemptMetrics(blocked), now)
   await record(storage, attemptMetrics(blocked), now + 2000)
   assert.equal(alarm, now + 30000)
@@ -83,6 +90,7 @@ test('daily reports coalesce writes, retry unavailable KV and expire in 30 days'
 test('operation time counts only new work across resumes and supports legacy rows', () => {
   const previous = counters(blocked)
   const run = structuredClone(blocked)
+
   run.metricBaseline = previous
   run.entries[1].timing = {
     InsertSocketPlugFree: { calls: 8, ms: 24000, errors: 1 },
@@ -90,8 +98,10 @@ test('operation time counts only new work across resumes and supports legacy row
     secret: { calls: 1 },
   }
   const old = attemptMetrics(blocked)
+
   delete old.timing
   const row = mergeMetrics(old, attemptMetrics(run))
+
   assert.deepEqual(row.timing.InsertSocketPlugFree, { calls: 8, ms: 24000, errors: 1 })
   assert.equal(row.timing.backoff.calls, 1)
   assert.equal(row.timing.secret, undefined)

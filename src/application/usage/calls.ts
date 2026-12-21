@@ -66,6 +66,7 @@ export const platform = (...sources: unknown[]) => {
   for (const v of sources) {
     if (typeof v !== 'string') continue
     const name = v.slice(0, MAX_CLIENT_NAME).toLowerCase()
+
     if (/claude[ _/-]?code/.test(name)) return 'Claude Code'
     if (/claude|anthropic/.test(name)) return 'Claude'
     if (/codex/.test(name)) return 'Codex'
@@ -76,6 +77,7 @@ export const platform = (...sources: unknown[]) => {
     if (/vscode|visual studio code/.test(name)) return 'VS Code'
     if (/inspector/.test(name)) return 'MCP Inspector'
   }
+
   return 'Unknown'
 }
 

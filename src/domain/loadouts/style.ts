@@ -22,8 +22,10 @@ const LOADOUT_COLUMNS = 4
 // which subclass was saved. This helper only labels positions the API returned.
 export const elementPosition = (slot: number) => {
   if (!Number.isInteger(slot) || slot < 1 || slot > LOADOUT_SLOTS) return
+
   const row = Math.floor((slot - 1) / LOADOUT_COLUMNS),
     column = (slot - 1) % LOADOUT_COLUMNS
+
   return {
     row: row + 1,
     column: column + 1,
@@ -38,6 +40,7 @@ const names: Record<number, string> = presets.names
 const colors: Record<number, string> = presets.colors
 const icons: Record<number, string> = presets.icons
 const palette: Record<string, string> = { Arc: 'Cyan', Solar: 'Orange', Void: 'Purple', Stasis: 'Blue', Strand: 'Green', Prismatic: 'Pink' }
+
 export const elements: Record<string, string[]> = {
   Void: ['Voidwalker', 'Nightstalker', 'Sentinel'],
   Solar: ['Dawnblade', 'Gunslinger', 'Sunbreaker'],
@@ -45,11 +48,14 @@ export const elements: Record<string, string[]> = {
   Strand: ['Broodweaver', 'Threadrunner', 'Berserker'],
   Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
 }
+
 export const elementOf = (name?: string) => {
   const normalized = name?.trim().toLowerCase()
+
   if (normalized?.startsWith('prismatic')) return 'Prismatic'
   return Object.keys(elements).find((e) => [e, ...elements[e]].some((s) => s.toLowerCase() === normalized))
 }
+
 export const describeStyle = (ids: PresetIds) => {
   return {
     name: names[ids.nameHash] ?? String(ids.nameHash),
@@ -57,32 +63,42 @@ export const describeStyle = (ids: PresetIds) => {
     icon: icons[ids.iconHash] ?? String(ids.iconHash),
   }
 }
+
 export const presetMenu = (p: LoadoutPresets) => {
   const options = (values: number[], labels: Record<number, string>) =>
     values.filter((v) => v && v !== NO_UNIQUE_LABEL_HASH).map((hash) => ({ hash, label: labels[hash] ?? String(hash) }))
+
   return {
     names: options(p.loadoutNameHashes, names),
     colors: options(p.loadoutColorHashes, colors),
     icons: options(p.loadoutIconHashes, icons),
   }
 }
+
 export const chooseStyle = (p: LoadoutPresets, row: Loadout, used: number[], theme?: string, choice?: Appearance, preserve = true) => {
   const menu = presetMenu(p)
+
   const pick = (list: typeof menu.names, value: number, requested?: string, preferred?: string, unique = false) => {
     if (!list.length) throw new Error('No valid presets available. No change sent.')
     const match = (s?: string) => list.find((o) => o.label.toLowerCase() === s?.toLowerCase() || String(o.hash) === s)
+
     if (requested) {
       const found = match(requested)
+
       if (!found) throw new Error(`Unknown preset "${requested}". Choose from ${list.map((o) => o.label).join(', ')}`)
       return found.hash
     }
+
     if (preserve && occupied(row) && list.some((o) => o.hash === value)) return value
     const allowed = (hash: number) => !unique || !used.includes(hash)
     const wanted = match(preferred)
+
     if (wanted) return wanted.hash
     const candidates = unique ? list.filter((o) => o.label !== 'Prismatic' && !Object.hasOwn(elements, o.label)) : list
+
     return candidates.find((o) => allowed(o.hash))?.hash ?? candidates[0]?.hash ?? list[0].hash
   }
+
   return {
     nameHash: pick(menu.names, row.nameHash, choice?.name, theme, true),
     colorHash: pick(menu.colors, row.colorHash, choice?.color, palette[theme ?? '']),

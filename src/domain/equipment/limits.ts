@@ -10,6 +10,7 @@ const UNKNOWN_CLASS_TYPE = 3
 
 export const equipLimit = (definition?: Definition) => {
   const block = definition?.equippingBlock
+
   if (block?.uniqueLabelHash && block.uniqueLabelHash !== NO_UNIQUE_LABEL_HASH) return String(block.uniqueLabelHash)
   if (block?.uniqueLabel) return block.uniqueLabel
   if (definition?.inventory?.tierType === EXOTIC_TIER_TYPE || definition?.inventory?.tierTypeName === 'Exotic')
@@ -18,6 +19,7 @@ export const equipLimit = (definition?: Definition) => {
 
 export const isSpare = (definition: Definition | undefined, cls: number) => {
   const tier = definition?.inventory
+
   return (
     !!definition &&
     !equipLimit(definition) &&
@@ -34,6 +36,7 @@ export const releaseOrder = (
     const slot = gearSlots[item.bucketHash]
     const replacement = selection.find((p) => p.slot === slot)
     const limit = equipLimit(definition)
+
     return limit && replacement && selection.some((p) => p.slot !== slot && equipLimit(p.definition) === limit)
       ? [replacement.item.itemInstanceId]
       : []

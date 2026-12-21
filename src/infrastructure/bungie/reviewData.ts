@@ -18,6 +18,7 @@ export const demoJournal: import('../../application/progression/journey.ts').Cat
   collections: { 88: ['Sample reward', 599, 'Sample Nightfall', 0, 'Helmet', 'Legendary', 'Vanguard'] },
 }
 export const definitions = new Map<string, Definition>()
+
 const define = (type: string, hash: number, name: string, extra: Definition = {}, description?: string) => {
   definitions.set(`${type}/${hash}`, { displayProperties: { name, description }, ...extra })
 }
@@ -102,9 +103,11 @@ const perks: Record<number, string> = {
   3040080535: 'Healing Grenade',
   3644045871: 'Arcane Needle',
 }
+
 for (const [key, name] of Object.entries(perks)) {
   const hash = Number(key)
   const mod = (hash >= 200 && hash < 300) || [1285086138, 2485657760, 3726719281].includes(hash)
+
   define(itemDefinition, hash, name, {
     itemTypeDisplayName: mod ? 'Armor mod' : hash < 200 ? 'Weapon perk' : 'Subclass option',
     plug: mod
@@ -123,6 +126,7 @@ type Gear = {
   choices: number[][]
 }
 export const gear: Record<string, Gear> = {}
+
 const add = (
   id: string,
   hash: number,
@@ -136,9 +140,11 @@ const add = (
   exotic = false,
 ) => {
   const subclass = bucket === 3284755031
+
   if (!damage && !subclass) {
     choices.push([2325217837, 1335424935, 2653012761], [702981643, ...(bucket === 3448274439 ? [2014814167] : [])])
   }
+
   gear[id] = { hash, bucket, power, choices, damage }
   define(itemDefinition, hash, name, {
     itemType: subclass ? 16 : damage ? 3 : 2,
@@ -149,6 +155,7 @@ const add = (
     sockets: { socketEntries: choices.map(() => ({})) },
   })
 }
+
 add('1001', 501, 1498876634, 'Hung Jury SR4', 'Scout Rifle', 445, [[101], [104]], 1, 1)
 add('1002', 502, 2465295065, 'Luna’s Howl', 'Hand Cannon', 449, [[106], [107]], 3, 1)
 add(

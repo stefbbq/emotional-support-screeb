@@ -14,10 +14,13 @@ export type LootState = {
 export const checkpoint = (owned: ReadonlyMap<string, unknown>, old: LootState | undefined, now: number, refresh: boolean) => {
   const previous = old && old.expiresAt > now ? old : undefined
   const seen = new Set(previous?.seen ?? [])
+
   const firstSeen = Object.fromEntries(
     Object.entries(previous?.firstSeen ?? {}).filter(([id, seenAt]) => owned.has(id) && seenAt > now - retentionMs),
   )
+
   let newCount = 0
+
   if (refresh && previous) {
     for (const id of owned.keys()) {
       if (!seen.has(id)) {
@@ -26,7 +29,9 @@ export const checkpoint = (owned: ReadonlyMap<string, unknown>, old: LootState |
       }
     }
   }
+
   const baselineCreated = refresh && !previous
+
   const next = refresh
     ? {
         expiresAt: now + retentionMs,
@@ -35,5 +40,6 @@ export const checkpoint = (owned: ReadonlyMap<string, unknown>, old: LootState |
         firstSeen,
       }
     : undefined
+
   return { next, firstSeen, newCount, baselineCreated, checkedAt: refresh ? now : previous?.checkedAt, previousCheck: previous?.checkedAt }
 }

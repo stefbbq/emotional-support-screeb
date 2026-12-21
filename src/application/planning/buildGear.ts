@@ -4,6 +4,7 @@ import { inventory } from './search.ts'
 
 export const describeOwned = async (client: BungieClient, profile: GearProfile, item: OwnedItem, definition?: Definition) => {
   const def = definition ?? (await client.definition(itemDefinition, item.itemHash))
+
   return {
     ...gearSummary(
       item,
@@ -32,14 +33,17 @@ export const findBuildGear = async (
 ) => {
   const { rows, owned, coverage } = await inventory(client, profile, args)
   const groups = new Map<number, typeof rows>()
+
   for (const row of rows) {
     if (row.location === 'postmaster') continue
     if (!groups.has(row.itemHash)) groups.set(row.itemHash, [])
     groups.get(row.itemHash)!.push(row)
   }
+
   const hashes = new Set(args.itemHashes)
   const all = [...owned.values()]
   const entries = [...groups].slice(args.offset, args.offset + args.limit)
+
   return {
     ...coverage,
     totalDefinitions: groups.size,

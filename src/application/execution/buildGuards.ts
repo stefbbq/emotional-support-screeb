@@ -15,6 +15,7 @@ export const adoptDirectSave = async (journal: Journal, slot: number, itemIds: s
       (op) => !op.batchId && !op.customization && op.selection.slot === slot && (op.submittedAt ?? 0) >= (journal.data.lastWriteAt ?? 0),
     )
     .sort((a, b) => (b.submittedAt ?? 0) - (a.submittedAt ?? 0))[0]
+
   if (
     direct?.savedItems &&
     direct.savedItems.length === itemIds.length &&
@@ -30,6 +31,7 @@ export const adoptDirectSave = async (journal: Journal, slot: number, itemIds: s
     Object.assign(journal.data, { savedItems: direct.savedItems, submittedAt: direct.submittedAt, beforeMint: direct.beforeMint })
     await journal.persist()
   }
+
   delete journal.data.reconcileDirect
 }
 
@@ -45,18 +47,22 @@ export const drift = (
   itemIds: string[],
 ): Stop | undefined => {
   const writes = data.writes
+
   if (original.slot !== sources.slot) return ['save', 'Destination changed since preview.']
   if (!started(data, characterId) && original.equipped !== sources.equipped)
     return ['equipment', 'Current gear changed since preview. Preview again before changing it.']
+
   if (data.startGear && started(data, characterId)) {
     for (const [slotName, id] of Object.entries(observation(profile, characterId).slots)) {
       if (data.startGear[slotName] !== id && !itemIds.includes(id))
         return ['equipment', `Unexpected ${slotName} equipped. Preview the new gear before continuing.`]
     }
   }
+
   for (const id of itemIds) {
     if (original[id] === sources[id]) continue
     const current = owned.get(id)
+
     if (
       (writes[`vault:${id}`] && current?.location === 'vault') ||
       (writes[`transfer:${id}`] && current?.characterId === characterId) ||
@@ -75,15 +81,19 @@ export const drift = (
 // Vault moves that have now arrived are recorded.
 export const unsettled = (data: Operation, owned: Owned, characterId: string, itemIds: string[]): Stop | undefined => {
   const writes = data.writes
+
   if (started(data, characterId)) {
     const outstanding = itemIds.filter((id) => owned.get(id)?.location !== 'equipped')
+
     if (outstanding.length && writes[`equip:${characterId}`])
       return ['equipment', 'Earlier equip has no item results. Checking equipment without repeating it.']
+
     for (const id of outstanding) {
       const last = data.equips
         ?.filter((a) => a.characterId === characterId)
         .flatMap((a) => a.items)
         .findLast((i) => i.itemId === id)
+
       if (last && (last.code === 1 || last.code === undefined))
         return [
           'equipment',
@@ -93,6 +103,7 @@ export const unsettled = (data: Operation, owned: Owned, characterId: string, it
         ]
     }
   }
+
   for (const move of [...(data.vaultMoves ?? []), ...(data.automaticMoves ?? [])]) {
     if (!writes[`vault:${move.itemId}`] || data.vaulted?.includes(move.itemId)) continue
     if (owned.get(move.itemId)?.location !== 'vault') return ['transfer', `Checking whether ${move.name} reached the vault.`]

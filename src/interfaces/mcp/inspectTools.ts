@@ -18,6 +18,7 @@ export const registerInspection = (add: Add, h: Handlers, entries: Map<Tool, Ent
     { intent: textFilter, tool: textFilter },
     async (a) => {
       const words = a.intent?.toLowerCase().match(/[a-z0-9]+/g) ?? []
+
       const matches = [...entries]
         .filter(([name]) => (a.tool ? name === a.tool : name !== 'screeb_discover'))
         .map(([name, entry]) => ({
@@ -30,11 +31,13 @@ export const registerInspection = (add: Add, h: Handlers, entries: Map<Tool, Ent
         }))
         .filter((r) => !words.length || r.score > 0)
         .sort((a, b) => b.score - a.score)
+
       const capabilities = matches
         .slice(0, words.length ? limits.discovery.matches : limits.discovery.all)
         .map(({ name, entry }) =>
           a.tool || words.length ? describe(name, entry) : { tool: name, title: entry.title, effect: entry.effect },
         )
+
       return { value: { capabilities, examplesAreIllustrative: true } }
     },
   )
@@ -106,6 +109,7 @@ export const registerInspection = (add: Add, h: Handlers, entries: Map<Tool, Ent
     },
   )
   const { kind: _kind, ...journal } = h.getCollectionProgress.shape
+
   add(
     'progress_guide',
     'Plan progression',

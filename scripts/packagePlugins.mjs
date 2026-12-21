@@ -13,7 +13,9 @@ export const packages = () => {
   const connection = JSON.parse(read('plugins/chatgpt/mcp.json'))
   const listing = manifest.extensions['com.openai'].interface
   const icon = listing.logo.replace(/^\.\//, '')
+
   if (!/^assets\/[a-z0-9-]+\.svg$/.test(icon) || listing.composerIcon !== listing.logo) throw Error('Invalid plugin logo path')
+
   const claude = {
     name: manifest.name,
     displayName: listing.displayName,
@@ -28,8 +30,10 @@ export const packages = () => {
     termsOfServiceUrl: listing.termsOfServiceURL,
     mcpServers: { screeb: { type: 'http', url: connection.mcpServers.screeb.url } },
   }
+
   // The packaged icon is the mark the site serves, so the two cannot drift.
   const shared = { [icon]: read(`public/${icon}`), [skill]: read(`plugins/shared/${skill}`) }
+
   return {
     claude: {
       '.claude-plugin/plugin.json': Buffer.from(`${JSON.stringify(claude, null, 2)}\n`),
@@ -48,11 +52,15 @@ export const packages = () => {
 export const zip = (files) => {
   const records = [],
     directory = []
+
   let offset = 0
+
   for (const [name, data] of Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1))) {
     const path = Buffer.from(name),
       body = deflateRawSync(data, { level: 9 })
+
     const fields = Buffer.alloc(26)
+
     fields.writeUInt16LE(20, 0)
     fields.writeUInt16LE(0x0800, 2)
     fields.writeUInt16LE(8, 4)
@@ -62,8 +70,10 @@ export const zip = (files) => {
     fields.writeUInt32LE(data.length, 18)
     fields.writeUInt16LE(path.length, 22)
     const local = Buffer.alloc(4)
+
     local.writeUInt32LE(0x04034b50)
     const entry = Buffer.alloc(46)
+
     entry.writeUInt32LE(0x02014b50)
     entry.writeUInt16LE(20, 4)
     fields.copy(entry, 6)
@@ -72,9 +82,12 @@ export const zip = (files) => {
     directory.push(entry, path)
     offset += 30 + path.length + body.length
   }
+
   const size = directory.reduce((sum, part) => sum + part.length, 0),
     count = directory.length / 2
+
   const end = Buffer.alloc(22)
+
   end.writeUInt32LE(0x06054b50)
   end.writeUInt16LE(count, 8)
   end.writeUInt16LE(count, 10)
@@ -85,6 +98,7 @@ export const zip = (files) => {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const out = new URL('dist/plugins/', root)
+
   mkdirSync(out, { recursive: true })
   for (const [platform, files] of Object.entries(packages()))
     writeFileSync(new URL(`emotional-support-screeb-${platform}.zip`, out), zip(files))
