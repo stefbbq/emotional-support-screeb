@@ -1,3 +1,4 @@
+import scoring from '../../domain/scoring.json' with { type: 'json' }
 import { Component } from '../../domain/components.ts'
 import { fragmentIndex as fragments, modIndex as mods, setIndex as sets, statSocketIndex } from '../../domain/progression/indexes.ts'
 import { readiness } from './readiness.ts'
@@ -6,9 +7,17 @@ import { armorMod } from './armor.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, gearSlots, inventoryComponents } from '../../domain/inventory/inventory.ts'
 import { type Candidate, inventory } from './search.ts'
-import { armorStats, stats } from '../../domain/inventory/stats.ts'
+import { MAX_STAT, armorStats, stats } from '../../domain/inventory/stats.ts'
 export { stats }
 import type { SocketChange } from './sockets.ts'
+
+const cost = scoring.optimizer
+const DEFAULT_SET_PIECES = 2
+// Bounds on the search frontier, so accounts with hundreds of armor pieces stay fast.
+const MIN_WIDTH = 20
+const MAX_WIDTH = 320
+const STATE_BUDGET = 24_000
+const FRONTIER_LIMIT = 4096
 
 const setByHash = new Map<number, string>()
 for (const [key, [, hashes]] of Object.entries(sets)) for (const hash of hashes) setByHash.set(hash, key)
@@ -96,11 +105,11 @@ export function solveArmor(
   const exoticSlot = exotic && armor.find((r) => r.rarity === 'Exotic' && r.name?.toLowerCase().replaceAll('’', "'") === exotic)?.slot
   if (exotic && !exoticSlot) return { reason: 'Requested exotic armor is unavailable.' }
   const desiredSet = args.setName?.toLowerCase()
-  const need = desiredSet ? (args.minPieces ?? 2) : 0
+  const need = desiredSet ? (args.minPieces ?? DEFAULT_SET_PIECES) : 0
   if (args.minPieces && !desiredSet) return { reason: 'A set name is required for a set piece target.' }
   const targets = vector(args.minimum ?? {})
   const priority = [...new Set(args.prioritize?.length ? args.prioritize : ['Health', 'Grenade'])]
-  const weights = stats.map((s) => (priority.includes(s) ? 2 ** (priority.length - priority.indexOf(s)) : 0.1))
+  const weights = stats.map((s) => (priority.includes(s) ? cost.priorityBase ** (priority.length - priority.indexOf(s)) : cost.otherStat))
   const bonuses: Record<string, number> = {}
   const conditional: { hash: number; stat: string; value: number }[] = []
   for (const hash of new Set(fragmentHashes))
@@ -179,7 +188,7 @@ export function solveArmor(
   for (const { variants } of choices) {
     const next: State[] = []
     // Cap the frontier, including on accounts with hundreds of armor pieces.
-    const width = Math.max(20, Math.min(320, Math.floor(24000 / variants.length)))
+    const width = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.floor(STATE_BUDGET / variants.length)))
     if (states.length > width) {
       truncated = true
       states.length = width
@@ -195,16 +204,16 @@ export function solveArmor(
         // Keep stat and set targets ahead of upgrade costs, then prefer usable pieces.
         const penalty =
           state.penalty +
-          (condition.upgrade ? 2000000 : 0) +
-          (condition.legacy ? 1800 : 0) +
-          (pick.row.action === 'transfer' ? 2 : pick.row.action === 'equipped' ? 0 : 1) +
+          (condition.upgrade ? cost.upgrade : 0) +
+          (condition.legacy ? cost.legacy : 0) +
+          (pick.row.action === 'transfer' ? cost.transfer : pick.row.action === 'equipped' ? 0 : 1) +
           (pick.change ? 1 : 0)
         const score = points.reduce(
-          (v, p, i) => v + Math.min(200, p) * weights[i] - Math.max(0, targets[i] - p) * 100000,
-          -penalty * 0.01 - Math.max(0, need - count) * 1e8,
+          (v, p, i) => v + Math.min(MAX_STAT, p) * weights[i] - Math.max(0, targets[i] - p) * cost.missedTarget,
+          -penalty * cost.penaltyWeight - Math.max(0, need - count) * cost.missingSetPiece,
         )
         next.push({ picks: [...state.picks, pick], points, exotic: isExotic || state.exotic, penalty, score, count })
-        if (next.length >= 4096) {
+        if (next.length >= FRONTIER_LIMIT) {
           truncated = true
           next.sort((a, b) => b.score - a.score)
           next.length = width
@@ -246,7 +255,7 @@ export function solveArmor(
     excludedMissingStats,
     truncated,
     visited,
-    wastedAbove200: totals.reduce((n, p) => n + Math.max(0, p - 200), 0),
+    wastedAbove200: totals.reduce((n, p) => n + Math.max(0, p - MAX_STAT), 0),
     armor: best.picks.map(({ row, change, energyAfter }) => ({
       itemId: row.itemId,
       name: row.name,

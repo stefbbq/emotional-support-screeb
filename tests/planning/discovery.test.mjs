@@ -2,11 +2,16 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { solveArmor } from '../../src/application/planning/optimizer.ts'
-import { journal, questPath } from '../../src/application/progression/journey.ts'
+import { journal } from '../../src/application/progression/journey.ts'
+import { questPath } from '../../src/application/progression/questPath.ts'
 import { ownedPlugs, wishlistMatch } from '../../src/domain/loot/rolls.ts'
 import { searchInventory } from '../../src/application/planning/search.ts'
 import { auditLoadouts, evaluateLoot } from '../../src/application/planning/assessment.ts'
 import data from '../../src/domain/progression/indexes.json' with { type: 'json' }
+import { elementPosition } from '../../src/application/execution/loadouts.ts'
+import { compareBuilds } from '../../src/application/planning/compare.ts'
+import { preferences } from '../../src/application/planning/armor.ts'
+import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' }
 
 const character = { characterId: '1', classType: 2, dateLastPlayed: '2026-01-01' }
 test('the index includes all requirements of every supported title, including medals', () => {
@@ -146,11 +151,6 @@ test('quest path resolves an uninstanced active quest before the other matching 
   assert.equal(r.currentStep, 2)
   assert.equal(r.steps[1].counts[0].remaining, 3)
 })
-
-import { elementPosition } from '../../src/application/execution/loadouts.ts'
-import { compareBuilds } from '../../src/application/planning/compare.ts'
-import { preferences } from '../../src/application/planning/armor.ts'
-import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' }
 
 test('four-column positions are labels only and respect the end of the fifth row', () => {
   assert.deepEqual(

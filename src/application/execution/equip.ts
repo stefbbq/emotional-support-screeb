@@ -1,23 +1,16 @@
+import { planEquipment } from './equipPlan.ts'
+import { ErrorCode, TRANSFER_BLOCKED } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
-import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
-import {
-  type GearProfile,
-  type OwnedItem,
-  gearSlots,
-  inventoryComponents,
-  itemDefinition,
-  listOwned,
-  requireCharacter,
-  requireLoadout,
-} from '../../domain/inventory/inventory.ts'
-import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts'
+import { type GearProfile, type OwnedItem, inventoryComponents, listOwned, requireLoadout } from '../../domain/inventory/inventory.ts'
 import { type Incoming, type SpacePreferences, type Step, type VaultMove, planTransfers } from '../planning/vault.ts'
 import { observation, observeGear, sendEquipment } from './equipment.ts'
 import { Journal, dispatch } from './operations.ts'
 import { delay, message } from '../../shared/runtime.ts'
 import { MINUTE_MS } from '../../shared/time.ts'
+
+const TRANSFER_SPACING_MS = 250
 
 type EquipmentResult = {
   plan: { itemId: string; slot: string; name?: string; from: string; fromCharacter?: string; needsTransfer: boolean }[]
@@ -63,7 +56,7 @@ async function preflight(
       actual.itemHash !== item.itemHash ||
       actual.location !== item.location ||
       actual.characterId !== item.characterId ||
-      (moving && (actual.transferStatus ?? 0) & 3)
+      (moving && (actual.transferStatus ?? 0) & TRANSFER_BLOCKED)
     )
       return `${definition.displayProperties?.name ?? item.itemInstanceId} changed location or eligibility. Preview again.`
   }
@@ -97,98 +90,7 @@ export async function equipBuild(
       journal?.data.makeRoom ? [...inventoryComponents, Component.CharacterLoadouts] : inventoryComponents,
       'approval',
     ))
-  const character = requireCharacter(profile, characterId)
-  const owned = listOwned(profile)
-  const bundled = (await client.catalogVersion?.()) === catalogVersion
-  const gearDefinition = (hash: number) => (bundled && catalogDefinition(hash)) || client.definition(itemDefinition, hash)
-  const problems: Array<{ itemId: string; reason: string }> = []
-  const chosen = await Promise.all(
-    [...new Set(itemIds)].map(async (id) => {
-      const item = owned.get(id)
-      if (!item) {
-        problems.push({ itemId: id, reason: 'Not in this membership’s inventory.' })
-        return
-      }
-      const definition = await gearDefinition(item.itemHash)
-      const slot = gearSlots[definition?.inventory?.bucketTypeHash ?? item.bucketHash]
-      if (!definition || !slot) {
-        problems.push({ itemId: id, reason: 'Bungie did not identify an equippable build slot.' })
-        return
-      }
-      if (definition.classType !== undefined && definition.classType < 3 && definition.classType !== character.classType) {
-        problems.push({ itemId: id, reason: 'Not compatible with the selected class.' })
-      }
-      if (item.location === 'postmaster') problems.push({ itemId: id, reason: 'Retrieve it from the Postmaster first.' })
-      const moving = item.characterId !== characterId
-      if (slot === 'artifact' && moving) problems.push({ itemId: id, reason: 'Choose an artifact on the selected character.' })
-      if (moving && (item.location === 'equipped' || (item.transferStatus ?? 0) & 2)) {
-        problems.push({
-          itemId: id,
-          reason: 'This item cannot move from its current location. Unequip it on its current character if needed.',
-        })
-      }
-      return { item, definition, slot, moving }
-    }),
-  )
-  const selection = chosen.filter((row) => row !== undefined)
-  const buildSlots = new Set<string>()
-  for (const row of selection) {
-    if (buildSlots.has(row.slot)) problems.push({ itemId: row.item.itemInstanceId, reason: `Multiple items target the ${row.slot} slot.` })
-    buildSlots.add(row.slot)
-  }
-
-  const currentGear = await Promise.all(
-    (profile.characterEquipment?.data?.[characterId]?.items ?? [])
-      .filter((item) => {
-        const slot = gearSlots[item.bucketHash]
-        return !!slot
-      })
-      .map(async (item) => ({ item, definition: await gearDefinition(item.itemHash) })),
-  )
-  const retained = currentGear.filter((r) => !buildSlots.has(gearSlots[r.item.bucketHash]))
-  const release = releaseOrder(currentGear, selection)
-  for (const { item, definition } of currentGear) {
-    const slot = gearSlots[item.bucketHash]
-    if (!definition && selection.some((p) => equipLimit(p.definition))) {
-      problems.push({ itemId: item.itemInstanceId!, reason: `Cannot verify the current ${slot} equip limit. Refresh the preview.` })
-      continue
-    }
-  }
-  const unique = new Map<string, string | undefined>()
-  for (const { item, definition } of [...selection, ...retained]) {
-    const label = equipLimit(definition)
-    if (!label) continue
-    if (unique.has(label)) {
-      const bucket = definition?.inventory?.bucketTypeHash ?? item.bucketHash
-      const replacement = [...owned.values()].find((i) => {
-        if (i.location === 'equipped' || i.location === 'postmaster' || (i.characterId !== characterId && (i.transferStatus ?? 0) & 2))
-          return false
-        const alt = catalogDefinition(i.itemHash)
-        return (
-          alt &&
-          alt.inventory?.bucketTypeHash === bucket &&
-          !equipLimit(alt) &&
-          (alt.classType === 3 || alt.classType === character.classType)
-        )
-      })
-      const suggestion = replacement
-        ? ` Consider ${catalogDefinition(replacement.itemHash)?.displayProperties?.name} (${replacement.itemInstanceId}) and preview again.`
-        : ' Select a compatible replacement and preview again.'
-      problems.push({
-        itemId: item.itemInstanceId ?? '',
-        reason: `This selection conflicts with ${unique.get(label) ?? 'another item'} in the final equipped set.${suggestion}`,
-      })
-    }
-    unique.set(label, definition?.displayProperties?.name)
-  }
-  const plan = selection.map(({ item, definition, slot, moving }) => ({
-    itemId: item.itemInstanceId,
-    name: definition.displayProperties?.name,
-    slot,
-    from: item.location,
-    fromCharacter: item.characterId,
-    needsTransfer: moving,
-  }))
+  const { selection, plan, problems, release } = await planEquipment(client, profile, characterId, itemIds)
   if (problems.length) return { preview, ready: false, plan, problems, release }
   const space = await planTransfers(client, profile, characterId, selection, journal?.data, planning)
   if (space.waiting) return { plan, pending: true, reason: space.waiting }
@@ -231,11 +133,11 @@ export async function equipBuild(
       if (item.location === 'inventory' && item.characterId) {
         await transfer(client, membership, item, item.characterId, true, log)
         transfers.push({ itemId: item.itemInstanceId, to: 'vault' })
-        await delay(250)
+        await delay(TRANSFER_SPACING_MS)
       }
       await transfer(client, membership, item, characterId, false, log)
       transfers.push({ itemId: item.itemInstanceId, to: characterId })
-      await delay(250)
+      await delay(TRANSFER_SPACING_MS)
     }
     // A successful withdrawal into a free slot has no outgoing dependency.
     // Keep a full reconciliation barrier for deposits and cross-character hops.
@@ -299,7 +201,7 @@ export async function equipBuild(
       error instanceof ProfileReadError ||
       error instanceof PendingProfile ||
       (error instanceof BungieThrottle && journal?.data.batchId) ||
-      (error instanceof BungieRejection && error.code === 1642 && journal?.data.batchId)
+      (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination && journal?.data.batchId)
     )
       throw error
     const uncertainTransfer = Object.entries(log.data.writes).find(

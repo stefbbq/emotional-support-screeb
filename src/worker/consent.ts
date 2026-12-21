@@ -9,6 +9,7 @@ import { bungieAuthorizeUrl, bungieCallback } from '../interfaces/http/onboardin
 import { consentPage, noticePage, redirect } from '../interfaces/http/site.ts'
 import { type Env, type Handler, type ReviewGrant, bungieReady, read, reviewEnabled, write } from './env.ts'
 
+const REVIEW_PASSWORD_LENGTH = 43
 const unavailable = () => noticePage('Sign-in unavailable', 'Bungie sign-in is being configured.', HTTP_SERVICE_UNAVAILABLE)
 
 // An assistant can connect through Bungie or, when a reviewer password is set, through the sandbox.
@@ -19,7 +20,13 @@ export const whenConfigured =
 
 async function reviewLogin(body: FormData, env: Env) {
   const password = body.get('password')
-  if (!reviewEnabled(env) || body.get('username') !== 'reviewer' || typeof password !== 'string' || password.length !== 43) return false
+  if (
+    !reviewEnabled(env) ||
+    body.get('username') !== 'reviewer' ||
+    typeof password !== 'string' ||
+    password.length !== REVIEW_PASSWORD_LENGTH
+  )
+    return false
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(password))
   return timingSafeEqual(new Uint8Array(digest), Buffer.from(env.REVIEW_PASSWORD_SHA256!, 'hex'))
 }

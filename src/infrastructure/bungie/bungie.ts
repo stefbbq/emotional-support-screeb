@@ -16,6 +16,7 @@ const MIN_THROTTLE_WAIT_MS = 550
 
 const BUNGIE_SUCCESS_CODE = 1
 const DEFINITION_CACHE_LIMIT = 512
+const MAX_CONNECTIONS = 6
 
 // Memberships rarely change. A caller may keep them across requests for one grant.
 export type AccountCache = {
@@ -188,7 +189,7 @@ export class LiveBungieClient extends BungieClient {
 
   async request<T>(path: string, body?: object, authenticated = true): Promise<T> {
     // Reserve connection slots until the response bodies have been consumed.
-    if (this.activeConnections < 6) this.activeConnections++
+    if (this.activeConnections < MAX_CONNECTIONS) this.activeConnections++
     else await new Promise<void>((resolve) => this.connectionWaiters.push(resolve))
     try {
       return await this.fetchBungie<T>(path, body, authenticated)

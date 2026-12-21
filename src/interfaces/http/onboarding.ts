@@ -1,11 +1,15 @@
 import { type BungieSecrets, LiveBungieClient, exchangeBungieToken } from '../../infrastructure/bungie/bungie.ts'
-import { SECOND_MS } from '../../shared/time.ts'
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../shared/time.ts'
+import { AES_GCM_IV_BYTES } from '../../shared/runtime.ts'
 
 const stateCookie = '__Host-screeb-signin'
 const sessionCookie = '__Host-screeb-setup'
 const statePrefix = 'site-'
-const stateSeconds = 10 * 60
-const sessionSeconds = 60 * 60
+const STATE_MINUTES = 10
+const stateSeconds = (STATE_MINUTES * MINUTE_MS) / SECOND_MS
+const sessionSeconds = HOUR_MS / SECOND_MS
+const MAX_COOKIE_LENGTH = 4096
+const MAX_DISPLAY_NAME = 96
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 
@@ -38,7 +42,7 @@ function cookieContext(env: OnboardingEnv, name: string) {
 }
 
 async function seal(env: OnboardingEnv, purpose: string, value: string, maxAge: number) {
-  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES))
   const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * SECOND_MS }))
   const ciphertext = await crypto.subtle.encrypt(
     { name: 'AES-GCM', iv, additionalData: cookieContext(env, purpose) },
@@ -57,7 +61,7 @@ async function readCookie(request: Request, env: OnboardingEnv, name: string) {
   if (!entry || !env.ONBOARDING_SESSION_KEY) return undefined
   try {
     const [iv, ciphertext, extra] = entry.slice(name.length + 1).split('.')
-    if (!iv || !ciphertext || extra !== undefined || ciphertext.length > 4096) return undefined
+    if (!iv || !ciphertext || extra !== undefined || ciphertext.length > MAX_COOKIE_LENGTH) return undefined
     const plaintext = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: decode(iv), additionalData: cookieContext(env, name) },
       await sessionKey(env),
@@ -133,7 +137,7 @@ export async function finishSiteSignIn(request: Request, url: URL, env: Onboardi
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href,
   })
   const account = await new LiveBungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined)
-  const name = account?.bungieNetUser.displayName?.trim().slice(0, 96) || 'Bungie account'
+  const name = account?.bungieNetUser.displayName?.trim().slice(0, MAX_DISPLAY_NAME) || 'Bungie account'
   const primaryMembershipId = account?.destinyMemberships?.find((m) => m.membershipId === account.primaryMembershipId)?.membershipId
   const session: SiteAccount = { name, primaryMembershipId, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() }
   const sealed = await seal(env, sessionCookie, JSON.stringify(session), sessionSeconds)

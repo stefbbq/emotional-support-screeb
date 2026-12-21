@@ -1,3 +1,4 @@
+import { HOUR_MS } from '../../shared/time.ts'
 import { Component } from '../../domain/components.ts'
 import { type Write, actions, asWrite, changedBy } from '../../domain/actions.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership, PendingProfile, composeClient } from '../../domain/game.ts'
@@ -5,6 +6,7 @@ import { type GearProfile, gearSlots, listOwned } from '../../domain/inventory/i
 
 const IN_FLIGHT_TTL_MS = 5_000
 const WRITE_FENCE_MS = 90_000
+const MAX_CACHED_READS = 8
 
 type ExpectedLocation = { character?: string; equipped?: boolean; until: number }
 type Evidence = {
@@ -56,7 +58,7 @@ export function playerReads(now = Date.now) {
           if (epoch === generation && expires > now() && complete(value)) {
             values.delete(id)
             values.set(id, { value, expires })
-            if (values.size > 8) values.delete(values.keys().next().value!)
+            if (values.size > MAX_CACHED_READS) values.delete(values.keys().next().value!)
           }
           return value
         })
@@ -87,16 +89,16 @@ export function playerReads(now = Date.now) {
 
 function complete(profile: GearProfile, components: number[]) {
   const data: Record<number, unknown> = {
-    102: profile.profileInventory?.data,
-    103: profile.profileCurrencies?.data,
-    200: profile.characters?.data,
-    201: profile.characterInventories?.data,
-    205: profile.characterEquipment?.data,
-    206: profile.characterLoadouts?.data,
-    300: profile.itemComponents?.instances?.data,
-    304: profile.itemComponents?.stats?.data,
-    305: profile.itemComponents?.sockets?.data,
-    310: profile.itemComponents?.reusablePlugs?.data,
+    [Component.ProfileInventories]: profile.profileInventory?.data,
+    [Component.ProfileCurrencies]: profile.profileCurrencies?.data,
+    [Component.Characters]: profile.characters?.data,
+    [Component.CharacterInventories]: profile.characterInventories?.data,
+    [Component.CharacterEquipment]: profile.characterEquipment?.data,
+    [Component.CharacterLoadouts]: profile.characterLoadouts?.data,
+    [Component.ItemInstances]: profile.itemComponents?.instances?.data,
+    [Component.ItemStats]: profile.itemComponents?.stats?.data,
+    [Component.ItemSockets]: profile.itemComponents?.sockets?.data,
+    [Component.ItemReusablePlugs]: profile.itemComponents?.reusablePlugs?.data,
   }
   return components.every((c) => data[c] != null)
 }
@@ -150,7 +152,7 @@ export function profileReaders(
   let member: Membership | undefined
   const key = (m: Membership) => `evidence:${m.membershipType}:${m.membershipId}`
   const update = (m: Membership, reduce: (old: Evidence) => Evidence) =>
-    store.update(key(m), (old) => reduce(old && old.expiresAt > now() ? old : { expiresAt: now() + 3600000 }))
+    store.update(key(m), (old) => reduce(old && old.expiresAt > now() ? old : { expiresAt: now() + HOUR_MS }))
 
   async function profile<T>(m: Membership, components: number[], intent?: 'approval' | 'observe'): Promise<T> {
     member = m
@@ -222,7 +224,7 @@ export function profileReaders(
         if (!target) return
         const kind = changedBy(path)
         await update(target, (prior) => ({
-          expiresAt: at + 3600000,
+          expiresAt: at + HOUR_MS,
           changedAt: { ...prior.changedAt, [kind]: at },
           expected: Object.keys(changes).length ? { ...prior.expected, ...changes } : prior.expected,
         }))

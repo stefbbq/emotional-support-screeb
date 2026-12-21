@@ -1,9 +1,24 @@
+import { MINUTE_MS } from '../../shared/time.ts'
 import { HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_OK, HTTP_UNSUPPORTED_MEDIA_TYPE } from '../../shared/http.ts'
-import type { BatchTools, receipt } from '../../application/queue/batch.ts'
+import type { BatchTools } from '../../application/queue/batch.ts'
+import type { receipt } from '../../application/queue/receipt.ts'
 
 // The installed SDK implements the 2025 handshake. Adapt only the stateless
 // 2026 envelope here, keeping a single SDK tool registry and validation path.
 export const revision = '2026-07-28'
+// JSON-RPC error codes, then the ones the MCP tasks extension adds.
+const INVALID_REQUEST = -32600
+const METHOD_NOT_FOUND = -32601
+const INVALID_PARAMS = -32602
+const HEADER_MISMATCH = -32020
+const MISSING_CAPABILITY = -32021
+const UNSUPPORTED_VERSION = -32022
+const FAST_POLL_MS = 2_000
+const SLOW_POLL_MS = 10_000
+const DECISION_POLL_MS = 5_000
+// A client name that is not plain ASCII arrives base64-encoded between these markers.
+const ENCODED_PREFIX = '=?base64?'
+const ENCODED_SUFFIX = '?='
 const prefix = 'io.modelcontextprotocol/'
 const extension = `${prefix}tasks`
 const versions = [revision, '2025-11-25', '2025-06-18', '2025-03-26']
@@ -33,14 +48,15 @@ function taskResult(outcome: Receipt, review: boolean, initial = false, forms = 
     lastUpdatedAt: new Date(run.updated).toISOString(),
     ttlMs: outcome.expiresAt - run.created,
   }
-  if (outcome.status === 'running') return { ...fields, status: 'working', pollIntervalMs: Date.now() - run.created < 60000 ? 2000 : 10000 }
+  if (outcome.status === 'running')
+    return { ...fields, status: 'working', pollIntervalMs: Date.now() - run.created < MINUTE_MS ? FAST_POLL_MS : SLOW_POLL_MS }
   if (outcome.status === 'cancelled') return { ...fields, status: 'cancelled' }
   if (forms && outcome.awaitingChoice && outcome.decision) {
     const decision = outcome.decision
     return {
       ...fields,
       status: 'input_required',
-      pollIntervalMs: 5000,
+      pollIntervalMs: DECISION_POLL_MS,
       inputRequests: {
         [`queue-${run.id}`]: {
           method: 'elicitation/create',
@@ -79,9 +95,11 @@ function taskResult(outcome: Receipt, review: boolean, initial = false, forms = 
 }
 
 function decodeName(name: string | null) {
-  if (!name?.startsWith('=?base64?') || !name.endsWith('?=')) return name
+  if (!name?.startsWith(ENCODED_PREFIX) || !name.endsWith(ENCODED_SUFFIX)) return name
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(atob(name.slice(9, -2)), (s) => s.charCodeAt(0)))
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      Uint8Array.from(atob(name.slice(ENCODED_PREFIX.length, -ENCODED_SUFFIX.length)), (s) => s.charCodeAt(0)),
+    )
   } catch {
     return null
   }
@@ -110,7 +128,7 @@ export async function handleMcp(
   const fail = (code: number, message: string, status = HTTP_BAD_REQUEST, data?: unknown) =>
     json({ error: { code, message, data } }, status)
   if (!rpc || rpc.jsonrpc !== '2.0' || !['string', 'number'].includes(typeof rpc.id) || typeof rpc.method !== 'string')
-    return fail(-32600, 'Invalid request')
+    return fail(INVALID_REQUEST, 'Invalid request')
   const { method, params } = rpc
   const meta = params?._meta
   const taskMethod = ['tasks/get', 'tasks/cancel', 'tasks/update'].includes(method)
@@ -122,22 +140,22 @@ export async function handleMcp(
     name === undefined ||
     decodeName(headers.get('mcp-name')) !== name
   )
-    return fail(-32020, 'Missing or inconsistent MCP request headers')
+    return fail(HEADER_MISMATCH, 'Missing or inconsistent MCP request headers')
   if (version !== revision)
-    return fail(-32022, 'Unsupported protocol version', HTTP_BAD_REQUEST, { supported: versions, requested: version })
+    return fail(UNSUPPORTED_VERSION, 'Unsupported protocol version', HTTP_BAD_REQUEST, { supported: versions, requested: version })
   if (!headers.get('content-type')?.toLowerCase().startsWith('application/json'))
-    return fail(-32600, 'Expected JSON', HTTP_UNSUPPORTED_MEDIA_TYPE)
+    return fail(INVALID_REQUEST, 'Expected JSON', HTTP_UNSUPPORTED_MEDIA_TYPE)
   const capabilities = meta[`${prefix}clientCapabilities`] as
     { extensions?: Record<string, unknown>; elicitation?: { form?: unknown } } | undefined
   const forms = !!capabilities?.elicitation?.form
   const support = capabilities?.extensions?.[extension]
   const native = !!support && typeof support === 'object' && !Array.isArray(support)
   if (taskMethod) {
-    if (!native) return fail(-32021, 'Missing required client capability', HTTP_BAD_REQUEST, { required: extension })
-    if (!canWrite || typeof name !== 'string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(-32602, 'Unknown task')
+    if (!native) return fail(MISSING_CAPABILITY, 'Missing required client capability', HTTP_BAD_REQUEST, { required: extension })
+    if (!canWrite || typeof name !== 'string' || !/^[0-9a-f-]{36}$/.test(name)) return fail(INVALID_PARAMS, 'Unknown task')
     if (method === 'tasks/update') {
       const response = params?.inputResponses?.[`queue-${name}`]
-      if (!forms || !response) return fail(-32602, 'No matching queue decision.')
+      if (!forms || !response) return fail(INVALID_PARAMS, 'No matching queue decision.')
       const answer =
         response.action === 'accept'
           ? response.content?.next
@@ -154,16 +172,17 @@ export async function handleMcp(
             : ['defer', 'Leave paused', 'cancel'].includes(answer ?? '')
               ? 'defer'
               : undefined
-      if (!next) return fail(-32602, 'Invalid decision.')
+      if (!next) return fail(INVALID_PARAMS, 'Invalid decision.')
       const saved = await batch.task(name, false, next).catch(() => undefined)
-      if (!saved) return fail(-32602, 'Unknown or expired decision.')
+      if (!saved) return fail(INVALID_PARAMS, 'Unknown or expired decision.')
       return json({ result: { resultType: 'complete' } })
     }
     const outcome = await batch.task(name, method === 'tasks/cancel').catch(() => undefined)
-    if (!outcome) return fail(-32602, 'Unknown or expired task')
+    if (!outcome) return fail(INVALID_PARAMS, 'Unknown or expired task')
     return json({ result: method === 'tasks/cancel' ? { resultType: 'complete' } : taskResult(outcome, review, false, forms) })
   }
-  if (!['server/discover', 'ping', 'tools/call', 'tools/list'].includes(method)) return fail(-32601, 'Method not found', HTTP_NOT_FOUND)
+  if (!['server/discover', 'ping', 'tools/call', 'tools/list'].includes(method))
+    return fail(METHOD_NOT_FOUND, 'Method not found', HTTP_NOT_FOUND)
   const discover = method === 'server/discover'
   const message = discover
     ? {

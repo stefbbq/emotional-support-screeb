@@ -1,11 +1,15 @@
 import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js'
 
+import { SECOND_MS } from '../../../src/shared/time.ts'
 import { type Access, AccessDenied, usageReport } from '../api.ts'
-import { type Day, count, dateLabel, percent } from '../model.ts'
-import { type Group, type UsageReport, allTools, region, sampleUsage } from '../usage-model.ts'
+import { type Day, PERCENT, count, dateLabel, percent } from '../model.ts'
+import { type Group, type UsageReport, allTools, region } from '../usage-model.ts'
+import { sampleUsage } from '../sample/usage.ts'
+
+const DATE_LABELS = 6
 
 const latency = (calls: number, ms: number) =>
-  !calls ? '—' : ms / calls >= 1000 ? `${(ms / calls / 1000).toFixed(1)}s` : `${Math.round(ms / calls)}ms`
+  !calls ? '—' : ms / calls >= SECOND_MS ? `${(ms / calls / SECOND_MS).toFixed(1)}s` : `${Math.round(ms / calls)}ms`
 
 function Ranking(p: { title: string; description: string; rows: Group[]; location?: boolean }) {
   return (
@@ -18,7 +22,7 @@ function Ranking(p: { title: string; description: string; rows: Group[]; locatio
             <div>
               <span>{p.location ? region(row.name) : row.name}</span>
               <div class="track">
-                <div style={{ width: `${(100 * row.calls) / p.rows[0].calls}%` }} />
+                <div style={{ width: `${(PERCENT * row.calls) / p.rows[0].calls}%` }} />
               </div>
               <b>{count(row.calls)}</b>
             </div>
@@ -158,10 +162,14 @@ function Summary(p: { report: UsageReport; days: Day[] }) {
           <For each={values()}>
             {(day, i) => (
               <button aria-label={`${dateLabel(day.date)} · ${day.value} ${metric()}`}>
-                <span style={{ height: `${Math.max(1, (day.value / max()) * 100)}%` }} />
+                <span style={{ height: `${Math.max(1, (day.value / max()) * PERCENT)}%` }} />
                 <b>{day.value}</b>
                 <Show
-                  when={i() === 0 || i() === p.days.length - 1 || (i() % Math.ceil(p.days.length / 6) === 0 && i() < p.days.length - 2)}
+                  when={
+                    i() === 0 ||
+                    i() === p.days.length - 1 ||
+                    (i() % Math.ceil(p.days.length / DATE_LABELS) === 0 && i() < p.days.length - 2)
+                  }
                 >
                   <small>{dateLabel(day.date)}</small>
                 </Show>

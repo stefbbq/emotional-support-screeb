@@ -1,0 +1,8 @@
+{
+  "waitsMs": {
+    "loadoutPoll": [0, 650, 1700],
+    "saveReadback": [0, 400, 1000],
+    "equipRecheck": [400, 1000]
+  },
+  "histogramSeconds": [2, 5, 10, 20, 30, 60, 90, 120, 180, 300, 600, 1800, 3600]
+}

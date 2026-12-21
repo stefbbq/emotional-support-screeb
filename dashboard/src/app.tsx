@@ -6,7 +6,8 @@ import { reportRanges } from '../../src/application/ops/contracts.ts'
 import { type Access, AccessDenied, queueFeed } from './api.ts'
 import { Icon } from './components/charts'
 import { createPlace } from './location.ts'
-import { type Feed, aggregate, dateLabel, example } from './model.ts'
+import { type Feed, aggregate, dateLabel, utcTime } from './model.ts'
+import { example } from './sample/queue.ts'
 import { Queue } from './pages/Queue'
 import { Usage } from './pages/Usage'
 
@@ -73,7 +74,7 @@ export default function App() {
               when={sample()}
               fallback={
                 <Show when={feed()}>
-                  <span class="time">Checked {current()?.asOf.slice(11, 16)} UTC</span>
+                  <span class="time">Checked {utcTime(current()?.asOf ?? '')} UTC</span>
                   <button class="refresh" disabled={busy()} aria-label="Refresh reports" onClick={refresh}>
                     <Icon name="retry" />
                   </button>

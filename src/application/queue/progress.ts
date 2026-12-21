@@ -1,4 +1,5 @@
-import type { Batch, BatchEntry, summary } from './batch.ts'
+import type { Batch, BatchEntry } from './batch.ts'
+import type { summary } from './receipt.ts'
 import type { VaultMove } from '../planning/vault.ts'
 
 export function vaultQuestion(moves: VaultMove[]) {

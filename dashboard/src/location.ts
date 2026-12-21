@@ -1,9 +1,9 @@
 import { createSignal, onCleanup, onMount } from 'solid-js'
 
-import { reportRanges } from '../../src/application/ops/contracts.ts'
+import { defaultRange, reportRanges } from '../../src/application/ops/contracts.ts'
 
 export type Place = { view: 'queue' | 'usage'; days: number; sample: boolean }
-const start: Place = { view: 'queue', days: 14, sample: false }
+const start: Place = { view: 'queue', days: defaultRange, sample: false }
 
 export function parsePlace(search: string): Place {
   const query = new URLSearchParams(search),

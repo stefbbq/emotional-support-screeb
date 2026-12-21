@@ -1,11 +1,14 @@
 import { createHmac } from 'node:crypto'
 
+import { DAY_MS, utcDay as utc, utcMonth } from '../../shared/time.ts'
 import type { UsageReport } from '../../application/ops/contracts.ts'
 import type { UsageCall } from '../../application/usage/calls.ts'
 
 export const usageName = 'ops:tools:v1'
-const day = 86400000
-const utc = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+const day = DAY_MS
+// The newest 30 days are kept: today and the 29 before it.
+const RETAINED_PAST_DAYS = 29
+const LABEL_LENGTH = 10
 export const playerKey = (secret: string, id: string) => createHmac('sha256', secret).update(`usage/player/v1/${id}`).digest('hex')
 type Totals = { calls: number; errors: number; players: number; ms: number }
 type Group = Totals & { name: string }
@@ -46,7 +49,7 @@ export function forgetPlayer(storage: DurableObjectStorage, actor: string) {
 
 export async function expireUsage(storage: DurableObjectStorage, now: number) {
   const sql = database(storage)
-  sql.exec('DELETE FROM usage WHERE day<?', utc(now - 29 * day))
+  sql.exec('DELETE FROM usage WHERE day<?', utc(now - RETAINED_PAST_DAYS * day))
   if (sql.exec('SELECT 1 FROM usage LIMIT 1').toArray().length) await storage.setAlarm((Math.floor(now / day) + 1) * day)
 }
 
@@ -74,9 +77,9 @@ export function usageReport(
     .map(({ actor, ...row }) => ({
       ...row,
       label: createHmac('sha256', secret)
-        .update(`usage/display/${utc(now).slice(0, 7)}/${actor}`)
+        .update(`usage/display/${utcMonth(now)}/${actor}`)
         .digest('hex')
-        .slice(0, 10),
+        .slice(0, LABEL_LENGTH),
     }))
   return {
     totals,

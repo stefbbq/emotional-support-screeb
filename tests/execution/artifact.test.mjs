@@ -6,7 +6,8 @@ import { simulator } from '../support/bungie.mjs'
 import { artifactBucket } from '../../src/domain/inventory/inventory.ts'
 import { setSockets } from '../../src/application/execution/direct.ts'
 import { inventory } from '../../src/application/planning/search.ts'
-import { previewBatch, stepBatch } from '../../src/application/queue/batch.ts'
+import { stepBatch } from '../../src/application/queue/stepBatch.ts'
+import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 
 function setup(t) {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })

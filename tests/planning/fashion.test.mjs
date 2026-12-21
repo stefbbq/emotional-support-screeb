@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { fashion } from '../../src/application/planning/fashion.ts'
-import { planBuildSockets } from '../../src/application/execution/change-sockets.ts'
+import { planBuildSockets } from '../../src/application/execution/planSockets.ts'
 
 const shader = 2653012761,
   leather = 1335424935,
@@ -100,7 +100,7 @@ test('fashion rejects stale profiles, wrong sockets and mismatched classes befor
 })
 
 test('a queued shader fallback requires an explicit exact alternative and never replaces a fragment or an uncertain insert', async () => {
-  const { useApprovedShader } = await import('../../src/application/queue/batch.ts')
+  const { useApprovedShader } = await import('../../src/application/queue/stepBatch.ts')
   const failed = { itemId: '100', socketIndex: 0, plugHash: shader, error: 'refused' }
   const op = { selection: { sockets: [{ ...failed }] }, writes: {} }
   assert.equal(useApprovedShader(op, failed), false)

@@ -2,7 +2,12 @@ import type { report } from '../queue/metrics.ts'
 
 // The operator API, as the Worker serves it and the dashboard reads it.
 export const opsPaths = { queue: '/api/ops/queue', usage: '/api/ops/usage' } as const
-export const reportRanges = [7, 14, 30] as const
+const WEEK = 7
+const FORTNIGHT = 14
+const MONTH = 30
+// The day ranges a report can cover.
+export const reportRanges = [WEEK, FORTNIGHT, MONTH] as const
+export const defaultRange = FORTNIGHT
 
 export type DailyReport = ReturnType<typeof report>
 export type QueueDay = { date: string; metrics: DailyReport | null }

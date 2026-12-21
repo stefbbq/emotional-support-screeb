@@ -1,6 +1,19 @@
 import { For, Show, createMemo, createSignal } from 'solid-js'
 
-import { type DailyReport, type Day, count, dateLabel, duration, outcomes, percent, percentile, reasons, sum } from '../model.ts'
+import { type DailyReport, type Day, PERCENT, count, dateLabel, duration, outcomes, percent, percentile, reasons, sum } from '../model.ts'
+
+const MIN_SPARK_PERCENT = 4
+// The run chart has four steps above its baseline, each a quarter of its height.
+const GRID_STEPS = 4
+const GRID_STEP_PERCENT = PERCENT / GRID_STEPS
+const gridlines = Array.from({ length: GRID_STEPS + 1 }, (_, i) => GRID_STEPS - i)
+// How many date labels the run chart shows on a wide and on a narrow screen.
+const WIDE_LABELS = 6
+const NARROW_LABELS = 3
+const BAR_CENTER = 0.5
+const FULL_TURN_DEGREES = 360
+const MEDIAN = 0.5
+const P95 = 0.95
 
 const glyphs = {
   runs: 'M3 6h12M3 12h8M3 18h12M17 9l4 3-4 3',
@@ -53,7 +66,9 @@ export function Totals(p: { stats: DailyReport; days: Day[] }) {
                 <strong>{count(p.stats[key])}</strong>
                 <span class="spark" aria-hidden="true">
                   <For each={p.days}>
-                    {(d) => <i style={{ height: `${d.metrics ? Math.max(4, (d.metrics[key] * 100) / peak()) : 0}%` }} />}
+                    {(d) => (
+                      <i style={{ height: `${d.metrics ? Math.max(MIN_SPARK_PERCENT, (d.metrics[key] * PERCENT) / peak()) : 0}%` }} />
+                    )}
                   </For>
                 </span>
               </div>
@@ -67,7 +82,7 @@ export function Totals(p: { stats: DailyReport; days: Day[] }) {
 
 export function Activity(p: { days: Day[] }) {
   const [hover, setHover] = createSignal<number>()
-  const step = () => Math.max(1, Math.ceil(Math.max(...p.days.map((d) => d.metrics?.attempts ?? 0)) / 4))
+  const step = () => Math.max(1, Math.ceil(Math.max(...p.days.map((d) => d.metrics?.attempts ?? 0)) / GRID_STEPS))
   const selected = () => p.days[hover() ?? -1]
   return (
     <article class="activity">
@@ -76,9 +91,9 @@ export function Activity(p: { days: Day[] }) {
         <span class="muted">UTC</span>
       </div>
       <div class="plot" onMouseLeave={() => setHover(undefined)}>
-        <For each={[4, 3, 2, 1, 0]}>
+        <For each={gridlines}>
           {(n) => (
-            <div class="gridline" style={{ bottom: `${n * 25}%` }}>
+            <div class="gridline" style={{ bottom: `${n * GRID_STEP_PERCENT}%` }}>
               <span>{n * step()}</span>
             </div>
           )}
@@ -99,13 +114,15 @@ export function Activity(p: { days: Day[] }) {
                   aria-label={`${dateLabel(d.date)} · ${d.metrics ? outcomes.map((k) => `${d.metrics!.runs[k]} ${k}`).join(', ') : 'No report'}`}
                 >
                   <For each={outcomes}>
-                    {(k) => <span style={{ background: `var(--${k})`, height: `${((d.metrics?.runs[k] ?? 0) * 25) / step()}%` }} />}
+                    {(k) => (
+                      <span style={{ background: `var(--${k})`, height: `${((d.metrics?.runs[k] ?? 0) * GRID_STEP_PERCENT) / step()}%` }} />
+                    )}
                   </For>
                   <Show when={!d.metrics}>
                     <span class="missing" />
                   </Show>
-                  <Show when={tick(6)}>
-                    <small classList={{ mobile: tick(3) }}>{dateLabel(d.date)}</small>
+                  <Show when={tick(WIDE_LABELS)}>
+                    <small classList={{ mobile: tick(NARROW_LABELS) }}>{dateLabel(d.date)}</small>
                   </Show>
                 </button>
               )
@@ -114,7 +131,10 @@ export function Activity(p: { days: Day[] }) {
         </div>
         <Show when={selected()}>
           {(day) => (
-            <div class="tooltip" style={{ left: `clamp(0px, ${(100 * ((hover() ?? 0) + 0.5)) / p.days.length}% - 79px, 100% - 158px)` }}>
+            <div
+              class="tooltip"
+              style={{ left: `clamp(0px, ${(PERCENT * ((hover() ?? 0) + BAR_CENTER)) / p.days.length}% - 79px, 100% - 158px)` }}
+            >
               <b>{dateLabel(day().date)}</b>
               <Show when={day().metrics} fallback={<div>No report</div>}>
                 {(row) => (
@@ -145,7 +165,7 @@ export function Outcomes(p: { stats: DailyReport }) {
     return `conic-gradient(${outcomes
       .map((k) => {
         const a = angle
-        angle += (360 * p.stats.runs[k]) / Math.max(1, p.stats.attempts)
+        angle += (FULL_TURN_DEGREES * p.stats.runs[k]) / Math.max(1, p.stats.attempts)
         return `var(--${k}) ${a}deg ${angle}deg`
       })
       .join(',')})`
@@ -197,7 +217,7 @@ export function Interruptions(p: { stats: DailyReport }) {
               <div>
                 <span>{reasons[key as keyof typeof reasons]}</span>
                 <div class="track">
-                  <div style={{ width: `${(n * 100) / total()}%` }} />
+                  <div style={{ width: `${(n * PERCENT) / total()}%` }} />
                 </div>
                 <b>{n}</b>
               </div>
@@ -233,10 +253,10 @@ export function Timing(p: { stats: DailyReport }) {
       <Show when={sum(values())} fallback={<p class="quiet">No confirmed timings reported.</p>}>
         <div class="percentiles">
           <span>
-            Median <b>{percentile(values(), bounds(), 0.5)}</b>
+            Median <b>{percentile(values(), bounds(), MEDIAN)}</b>
           </span>
           <span>
-            95th percentile <b>{percentile(values(), bounds(), 0.95)}</b>
+            95th percentile <b>{percentile(values(), bounds(), P95)}</b>
           </span>
         </div>
         <div class="histogram" onMouseLeave={() => setTip('')}>
@@ -253,7 +273,7 @@ export function Timing(p: { stats: DailyReport }) {
                   onClick={() => setTip(text())}
                   aria-label={text()}
                 >
-                  <span style={{ height: `${Math.max(2, (v * 100) / peak())}%` }} />
+                  <span style={{ height: `${Math.max(2, (v * PERCENT) / peak())}%` }} />
                   <small>{label()}</small>
                 </button>
               )

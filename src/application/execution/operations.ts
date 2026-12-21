@@ -1,3 +1,4 @@
+import { ErrorCode } from '../../domain/enums.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import type { Write } from '../../domain/actions.ts'
 import type { VaultMove } from '../planning/vault.ts'
@@ -6,6 +7,8 @@ import type { SocketChange } from '../planning/sockets.ts'
 import type { Appearance, PresetIds } from './loadouts.ts'
 
 const JOURNAL_TTL_MS = 900_000
+// Bungie refusing the same transfer for lack of room this many times ends the retries.
+export const MAX_SPACE_REJECTIONS = 2
 
 export type Selection = {
   activity?: string
@@ -101,7 +104,7 @@ export class Journal {
   }
   async send<T>(client: BungieClient, key: string, write: Write, equip?: EquipAttempt) {
     if (this.data.writes[key]) throw new Error(`Waiting for Bungie to confirm ${key}. Check live state before retrying.`)
-    if ((this.data.spaceRejections?.[key] ?? 0) >= 2)
+    if ((this.data.spaceRejections?.[key] ?? 0) >= MAX_SPACE_REJECTIONS)
       throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.')
     await this.storage.beforeWrite?.(key)
     this.data.lastWriteAt = Date.now()
@@ -127,7 +130,7 @@ export class Journal {
     } catch (error) {
       if (error instanceof BungieThrottle || error instanceof BungieRejection) {
         if (error instanceof BungieThrottle) this.data.retryAfterMs = error.retryAfterMs
-        if (error instanceof BungieRejection && error.code === 1642) {
+        if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
           const counts = (this.data.spaceRejections ??= {})
           counts[key] = (counts[key] ?? 0) + 1
         }

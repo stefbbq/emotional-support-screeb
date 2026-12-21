@@ -1,64 +1,9 @@
 import type { BungieClient } from '../../domain/game.ts'
+import prismatic from '../../domain/progression/prismatic.json' with { type: 'json' }
 import { type Character, type GearProfile, type Plug, itemDefinition } from '../../domain/inventory/inventory.ts'
 
-// Reward order follows Destiny's classType (Titan, Hunter, Warlock).
-const subclasses = [1616346845, 4282591831, 3893112950]
-const adventures = [
-  {
-    adventure: 'The Hollow, Part I',
-    kind: 'aspect',
-    rewards: [
-      [1262901520, 'Consecration'],
-      [2835214903, 'Gunpowder Gamble'],
-      [790664812, 'Lightning Surge'],
-    ],
-  },
-  {
-    adventure: 'Home, Part I',
-    kind: 'aspect',
-    rewards: [
-      [1262901525, "Drengr's Lash"],
-      [2835214897, 'Threaded Specter'],
-      [790664810, "Weaver's Call"],
-    ],
-  },
-  {
-    adventure: 'The Hollow, Part II',
-    kind: 'super',
-    rewards: [
-      [2529942647, 'Hammer of Sol'],
-      [2370269389, 'Shadowshot: Deadfall'],
-      [1869939007, 'Stormtrance'],
-    ],
-  },
-  {
-    adventure: 'Home, Part II',
-    kind: 'super',
-    rewards: [
-      [2529942645, 'Glacial Quake'],
-      [2370269384, 'Silkstrike'],
-      [1869939001, 'Needlestorm'],
-    ],
-  },
-  {
-    adventure: 'Queens, Part I',
-    kind: 'grenade',
-    rewards: [
-      [3923577992, 'Suppressor Grenade'],
-      [886607940, 'Magnetic Grenade'],
-      [3040080535, 'Healing Grenade'],
-    ],
-  },
-  {
-    adventure: 'Queens, Part II',
-    kind: 'melee',
-    rewards: [
-      [1980796561, 'Shiver Strike'],
-      [2657901002, 'Threaded Spike'],
-      [3644045871, 'Arcane Needle'],
-    ],
-  },
-] as const
+// Subclasses and each adventure's rewards are listed in classType order (Titan, Hunter, Warlock).
+const { subclasses, adventures } = prismatic
 
 async function unlockStatus(client: BungieClient, plug?: Plug) {
   if (plug?.canInsert === true) return 'unlocked'
@@ -77,7 +22,7 @@ export async function prismaticProgress(client: BungieClient, profile: GearProfi
   const installed = subclass.itemInstanceId && profile.itemComponents?.sockets?.data?.[subclass.itemInstanceId]
   const active = new Set(installed ? installed.sockets.map((socket) => socket.plugHash) : [])
   const selected = adventures.filter((a) => !aspectsOnly || a.kind === 'aspect')
-  const wanted = new Set<number>(selected.map((a) => a.rewards[classType][0]))
+  const wanted = new Set<number>(selected.map((a) => a.rewards[classType].hash))
   const choices = new Map<number, Plug>()
   for (const sets of [profile.profilePlugSets?.data, profile.characterPlugSets?.data?.[characterId]]) {
     for (const group of Object.values(sets?.plugs ?? {})) {
@@ -86,7 +31,7 @@ export async function prismaticProgress(client: BungieClient, profile: GearProfi
   }
   const rewards = await Promise.all(
     selected.map(async ({ adventure, kind, rewards }) => {
-      const [hash, name] = rewards[classType]
+      const { hash, name } = rewards[classType]
       const status = active.has(hash) ? 'unlocked' : await unlockStatus(client, choices.get(hash))
       return { adventure, kind, name, status }
     }),

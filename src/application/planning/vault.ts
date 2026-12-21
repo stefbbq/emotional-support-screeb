@@ -1,5 +1,7 @@
+import scoring from '../../domain/scoring.json' with { type: 'json' }
+import { ItemType, TRANSFER_BLOCKED } from '../../domain/enums.ts'
 import { savedSlots as savedUses } from '../../domain/loot/rolls.ts'
-import { destinationSpace, vaultSpace } from '../../domain/equipment/capacity.ts'
+import { GEAR_BUCKET_SIZE, destinationSpace, vaultSpace } from '../../domain/equipment/capacity.ts'
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type OwnedItem, gearSlots, itemDefinition, listOwned } from '../../domain/inventory/inventory.ts'
 import type { Operation } from '../execution/operations.ts'
@@ -25,6 +27,9 @@ export type SpacePreferences = {
 }
 export type Incoming = { item: OwnedItem; definition: Definition; slot: string; moving: boolean }
 export type Step = { item: OwnedItem; move?: VaultMove }
+const keep = scoring.vault
+const gearTypes: readonly number[] = [ItemType.Armor, ItemType.Weapon]
+
 type SpacePlan = {
   steps: Step[]
   proposed?: VaultMove[]
@@ -57,20 +62,21 @@ async function candidate(
         exclude.has(id) ||
         preferences?.keep.has(id) ||
         preferences?.future.has(id) ||
-        (item.transferStatus ?? 0) & 3
+        (item.transferStatus ?? 0) & TRANSFER_BLOCKED
       )
         return []
       const savedSlots = saved.flatMap((s, n) => (s.items.some((i) => i.itemInstanceId === id) ? [n + 1] : []))
       const locked = !!((item.state ?? 0) & 1)
       const usedAgain = preferences?.future.has(id) ?? false
       const displaced = preferences?.displaced.has(id) ?? false
-      const score = Number(usedAgain) * 8 + Number(locked) * 4 + Number(uses.uses.has(id)) * 2 + Number(!displaced)
+      const score =
+        Number(usedAgain) * keep.usedAgain + Number(locked) * keep.locked + Number(uses.uses.has(id)) * keep.saved + Number(!displaced)
       return [{ item, savedSlots, locked, usedAgain, displaced, score }]
     })
     .sort((a, b) => a.score - b.score || a.item.itemInstanceId.localeCompare(b.item.itemInstanceId))
   for (const { item, savedSlots, locked, usedAgain, displaced } of choices) {
     const def = await (client.transferDefinition?.(item.itemHash) ?? client.definition(itemDefinition, item.itemHash))
-    if (!def || def.nonTransferrable || ![2, 3].includes(def.itemType ?? 0) || def.inventory?.bucketTypeHash !== bucket) continue
+    if (!def || def.nonTransferrable || !gearTypes.includes(def.itemType ?? 0) || def.inventory?.bucketTypeHash !== bucket) continue
     return {
       itemId: item.itemInstanceId,
       itemHash: item.itemHash,
@@ -110,8 +116,7 @@ export async function planTransfers(
       const bucket = incoming.definition.inventory?.bucketTypeHash ?? 0
       const gear = gearSlots[bucket] && incoming.slot !== 'subclass'
       const reported = bucket ? (await client.definition('DestinyInventoryBucketDefinition', bucket))?.itemCount : undefined
-      // The standard Destiny weapon and armor buckets have ten total slots.
-      const total = reported || (gear ? 10 : undefined)
+      const total = reported || (gear ? GEAR_BUCKET_SIZE : undefined)
       const equipped = profile.characterEquipment?.data?.[characterId]?.items ?? []
       return { incoming, ...destinationSpace(carried, bucket, total, incoming.item.location === 'vault', equipped) }
     }),
@@ -154,7 +159,7 @@ export async function planTransfers(
           actual.bucketHash !== bucket ||
           selectedIds.has(approved.itemId) ||
           !!((actual.state ?? 0) & 1) !== approved.locked ||
-          (actual.transferStatus ?? 0) & 3 ||
+          (actual.transferStatus ?? 0) & TRANSFER_BLOCKED ||
           op?.writes[`vault:${approved.itemId}`]
         )
           return problem(`${approved.name} is no longer available for the approved vault move. Preview again.`)

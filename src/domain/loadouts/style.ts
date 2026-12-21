@@ -1,4 +1,5 @@
 import type { LoadoutPresets } from '../game.ts'
+import presets from './presets.json' with { type: 'json' }
 import { NO_UNIQUE_LABEL_HASH } from '../equipment/limits.ts'
 import { type Loadout, occupied } from '../inventory/inventory.ts'
 
@@ -14,7 +15,7 @@ export type PresetIds = {
   iconHash: number
 }
 
-const LOADOUT_SLOTS = 20
+export const LOADOUT_SLOTS = 20
 const LOADOUT_COLUMNS = 4
 
 // Optional organization for the first 20 slots. A preset name does not prove
@@ -33,62 +34,9 @@ export function elementPosition(slot: number) {
 
 // Bungie only gives the swatches and icon images, so use readable aliases tied to
 // stable hashes. Unknown options are still selectable by their decimal hash.
-const names: Record<number, string> = {
-  752612103: 'Alpha',
-  752612102: 'Beta',
-  752612101: 'Gamma',
-  752612100: 'Delta',
-  752612099: 'Epsilon',
-  2755629633: 'PvE',
-  2755629638: 'PvP',
-  2755629639: 'Stasis',
-  2755629636: 'Solar',
-  2755629637: 'Arc',
-  2755629642: 'Void',
-  2755629643: 'Strand',
-  2738852079: 'Prismatic',
-  2738852078: 'Support',
-  752612098: 'Vanguard',
-  752612097: 'Crucible',
-  752612096: 'Gambit',
-  752612111: 'Raid',
-  752612110: 'Dungeon',
-  2755629634: 'Trials',
-  2755629635: 'Nightfall',
-  2755629632: 'Strike',
-}
-const colors: Record<number, string> = {
-  3871954967: 'Charcoal',
-  3871954966: 'Silver',
-  3871954965: 'Gray',
-  3871954964: 'Cyan',
-  3871954963: 'Slate',
-  3871954962: 'Sky',
-  3871954961: 'Blue',
-  3871954960: 'Navy',
-  3871954975: 'Gold',
-  3871954974: 'Bronze',
-  1693821586: 'Forest',
-  1693821587: 'Teal',
-  1693821584: 'Green',
-  1693821585: 'Orange',
-  1693821590: 'Rose',
-  1693821591: 'Plum',
-  1693821588: 'Purple',
-  1693821589: 'Indigo',
-  1693821594: 'Red',
-  1693821595: 'Maroon',
-  1677044031: 'Pink',
-  1677044030: 'Berry',
-}
-const icons: Record<number, string> = {
-  1143786718: 'Arc',
-  1143786719: 'Solar',
-  1143786712: 'Void',
-  1143786713: 'Stasis',
-  1143786714: 'Strand',
-  814121290: 'Prismatic',
-}
+const names: Record<number, string> = presets.names
+const colors: Record<number, string> = presets.colors
+const icons: Record<number, string> = presets.icons
 const palette: Record<string, string> = { Arc: 'Cyan', Solar: 'Orange', Void: 'Purple', Stasis: 'Blue', Strand: 'Green', Prismatic: 'Pink' }
 export const elements: Record<string, string[]> = {
   Void: ['Voidwalker', 'Nightstalker', 'Sentinel'],

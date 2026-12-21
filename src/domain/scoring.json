@@ -1,0 +1,113 @@
+{
+  "role": {
+    "pvp": 80,
+    "pvpInPve": -25,
+    "supportSolo": -20,
+    "supportAsked": 60,
+    "supportTeamOnly": -10,
+    "damage": 50,
+    "survival": 54,
+    "control": 42,
+    "clear": 38,
+    "named": 28,
+    "other": 4
+  },
+  "reuse": {
+    "cap": 52,
+    "first": 16,
+    "perExtraUse": 9,
+    "trioWindow": 36,
+    "repeatedLoop": 46,
+    "perTransfer": 0.2,
+    "perChange": 0.03,
+    "priorUse": 24
+  },
+  "item": {
+    "equipped": 2,
+    "elementPvp": 2,
+    "elementPve": 14,
+    "traitCap": 3,
+    "perTrait": 5,
+    "exoticTrait": 3,
+    "notSaved": 18,
+    "namedExplosion": 34,
+    "explosion": 21,
+    "wishlistCap": 4
+  },
+  "armor": {
+    "energyCap": 5,
+    "energyPerPoint": 2,
+    "statCap": 5,
+    "statPerPoint": 25
+  },
+  "kit": {
+    "ammoMix": 22,
+    "preferredExotic": 100
+  },
+  "readiness": {
+    "upgradeGap": 100,
+    "upgradePenalty": 300,
+    "gapCap": 30,
+    "gapDivisor": 8,
+    "legacy": 18,
+    "warnGap": 40
+  },
+  "design": {
+    "wantedMod": 50,
+    "usefulMod": 5,
+    "artifactCap": 30,
+    "preferredCap": 40,
+    "perPreferred": 10,
+    "recipe": 100,
+    "preferredItem": 42,
+    "avoidedItem": 60,
+    "requiredPerk": 400,
+    "preferredPerk": 28,
+    "kitArtifactCap": 20
+  },
+  "artifact": {
+    "weaponType": 4,
+    "weaponElement": 3,
+    "subclass": 2,
+    "preferredPerk": 50,
+    "wantedName": 30
+  },
+  "optimizer": {
+    "priorityBase": 2,
+    "otherStat": 0.1,
+    "upgrade": 2000000,
+    "legacy": 1800,
+    "transfer": 2,
+    "missedTarget": 100000,
+    "penaltyWeight": 0.01,
+    "missingSetPiece": 100000000
+  },
+  "mods": {
+    "top": 60,
+    "perRank": 2
+  },
+  "vault": {
+    "usedAgain": 8,
+    "locked": 4,
+    "saved": 2
+  },
+  "fashion": {
+    "exactName": 200,
+    "perWord": 5,
+    "theme": 30
+  },
+  "wishlist": {
+    "perMatch": 10,
+    "rank": 10000
+  },
+  "nextSteps": {
+    "rankUp": 110,
+    "claim": 100,
+    "rankTask": 60,
+    "rankTaskProgress": 30,
+    "aspect": 74,
+    "unlock": 65,
+    "quest": 45,
+    "questProgress": 19
+  }
+}

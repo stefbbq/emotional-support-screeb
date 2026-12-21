@@ -129,7 +129,7 @@ console.log(character.className, recommendations, guardianRank);
 
 Upgrading from 0.14? See the [migration guide](docs/mcp-migration.md). Refresh cached tools when switching versions.
 
-**Building a client?** See the [integration guide](docs/mcp-client.md) for configuration examples, pagination, approvals, retries and background jobs. The [tool definitions](src/interfaces/mcp/catalog.ts) and [end-to-end tests](tests/worker/review.test.mjs) show the full request and response flows.
+**Building a client?** See the [integration guide](docs/mcp-client.md) for configuration examples, pagination, approvals, retries and background jobs. The [tool definitions](src/interfaces/mcp/) and [end-to-end tests](tests/worker/review.test.mjs) show the full request and response flows.
 
 **Working on the server?** See [local development and deployment](docs/self-hosting.md), [tests and queue monitoring](docs/testing.md), [directory packaging](docs/directory-listings.md) and the [Claude plugin repository](https://github.com/stefbbq/screeb-claude).
 

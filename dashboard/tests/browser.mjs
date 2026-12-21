@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 
 import { toolNames } from '../../src/application/usage/calls.ts'
-import { example } from '../src/model.ts'
+import { example } from '../src/sample/queue.ts'
 
 const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL ?? 'msedge', headless: true })
 try {

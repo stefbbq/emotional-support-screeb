@@ -1,0 +1,117 @@
+{
+  "subclasses": [
+    1616346845,
+    4282591831,
+    3893112950
+  ],
+  "adventures": [
+    {
+      "adventure": "The Hollow, Part I",
+      "kind": "aspect",
+      "rewards": [
+        {
+          "hash": 1262901520,
+          "name": "Consecration"
+        },
+        {
+          "hash": 2835214903,
+          "name": "Gunpowder Gamble"
+        },
+        {
+          "hash": 790664812,
+          "name": "Lightning Surge"
+        }
+      ]
+    },
+    {
+      "adventure": "Home, Part I",
+      "kind": "aspect",
+      "rewards": [
+        {
+          "hash": 1262901525,
+          "name": "Drengr's Lash"
+        },
+        {
+          "hash": 2835214897,
+          "name": "Threaded Specter"
+        },
+        {
+          "hash": 790664810,
+          "name": "Weaver's Call"
+        }
+      ]
+    },
+    {
+      "adventure": "The Hollow, Part II",
+      "kind": "super",
+      "rewards": [
+        {
+          "hash": 2529942647,
+          "name": "Hammer of Sol"
+        },
+        {
+          "hash": 2370269389,
+          "name": "Shadowshot: Deadfall"
+        },
+        {
+          "hash": 1869939007,
+          "name": "Stormtrance"
+        }
+      ]
+    },
+    {
+      "adventure": "Home, Part II",
+      "kind": "super",
+      "rewards": [
+        {
+          "hash": 2529942645,
+          "name": "Glacial Quake"
+        },
+        {
+          "hash": 2370269384,
+          "name": "Silkstrike"
+        },
+        {
+          "hash": 1869939001,
+          "name": "Needlestorm"
+        }
+      ]
+    },
+    {
+      "adventure": "Queens, Part I",
+      "kind": "grenade",
+      "rewards": [
+        {
+          "hash": 3923577992,
+          "name": "Suppressor Grenade"
+        },
+        {
+          "hash": 886607940,
+          "name": "Magnetic Grenade"
+        },
+        {
+          "hash": 3040080535,
+          "name": "Healing Grenade"
+        }
+      ]
+    },
+    {
+      "adventure": "Queens, Part II",
+      "kind": "melee",
+      "rewards": [
+        {
+          "hash": 1980796561,
+          "name": "Shiver Strike"
+        },
+        {
+          "hash": 2657901002,
+          "name": "Threaded Spike"
+        },
+        {
+          "hash": 3644045871,
+          "name": "Arcane Needle"
+        }
+      ]
+    }
+  ]
+}

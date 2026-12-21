@@ -1,4 +1,8 @@
+import scoring from '../scoring.json' with { type: 'json' }
 import costs from './mod-costs.json' with { type: 'json' }
+
+export const MAX_MOD_SLOTS = 5
+const CHOICES_PER_SLOT = 5
 
 const rows: Record<number, (string | number)[]> = costs
 export function armorMod(hash?: number | null) {
@@ -89,7 +93,10 @@ export function optimizeMods(itemId: string, slots: Slot[], energy: Energy, prio
       if (m.group !== s.current.group || !priority.includes(m.name) || m.name === s.current.name) continue
       if (m.cost < (byName.get(m.name)?.cost ?? Infinity)) byName.set(m.name, m)
     }
-    return [s.current, ...[...byName.values()].sort((a, b) => priority.indexOf(a.name) - priority.indexOf(b.name)).slice(0, 5)]
+    return [
+      s.current,
+      ...[...byName.values()].sort((a, b) => priority.indexOf(a.name) - priority.indexOf(b.name)).slice(0, CHOICES_PER_SLOT),
+    ]
   })
   function visit(index: number, used: number, value: number) {
     if (index === slots.length) {
@@ -105,7 +112,7 @@ export function optimizeMods(itemId: string, slots: Slot[], energy: Energy, prio
       const duplicate = picked.has(m.name)
       if (duplicate && changed) continue
       const rank = priority.indexOf(m.name)
-      const mark = rank < 0 || duplicate ? 0 : 60 - rank * 2
+      const mark = rank < 0 || duplicate ? 0 : scoring.mods.top - rank * scoring.mods.perRank
       const delta = m.cost - current.cost
       if (changed) changes.push({ itemId, socketIndex, plugHash: m.hash, from: current.name, to: m.name, delta })
       picked.add(m.name)
@@ -114,6 +121,6 @@ export function optimizeMods(itemId: string, slots: Slot[], energy: Energy, prio
       if (changed) changes.pop()
     }
   }
-  if (slots.length <= 5) visit(0, energy.energyUsed, 0)
+  if (slots.length <= MAX_MOD_SLOTS) visit(0, energy.energyUsed, 0)
   return best.sort((a, b) => a.delta - b.delta)
 }

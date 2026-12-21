@@ -1,14 +1,10 @@
 import type { GearProfile } from './inventory.ts'
+import hashes from './hashes.json' with { type: 'json' }
 
 export const stats = ['Health', 'Grenade', 'Melee', 'Class', 'Super', 'Weapons'] as const
-const names: Record<string, string> = {
-  392767087: 'Health',
-  1735777505: 'Grenade',
-  4244567218: 'Melee',
-  1943323491: 'Class',
-  144602215: 'Super',
-  2996146975: 'Weapons',
-}
+// The game stops counting a stat at this value.
+export const MAX_STAT = 200
+const names: Record<string, string> = hashes.stats
 
 export function armorStats(profile: GearProfile, id: string, sample = false) {
   const raw = profile.itemComponents?.stats?.data?.[id]?.stats

@@ -1,4 +1,7 @@
-const MAX_PREVIEW_BUILDS = 10
+export const MAX_PREVIEW_BUILDS = 10
+export const MAX_SOCKET_CHANGES = 60
+// One item for each gear slot, the subclass and the artifact.
+export const MAX_BUILD_ITEMS = 10
 
 // One item per slot and one destination per build. These checks do not need
 // a player profile and must run before fetching definitions or simulating moves.

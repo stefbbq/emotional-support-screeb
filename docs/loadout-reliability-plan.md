@@ -12,13 +12,13 @@ The hosted service needs a separately approved player trial to measure actual ti
 
 | Report | Finding | Work |
 | --- | --- | --- |
-| 1. Exotic swap | [equipBuild](../src/application/execution/crafting.ts) checks the final set for duplicate equip limits, then sends every changed item together. It reads individual results, but [Journal.send](../src/application/execution/operations.ts) records acceptance before those results are evaluated. The incident's exact rejection code is unknown. | A |
+| 1. Exotic swap | [equipBuild](../src/application/execution/equip.ts) checks the final set for duplicate equip limits, then sends every changed item together. It reads individual results, but [Journal.send](../src/application/execution/operations.ts) records acceptance before those results are evaluated. The incident's exact rejection code is unknown. | A |
 | 2. Resume loop | A single recorded equip for the character sends every remaining mismatch into the wait path. Resume resets the batch wait counter. | A |
 | 3. Premature save failure | Direct and queued saves already call `saveBuild`. Its short pre-save checks can fail on old data. The queue converts certain old socket values into waits, but excludes missing gear. | B |
-| 4. Unexpected preview item | [previewBatch](../src/application/queue/batch.ts) fills omitted slots from starting gear. [Definition lookup](../src/infrastructure/bungie/bungie.ts) can turn a failed request into a missing definition. [The runner](../src/infrastructure/storage/batch-runner.ts) serializes previews and a new preview can replace an old one. Cross-preview contamination is unproven. | C |
+| 4. Unexpected preview item | [previewBatch](../src/application/queue/previewBatch.ts) fills omitted slots from starting gear. [Definition lookup](../src/infrastructure/bungie/bungie.ts) can turn a failed request into a missing definition. [The runner](../src/infrastructure/storage/batch-runner.ts) serializes previews and a new preview can replace an old one. Cross-preview contamination is unproven. | C |
 | 5. Old appearance | [chooseStyle](../src/application/execution/loadouts.ts) keeps occupied-slot values before considering the new theme. | C |
-| 6. Conflicting checks | [verify_build and get_gear](../src/interfaces/mcp/tools.ts) both request components 200 and 205 for equipped gear. The queue and save guards request different component sets. Separate reads can disagree. Neither tool is known to be consistently faster. | B |
-| 7. Vague progress | The queue drops individual equip results and [stepBatch](../src/application/queue/batch.ts) partly determines retry behavior from human-readable text. | A, B |
+| 6. Conflicting checks | [verify_build and get_gear](../src/interfaces/mcp/guardianHandlers.ts) both request components 200 and 205 for equipped gear. The queue and save guards request different component sets. Separate reads can disagree. Neither tool is known to be consistently faster. | B |
+| 7. Vague progress | The queue drops individual equip results and [stepBatch](../src/application/queue/stepBatch.ts) partly determines retry behavior from human-readable text. | A, B |
 | 8. Slow runs | Multiple reads, fixed sleeps and backoff are visible in code. The time spent in each versus Bungie propagation needs measurement. | E |
 
 ## A · Make equip operations recoverable first

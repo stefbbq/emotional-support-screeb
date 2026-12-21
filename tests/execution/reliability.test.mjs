@@ -2,7 +2,10 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { BungieClient } from '../../src/infrastructure/bungie/bungie.ts'
-import { PreviewBlocked, previewBatch, receipt, stepBatch, stopBatch, summary } from '../../src/application/queue/batch.ts'
+import { PreviewBlocked, stopBatch } from '../../src/application/queue/batch.ts'
+import { stepBatch } from '../../src/application/queue/stepBatch.ts'
+import { receipt, summary } from '../../src/application/queue/receipt.ts'
+import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 import { assessPiece } from '../../src/application/planning/armor-advice.ts'
 import { energyReport } from '../../src/application/planning/energy.ts'
 
@@ -779,7 +782,7 @@ test('a restarted queue reads unfinished pieces only and verifies every socket b
 })
 
 test('a fresh complete equipped piece avoids another lookup, but a stale, partial or conflicting one does not', async () => {
-  const { planBuildSockets } = await import('../../src/application/execution/change-sockets.ts')
+  const { planBuildSockets } = await import('../../src/application/execution/planSockets.ts')
   const { client, state } = fixture()
   const change = { itemId: '2', socketIndex: 0, plugHash: 644105 }
   const before = 787139317

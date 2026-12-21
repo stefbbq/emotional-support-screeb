@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import limits from './limits.json' with { type: 'json' }
+import { ARMOR_SLOTS } from '../../domain/inventory/inventory.ts'
 import { handler } from './catalog.ts'
 import type { BungieClient } from '../../domain/game.ts'
 import { kinds, slots } from '../../domain/inventory/fashion.ts'
@@ -10,7 +12,7 @@ import { toolResult } from './result.ts'
 import { characterId, hash, id, membershipId, page, textFilter } from './schemas.ts'
 
 export function registerFashion(client: BungieClient, state: ToolContext, canWrite: boolean) {
-  const name = z.string().trim().min(1).max(60).optional()
+  const name = z.string().trim().min(1).max(limits.outfitName).optional()
   const piece = z.object({ shader: hash.optional(), ornament: hash.optional() }).strict()
   const fashionLoadout = handler(
     {
@@ -21,9 +23,9 @@ export function registerFashion(client: BungieClient, state: ToolContext, canWri
       characterId: characterId.optional().describe('Required except list and delete.'),
       name: name.describe('Destination for save or delete.'),
       preset: name.describe('Saved outfit to use as the starting point.'),
-      goal: z.string().trim().min(1).max(200).optional(),
+      goal: z.string().trim().min(1).max(limits.goal).optional(),
       subclass: textFilter,
-      armorIds: z.array(id).min(1).max(5).optional().describe('Optional exact armor instances for planned builds.'),
+      armorIds: z.array(id).min(1).max(ARMOR_SLOTS).optional().describe('Optional exact armor instances for planned builds.'),
       shader: hash.optional().describe('Shader hash for every slot. Per-piece choices take priority.'),
       pieces: z.partialRecord(z.enum(slots), piece).optional(),
       query: textFilter,

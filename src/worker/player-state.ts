@@ -1,5 +1,6 @@
 import { getOAuthApi } from '@cloudflare/workers-oauth-provider'
 
+import { SECOND_MS } from '../shared/time.ts'
 import { Refusal } from '../shared/refusal.ts'
 import type { QueueMetrics } from '../application/queue/metrics.ts'
 import type { UsageCall } from '../application/usage/calls.ts'
@@ -10,6 +11,8 @@ import { expireUsage, forgetPlayer, playerKey, recordCall, usageName, usageRepor
 import { type AccessProps, type Env, read, validReviewGrant, write } from './env.ts'
 import { providerOptions } from './oauth.ts'
 import { PlayerBase } from './player-base.ts'
+
+const MIN_TOKEN_LIFE_MS = 15_000
 
 // One class serves three roles, told apart by object name: a player, the usage ledger and the queue rollup.
 export class PlayerState extends PlayerBase<Env> {
@@ -68,7 +71,7 @@ export class PlayerState extends PlayerBase<Env> {
       !auth.scope.includes(write) ||
       !auth.scope.includes(read) ||
       ![auth.audience].flat().includes(this.env.MCP_RESOURCE) ||
-      auth.expiresAt * 1000 < Date.now() + 15000 ||
+      auth.expiresAt * SECOND_MS < Date.now() + MIN_TOKEN_LIFE_MS ||
       !this.env.PLAYER_STATE.idFromName(auth.userId).equals(this.ctx.id) ||
       auth.grant.props.authorizedAt !== since ||
       !(await this.authorized(since))

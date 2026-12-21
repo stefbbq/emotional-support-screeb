@@ -57,7 +57,7 @@ const rules = {
   'no-cond-assign': 'warn',
   'no-constant-binary-expression': 'warn',
   'no-empty': 'warn',
-  'no-magic-numbers': ['warn', { ignore: [0, 1, -1], ignoreArrayIndexes: true, enforceConst: true, detectObjects: true }],
+  'no-magic-numbers': ['warn', { ignore: [0, 1, -1, 2], ignoreArrayIndexes: true, enforceConst: true, detectObjects: true }],
   'no-prototype-builtins': 'warn',
   'no-redeclare': 'off',
   'no-setter-return': 'warn',
@@ -134,8 +134,14 @@ const config = [
     rules: { 'no-magic-numbers': 'off', 'max-lines': 'off' },
   },
   {
-    // The component numbers get their names here, and the reviewer demo account is fixture data.
-    files: ['src/domain/components.ts', 'src/infrastructure/bungie/review-data.ts', 'src/infrastructure/bungie/review-client.ts'],
+    // Bungie's numbers get their names in the first two. The reviewer demo account and the dashboard samples are fixture data.
+    files: [
+      'src/domain/components.ts',
+      'src/domain/enums.ts',
+      'src/infrastructure/bungie/review-data.ts',
+      'src/infrastructure/bungie/review-client.ts',
+      'dashboard/src/sample/**',
+    ],
     rules: { 'no-magic-numbers': 'off' },
   },
   prettier,

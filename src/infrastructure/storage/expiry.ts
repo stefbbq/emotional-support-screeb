@@ -4,7 +4,10 @@ import { wake } from './alarm.ts'
 
 type Row = { expiresAt: number; writes?: { save?: string } }
 const prefix = 'expiry:'
-const indexKey = (key: string, at: number) => `${prefix + String(at).padStart(14, '0')}:${key}`
+// Timestamps are zero-padded so index keys sort by deadline.
+const TIMESTAMP_DIGITS = 14
+const SWEEP_LIMIT = 32
+const indexKey = (key: string, at: number) => `${prefix + String(at).padStart(TIMESTAMP_DIGITS, '0')}:${key}`
 
 export async function indexExpiry(tx: DurableObjectTransaction, key: string, row: Row, old?: Row) {
   if (old?.expiresAt === row.expiresAt) return
@@ -29,9 +32,9 @@ export async function ensureIndex(storage: DurableObjectStorage) {
 
 export async function collectExpired(storage: DurableObjectStorage, now: number) {
   await ensureIndex(storage)
-  const due = await storage.list<string>({ prefix, limit: 32 })
+  const due = await storage.list<string>({ prefix, limit: SWEEP_LIMIT })
   if (!due.size) return Infinity
-  const next = (index: string) => Number(index.slice(prefix.length, prefix.length + 14))
+  const next = (index: string) => Number(index.slice(prefix.length, prefix.length + TIMESTAMP_DIGITS))
   const first = next(due.keys().next().value!)
   if (first > now) return first
   return storage.transaction(async (tx) => {
@@ -44,6 +47,6 @@ export async function collectExpired(storage: DurableObjectStorage, now: number)
       }
       await tx.delete(index)
     }
-    return due.size === 32 ? now : Infinity
+    return due.size === SWEEP_LIMIT ? now : Infinity
   })
 }

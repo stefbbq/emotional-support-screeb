@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 
+import { DAY_MS, SECOND_MS } from '../shared/time.ts'
 import { HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { Refusal } from '../shared/refusal.ts'
 import { ProposalCache } from '../infrastructure/cache/proposals.ts'
@@ -23,8 +24,14 @@ import { collectExpired, indexExpiry } from '../infrastructure/storage/expiry.ts
 import { type EvidenceStore, playerReads, profileReaders } from '../infrastructure/cache/player-reads.ts'
 
 // Keep only a revocation cutoff while old grants could still be presented from KV.
-export const grantLifetimeSeconds = 30 * 24 * 60 * 60
-const cutoffLifetime = (grantLifetimeSeconds + 86400) * 1000
+const GRANT_LIFETIME_DAYS = 30
+export const grantLifetimeSeconds = (GRANT_LIFETIME_DAYS * DAY_MS) / SECOND_MS
+const cutoffLifetime = grantLifetimeSeconds * SECOND_MS + DAY_MS
+const MAX_ACCOUNTS = 8
+const ACCOUNT_TTL_MS = 600_000
+const MAX_PLATFORMS = 32
+// Evidence that already outlives this window keeps its deadline.
+const EVIDENCE_MARGIN_MS = 1_800_000
 
 // The verified grant behind one MCP request. Only the main Worker holds the binding to this object, so only it
 // can supply one. Nothing about the grant is read from the request itself.
@@ -80,8 +87,8 @@ export abstract class PlayerBase<
       },
       set: (value) => {
         this.accounts.delete(since)
-        if (this.accounts.size >= 8) this.accounts.delete(this.accounts.keys().next().value!)
-        this.accounts.set(since, { value: structuredClone(value), expires: Date.now() + 600000 })
+        if (this.accounts.size >= MAX_ACCOUNTS) this.accounts.delete(this.accounts.keys().next().value!)
+        this.accounts.set(since, { value: structuredClone(value), expires: Date.now() + ACCOUNT_TTL_MS })
       },
     }
   }
@@ -94,7 +101,7 @@ export abstract class PlayerBase<
           const previous = await tx.get<Parameters<typeof reduce>[0]>(key)
           const value = reduce(previous)
           if (previous !== value && (value.changedAt || value.expected || previous?.expected)) {
-            if (previous && previous.expiresAt > Date.now() + 1800000) value.expiresAt = previous.expiresAt
+            if (previous && previous.expiresAt > Date.now() + EVIDENCE_MARGIN_MS) value.expiresAt = previous.expiresAt
             await indexExpiry(tx, key, value, previous)
             await tx.put(key, value)
           }
@@ -227,7 +234,7 @@ export abstract class PlayerBase<
     if (Boolean(accessToken) === Boolean(review)) return new Response('Unauthorized', { status: HTTP_UNAUTHORIZED })
     const { canWrite, authorizedAt: since } = grant
     if (!(await this.authorized(since))) return new Response('Connection revoked', { status: HTTP_UNAUTHORIZED })
-    const expires = since + grantLifetimeSeconds * 1000
+    const expires = since + grantLifetimeSeconds * SECOND_MS
     if (review && !(await this.ctx.storage.get('reviewExpires'))) {
       await this.ctx.storage.transaction(async (tx) => {
         await tx.put('reviewExpires', expires)
@@ -295,7 +302,7 @@ export abstract class PlayerBase<
         await server.connect(transport)
         const response = await transport.handleRequest(message)
         if (!review && source?.method === 'initialize' && response.ok && clientName !== 'Unknown') {
-          if (this.platforms.size >= 32) this.platforms.clear()
+          if (this.platforms.size >= MAX_PLATFORMS) this.platforms.clear()
           this.platforms.set(since, clientName)
         }
         track(response)

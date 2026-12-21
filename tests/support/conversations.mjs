@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 
 import { instructions } from '../../src/interfaces/mcp/instructions.ts'
-import { receipt } from '../../src/application/queue/batch.ts'
+import { receipt } from '../../src/application/queue/receipt.ts'
 
 const move = { slot: 'energy', itemId: '33', name: 'Demo Pulse', incoming: 'Demo Bow', savedSlots: [] }
 function example(status, extra = {}) {

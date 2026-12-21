@@ -1,3 +1,4 @@
+import { ItemType } from '../../domain/enums.ts'
 import { type BungieClient, type Definition } from '../../domain/game.ts'
 import {
   type GearProfile,
@@ -9,11 +10,15 @@ import {
 } from '../../domain/inventory/inventory.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 
+const MAX_STATS = 18
+const MAX_PERK_DESCRIPTIONS = 3
+const MAX_ROLLED_CHOICES = 24
+
 async function namedStats(client: BungieClient, stats?: ItemStats) {
   if (!stats) return []
   return Promise.all(
     Object.values(stats.stats)
-      .slice(0, 18)
+      .slice(0, MAX_STATS)
       .map(async ({ statHash, value }) => ({
         hash: statHash,
         name: (await client.definition('DestinyStatDefinition', statHash))?.displayProperties?.name,
@@ -65,9 +70,9 @@ export async function socketChoices(
     : []
 
   // A random roll's manifest describes the entire perk pool. Only instance data confirms that roll.
-  if (definition.itemType !== 3) candidates.push(...liveChoices(liveSets, 'unlocks'))
+  if (definition.itemType !== ItemType.Weapon) candidates.push(...liveChoices(liveSets, 'unlocks'))
   const fixed = [entry?.singleInitialItemHash, ...(entry?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash)]
-  if (resolveManifest && shared && !local.length && !liveSets.length && definition.itemType !== 3) {
+  if (resolveManifest && shared && !local.length && !liveSets.length && definition.itemType !== ItemType.Weapon) {
     const set = await client.definition('DestinyPlugSetDefinition', shared)
     fixed.push(...(set?.reusablePlugItems ?? []).map((plug) => plug.plugItemHash))
   }
@@ -97,7 +102,7 @@ export async function describePlug(client: BungieClient, hash?: number | null) {
   const plug = await client.definition(itemDefinition, hash)
   let description = plug?.displayProperties?.description
   if (!description && /aspect|fragment|ability|trait|intrinsic|artifact/i.test(plug?.itemTypeDisplayName ?? '')) {
-    for (const perk of plug?.perks?.slice(0, 3) ?? []) {
+    for (const perk of plug?.perks?.slice(0, MAX_PERK_DESCRIPTIONS) ?? []) {
       description = (await client.definition('DestinySandboxPerkDefinition', perk.perkHash))?.displayProperties?.description
       if (description) break
     }
@@ -155,10 +160,10 @@ export async function inspectItem(
     selected.map(({ index }) => socketChoices(client, definition, item, profile, target, index, false)),
   )
   const rolledChoices = choicesBySocket.map((choices) =>
-    definition.itemType === 3 ? choices.filter(({ source }) => source === 'item') : [],
+    definition.itemType === ItemType.Weapon ? choices.filter(({ source }) => source === 'item') : [],
   )
   for (const { plugHash } of rolledChoices.flat()) {
-    if (selectedHashes.size >= 24) break
+    if (selectedHashes.size >= MAX_ROLLED_CHOICES) break
     selectedHashes.add(plugHash)
   }
   const plugs = new Map(await Promise.all([...selectedHashes].map(async (hash) => [hash, await describePlug(client, hash)] as const)))

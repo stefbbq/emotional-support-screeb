@@ -1,12 +1,13 @@
 import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
-import { type GearProfile, itemDefinition, occupied, requireLoadout } from '../../domain/inventory/inventory.ts'
+import { type GearProfile, itemDefinition, occupied, requireLoadout, subclassBucket } from '../../domain/inventory/inventory.ts'
 import { type Journal, type Operation, dispatch } from './operations.ts'
 import { catalogName } from '../../domain/inventory/catalog.ts'
 import { chooseStyle, describeStyle, elementOf } from '../../domain/loadouts/style.ts'
+import tuning from '../tuning.json' with { type: 'json' }
 
-const POLL_WAITS_MS = [0, 650, 1_700]
+const READBACK_RETRY_SECONDS = 15
 
 export * from '../../domain/loadouts/style.ts'
 
@@ -42,8 +43,8 @@ export async function saveStyle(
     ...(profile.characterInventories?.data?.[characterId]?.items ?? []),
   ]
   const sub =
-    all.find((i) => i.bucketHash === 3284755031 && selected.includes(i.itemInstanceId!)) ??
-    profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.bucketHash === 3284755031)
+    all.find((i) => i.bucketHash === subclassBucket && selected.includes(i.itemInstanceId!)) ??
+    profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.bucketHash === subclassBucket)
   const subclass = sub && (catalogName(sub.itemHash) ?? (await client.definition(itemDefinition, sub.itemHash))?.displayProperties?.name)
   const theme = elementOf(subclass)
   if (sub && !subclass && !data?.selection.appearance?.name && (data?.selection.overwrite || !data?.selection.appearance?.preserve))
@@ -114,7 +115,7 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
   }
   let observed: ReturnType<typeof freshness> | undefined
   let reason = 'Slot update has not appeared yet.'
-  for (const wait of poll ? POLL_WAITS_MS : [0]) {
+  for (const wait of poll ? tuning.waitsMs.loadoutPoll : [0]) {
     if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
     try {
       const profile = await client.profile<GearProfile>(member, [Component.Characters, Component.CharacterLoadouts])
@@ -156,7 +157,7 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
     stage: 'readback',
     acknowledged,
     reason,
-    retryAfterSeconds: 15,
+    retryAfterSeconds: READBACK_RETRY_SECONDS,
     next: 'Report the change as awaiting verification. Recheck with the operation ID using read-only verification. Do not send a second write.',
   }
 }

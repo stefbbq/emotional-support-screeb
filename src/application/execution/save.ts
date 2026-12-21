@@ -16,9 +16,9 @@ import { observation, observeGear, started } from './equipment.ts'
 import { type Journal, dispatch } from './operations.ts'
 import { saveStyle, verifyLoadout } from './loadouts.ts'
 import { delay, message } from '../../shared/runtime.ts'
+import tuning from '../tuning.json' with { type: 'json' }
 
 const RETRY_AFTER_MS = 2_000
-const READBACK_WAITS_MS = [0, 400, 1_000]
 
 export type BuildSelection = {
   itemIds?: string[]
@@ -132,7 +132,7 @@ export async function saveBuild(
       ([slot, id]) => journal.data.startGear![slot] !== id && !selection.itemIds?.includes(id),
     )
   let verification
-  for (const wait of journal.data.batchId ? [0] : READBACK_WAITS_MS) {
+  for (const wait of journal.data.batchId ? [0] : tuning.waitsMs.saveReadback) {
     if (wait) {
       await delay(wait)
       profile = await read()

@@ -1,3 +1,4 @@
+import scoring from '../scoring.json' with { type: 'json' }
 import catalog from './fashion.json' with { type: 'json' }
 
 export const slots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item'] as const
@@ -9,6 +10,8 @@ export type Preset = { name: string; look: Look }
 export type Option = { hash: number; name: string; kind: Kind }
 export type Channel = { index: number; current: number; options: Option[] }
 export type Piece = { slot: Slot; itemId: string; name: string; equipped: boolean; channels: Partial<Record<Kind, Channel>> }
+const MIN_WORD_LENGTH = 3
+
 const labels: Record<number, string[]> = catalog
 export function cosmetic(hash: number): Option | undefined {
   const row = labels[hash]
@@ -60,21 +63,22 @@ export const normalize = (s: string) => s.toLowerCase().trim().replaceAll('’',
 function score(option: Option, goal: string) {
   const name = normalize(option.name)
   if (name.startsWith('default ')) return 0
-  if (goal.includes(name)) return 200
+  if (goal.includes(name)) return scoring.fashion.exactName
   const words = goal
     .split(/[^a-z0-9]+/)
     .filter(
       (w) =>
-        w.length > 2 && !['the', 'and', 'for', 'with', 'armor', 'warlock', 'titan', 'hunter', 'look', 'like', 'make', 'space'].includes(w),
+        w.length >= MIN_WORD_LENGTH &&
+        !['the', 'and', 'for', 'with', 'armor', 'warlock', 'titan', 'hunter', 'look', 'like', 'make', 'space'].includes(w),
     )
-  let points = words.filter((w) => name.includes(w)).length * 5
+  let points = words.filter((w) => name.includes(w)).length * scoring.fashion.perWord
   for (const [match, shaders, ornaments] of themes) {
     if (!match.test(goal)) continue
     const rank = (option.kind === 'shader' ? shaders : ornaments)
       .toLowerCase()
       .split('|')
       .findIndex((tag) => name.includes(tag))
-    if (rank >= 0) points += 30 - rank
+    if (rank >= 0) points += scoring.fashion.theme - rank
   }
   return points
 }

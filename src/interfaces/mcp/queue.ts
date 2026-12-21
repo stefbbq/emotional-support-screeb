@@ -1,8 +1,10 @@
 import { z } from 'zod'
 
+import limits from './limits.json' with { type: 'json' }
+import { MAX_BUILD_ITEMS, MAX_PREVIEW_BUILDS, MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
 import { handler } from './catalog.ts'
 import type { BungieClient } from '../../domain/game.ts'
-import type { BatchTools } from '../../application/queue/batch.ts'
+import { type BatchTools, STATUS_WAIT_SECONDS } from '../../application/queue/batch.ts'
 import { appearance, artifactPolicy, characterId, hash, id, membershipId, slotNumber, socketChange, textFilter } from './schemas.ts'
 import { progressView } from '../../application/queue/progress.ts'
 import { toolResult } from './result.ts'
@@ -11,14 +13,14 @@ const selection = z
   .object({
     ...artifactPolicy,
     label: textFilter,
-    itemIds: z.array(id).min(1).max(10),
+    itemIds: z.array(id).min(1).max(MAX_BUILD_ITEMS),
     sockets: z
       .array(
         socketChange
           .extend({ fallbackShader: hash.optional().describe('Optional approved alternate shader for this exact socket.') })
           .strict(),
       )
-      .max(60)
+      .max(MAX_SOCKET_CHANGES)
       .default([]),
     appearance: appearance.optional(),
     slot: slotNumber.optional(),
@@ -29,7 +31,7 @@ const selection = z
 const group = z
   .array(selection.extend({ characterId: characterId.optional() }))
   .min(1)
-  .max(10)
+  .max(MAX_PREVIEW_BUILDS)
 
 export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
@@ -38,7 +40,7 @@ export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: B
       membershipId,
       characterId,
       nextBuilds: group.optional(),
-      keepOnCharacter: z.array(id).max(100).optional().describe('Instance IDs to exclude from proposed vault moves.'),
+      keepOnCharacter: z.array(id).max(limits.keptItems).optional().describe('Instance IDs to exclude from proposed vault moves.'),
       builds: group,
     },
     (args) =>
@@ -59,7 +61,7 @@ export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: B
     .number()
     .int()
     .min(0)
-    .max(20)
+    .max(limits.waitSeconds)
     .optional()
     .describe(
       'Maximum time to wait for a final result. Defaults to 18 seconds. Zero returns immediately. Native task clients receive a handle on start or resume.',
@@ -80,12 +82,12 @@ export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: B
       respond(async () => {
         const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement)
         if (result.status !== 'running' || nativeTasks) return result
-        return progressView(args.waitSeconds === 0 ? result : await batch.status(args.batchId, args.waitSeconds ?? 18))
+        return progressView(args.waitSeconds === 0 ? result : await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS))
       }),
   )
 
   const getBuildQueue = handler({ batchId: z.string().uuid().optional(), waitSeconds, full: z.boolean().optional() }, (args) =>
-    respond(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? 18), args.full)),
+    respond(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS), args.full)),
   )
   return { previewBuildQueue, controlBuildQueue, getBuildQueue }
 }

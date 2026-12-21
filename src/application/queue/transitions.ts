@@ -8,6 +8,8 @@ const MAX_WAIT_MS = 8_000
 const BASE_WAIT_MS = 2_000
 const IDLE_WAIT_MS = 12_000
 const MAX_TRANSITION_WAITS = 60
+// The wait doubles after every third check without progress.
+const CHECKS_PER_DOUBLING = 3
 
 // Extend observation for an older timestamp or a recognized prior socket.
 // A missing acknowledgement or a genuine conflict keeps the usual
@@ -37,7 +39,7 @@ export function waiting(entry: BatchEntry, op: Operation, reason: string, ms: nu
     entry.waits = 0
   }
   entry.waits++
-  ms = Math.max(ms, Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / 3)))
+  ms = Math.max(ms, Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / CHECKS_PER_DOUBLING)))
   const idle = now - entry.progressAt!
   const budget = staleReadBudget(entry, op)
   if (idle >= IDLE_THRESHOLD_MS && idle < budget) ms = Math.max(ms, IDLE_WAIT_MS)

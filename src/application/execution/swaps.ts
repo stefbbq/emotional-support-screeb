@@ -1,6 +1,7 @@
+import { TransferStatus } from '../../domain/enums.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, gearSlots, listOwned } from '../../domain/inventory/inventory.ts'
-import { destinationSpace } from '../../domain/equipment/capacity.ts'
+import { GEAR_BUCKET_SIZE, destinationSpace } from '../../domain/equipment/capacity.ts'
 import type { Swap } from '../planning/replacements.ts'
 import { equipBuild } from './equip.ts'
 import type { Journal } from './operations.ts'
@@ -29,7 +30,7 @@ export async function simulateSwaps(
       const index = vault?.findIndex((i) => i.itemInstanceId === replacementId) ?? -1
       if (!carried || !equipped || !vault || index < 0 || from.characterId !== source || from.location !== 'equipped')
         return { error: 'The source inventory changed. Check the replacement again.' }
-      const total = (await client.definition('DestinyInventoryBucketDefinition', from.bucketHash))?.itemCount || 10
+      const total = (await client.definition('DestinyInventoryBucketDefinition', from.bucketHash))?.itemCount || GEAR_BUCKET_SIZE
       if (destinationSpace(carried, from.bucketHash, total, true, equipped).full)
         return { error: 'No compatible Legendary carried and no space for a vault replacement on the source character.' }
       const plan = await equipBuild(client, member, source, [replacementId], true, profile)
@@ -61,7 +62,7 @@ export async function simulateSwaps(
     const a = equipped.findIndex((i) => i.itemInstanceId === equippedId),
       b = carried.findIndex((i) => i.itemInstanceId === replacementId)
     if (a < 0 || b < 0) return { error: 'The source inventory has changed.' }
-    const released = { ...equipped[a], transferStatus: (equipped[a].transferStatus ?? 0) & ~1 }
+    const released = { ...equipped[a], transferStatus: (equipped[a].transferStatus ?? 0) & ~TransferStatus.Equipped }
     equipped[a] = carried[b]
     carried[b] = released
   }

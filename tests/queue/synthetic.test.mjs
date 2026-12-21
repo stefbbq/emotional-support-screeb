@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 
-import { previewBatch, stepBatch } from '../../src/application/queue/batch.ts'
+import { stepBatch } from '../../src/application/queue/stepBatch.ts'
+import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 import { account, buckets, gridAccount, member } from '../support/account.mjs'
 import { energyReport } from '../../src/application/planning/energy.ts'
 import { simulator } from '../support/bungie.mjs'

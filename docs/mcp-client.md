@@ -1,6 +1,6 @@
 # Integrate Screeb into an MCP client
 
-[Back to the README](../README.md) · [Tool schemas](../src/interfaces/mcp/catalog.ts) · [Test cases](../tests/worker/review.test.mjs)
+[Back to the README](../README.md) · [Tool schemas](../src/interfaces/mcp/) · [Test cases](../tests/worker/review.test.mjs)
 
 ## Connect to the hosted server
 

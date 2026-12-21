@@ -395,13 +395,12 @@ test('players can review loot and safely build and save gear with their own Bung
       }),
     )
     assert.equal(clientResponse.status, 201)
-    const { client_id } = await clientResponse.json()
+    const { client_id: firstClient } = await clientResponse.json()
 
     const refreshTokens = new Map()
-    const firstClient = client_id
-    async function signIn(member, write, client_id = firstClient) {
+    async function signIn(member, write, clientId = firstClient) {
       const params = new URLSearchParams({
-        client_id,
+        client_id: clientId,
         redirect_uri: callback,
         response_type: 'code',
         code_challenge: challenge,
@@ -439,7 +438,7 @@ test('players can review loot and safely build and save gear with their own Bung
       const token = await request(
         '/token',
         formPost({
-          client_id,
+          client_id: clientId,
           redirect_uri: callback,
           grant_type: 'authorization_code',
           code: completedUrl.searchParams.get('code'),
@@ -794,7 +793,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal(rejected.status, 401)
     const revokedRefresh = await request(
       '/token',
-      formPost({ client_id, grant_type: 'refresh_token', refresh_token: refreshTokens.get(reader), resource }),
+      formPost({ client_id: firstClient, grant_type: 'refresh_token', refresh_token: refreshTokens.get(reader), resource }),
     )
     assert.equal((await revokedRefresh.json()).error, 'invalid_grant')
     assert.equal((await call(builder, 'loot_checkpoint', {})).baselineCreated, false)

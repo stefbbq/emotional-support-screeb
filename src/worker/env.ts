@@ -1,5 +1,6 @@
 import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
+import { SECOND_MS } from '../shared/time.ts'
 import type { OnboardingEnv } from '../interfaces/http/onboarding.ts'
 import { grantLifetimeSeconds } from './player-base.ts'
 import type { PlayerState } from './player-state.ts'
@@ -39,6 +40,6 @@ export function validReviewGrant(env: Env, userId: string, grant: ReviewGrant) {
     userId.startsWith('review-') &&
     reviewEnabled(env) &&
     grant.revision === env.REVIEW_PASSWORD_SHA256 &&
-    grant.authorizedAt + grantLifetimeSeconds * 1000 > Date.now()
+    grant.authorizedAt + grantLifetimeSeconds * SECOND_MS > Date.now()
   )
 }

@@ -1,7 +1,8 @@
+import { ClassType, ItemType } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import { catalogVersion, planningDefinition } from '../../domain/inventory/catalog.ts'
-import { delay } from '../../shared/runtime.ts'
+import { delay, hex } from '../../shared/runtime.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, PendingProfile } from '../../domain/game.ts'
 import {
   type GearProfile,
@@ -28,6 +29,9 @@ import {
 import { type SocketChange, socketChoices } from './sockets.ts'
 
 const RETRY_DELAY_MS = 200
+const ITEM_RETRY_DELAY_MS = 250
+const READ_ATTEMPTS = 2
+const MAX_PRESETS = 50
 
 export type Wardrobe = {
   readLooks(): Promise<Preset[] | undefined>
@@ -72,7 +76,7 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
         (async () => {
           const local = version === catalogVersion ? planningDefinition(hash) : undefined
           if (local?.sockets?.socketEntries?.length) return local
-          for (let attempt = 0; attempt < 2; attempt++) {
+          for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
             if (attempt) await delay(RETRY_DELAY_MS)
             const def = await client.definition(itemDefinition, hash)
             if (def) return def
@@ -102,9 +106,9 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
       const row = owned.get(itemId)!
       const def = await definition(row.itemHash)
       if (
-        def.itemType !== 2 ||
+        def.itemType !== ItemType.Armor ||
         !slots.includes(slot) ||
-        (def.classType !== undefined && def.classType < 3 && target.classType !== def.classType)
+        (def.classType !== undefined && def.classType < ClassType.Unknown && target.classType !== def.classType)
       )
         throw Error(`Cannot confirm compatible armor for ${itemId}.`)
       const name = def.displayProperties?.name ?? slot
@@ -116,8 +120,8 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
       if (live?.sockets?.length && reusable?.plugs) {
         item = { item: { data: row }, sockets: { data: live }, reusablePlugs: { data: reusable } }
       } else {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          if (attempt) await delay(250)
+        for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
+          if (attempt) await delay(ITEM_RETRY_DELAY_MS)
           try {
             const detail = await client.item<ItemDetails>(membership, itemId, [
               Component.ItemInstances,
@@ -236,14 +240,14 @@ export async function fashion(
     if (!plan.ready) return { ...plan, note, saved: false }
     const previous = find(name)
     if (previous && !args.overwrite) throw Error('That preset exists. Confirm overwrite or choose another name.')
-    if (!previous && saved.length >= 50) throw Error('Remove a preset before saving another. Limit 50.')
+    if (!previous && saved.length >= MAX_PRESETS) throw Error('Remove a preset before saving another. Limit 50.')
     await store.saveLooks([...saved.filter((p) => p !== previous), { name, look: plan.outfit }])
     return { saved: name, outfit: plan.outfit, note }
   }
   const equipped = pieces.every((p) => p.equipped)
   // Bind approval to both the old appearance and the exact new instance sockets.
   const bytes = new TextEncoder().encode(JSON.stringify([characterId, args.membershipId, plan.preview, plan.changes]))
-  const approval = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) => n.toString(16).padStart(2, '0')).join('')
+  const approval = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
   if (args.action === 'apply') {
     if (!equipped || !plan.ready || args.approval !== approval)
       throw Error('Preview the current equipped armor again and approve the exact changes before applying.')

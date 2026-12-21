@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import { DAY_MS, utcDay } from '../../shared/time.ts'
 import {
   HTTP_BAD_REQUEST,
   HTTP_FORBIDDEN,
@@ -7,11 +8,12 @@ import {
   HTTP_SERVICE_UNAVAILABLE,
   HTTP_UNAUTHORIZED,
 } from '../../shared/http.ts'
-import { type QueueFeed, opsPaths, reportRanges } from '../../application/ops/contracts.ts'
+import { type QueueFeed, defaultRange, opsPaths, reportRanges } from '../../application/ops/contracts.ts'
 import { type QueueMetrics, emptyMetrics, mergeMetrics, report } from '../../application/queue/metrics.ts'
 import { reportPrefix } from '../../infrastructure/storage/metrics.ts'
 import { type OnboardingEnv, type SiteAccount, readSiteAccount } from './onboarding.ts'
 
+const REPORT_DAYS = 30
 const headers = {
   'Cache-Control': 'private, no-store',
   Vary: 'Cookie',
@@ -38,13 +40,13 @@ export async function dashboardData(
 
     const url = new URL(request.url)
     if (url.pathname === opsPaths.usage) {
-      const days = Number(url.searchParams.get('days') ?? '14')
+      const days = Number(url.searchParams.get('days') ?? defaultRange)
       if (!reportRanges.some((range) => range === days)) return error(HTTP_BAD_REQUEST)
       return Response.json(await usage(days), { headers })
     }
     // The request can never select a KV key. A single bulk read covers all UI ranges.
     const now = Date.now()
-    const dates = Array.from({ length: 30 }, (_, i) => new Date(now - (29 - i) * 86400000).toISOString().slice(0, 10))
+    const dates = Array.from({ length: REPORT_DAYS }, (_, i) => utcDay(now - (REPORT_DAYS - 1 - i) * DAY_MS))
     const rows = await env.OAUTH_KV.get<QueueMetrics>(
       dates.map((day) => reportPrefix + day),
       'json',

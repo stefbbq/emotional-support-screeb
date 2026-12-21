@@ -1,8 +1,11 @@
 import { Refusal } from '../../shared/refusal.ts'
 import type { Operation } from '../execution/operations.ts'
-import { type Action, type Batch, type BatchEntry, receipt } from './batch.ts'
+import { type Action, BATCH_VERSION, type Batch, type BatchEntry } from './batch.ts'
+import { receipt } from './receipt.ts'
 import { counters } from './metrics.ts'
 import { HOUR_MS } from '../../shared/time.ts'
+
+const FIRST_TICK_DELAY_MS = 300
 
 // The rules for a player's decision about a collection: which decisions the collection's state allows, what
 // approval a run needs, and what starting one changes. They read and change the batch in memory only, so the
@@ -11,7 +14,7 @@ import { HOUR_MS } from '../../shared/time.ts'
 // Refuses a decision made against an older revision, or one this action cannot take.
 export function admit(b: Batch, action: Action, expectedRun?: string, replacement?: unknown) {
   if (expectedRun && b.run?.id !== expectedRun) throw new Refusal('STALE_REVISION', 'This decision has been superseded.')
-  if (b.version === 2 && b.status === 'blocked' && !expectedRun && (action === 'resume' || action === 'cancel'))
+  if (b.version === BATCH_VERSION && b.status === 'blocked' && !expectedRun && (action === 'resume' || action === 'cancel'))
     throw new Error('Supply decision.revision from the current blocked batch.')
   if (replacement && action !== 'revise') throw new Error('Only revise accepts a replacement.')
   if (b.conflictSlot && (action === 'skip' || action === 'revise'))
@@ -51,7 +54,7 @@ export function beginRun(b: Batch, run: string, now: number) {
   b.status = 'running'
   b.finished = undefined
   b.reason = undefined
-  b.next = now + 300
+  b.next = now + FIRST_TICK_DELAY_MS
   b.expires = b.started + HOUR_MS
   if (b.expires <= now) throw new Refusal('STALE_REVISION', 'Collection expired. Preview a new batch.')
 }

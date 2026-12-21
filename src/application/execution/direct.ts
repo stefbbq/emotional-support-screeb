@@ -1,3 +1,4 @@
+import { TRANSFER_BLOCKED } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { completeGear } from '../planning/replacements.ts'
@@ -37,7 +38,8 @@ export async function transferOne(
   const item = items?.find((item) => item.itemInstanceId === args.itemId)
   if (!item) throw new Error('The requested item is not in the source inventory.')
   const source = listOwned(profile).get(args.itemId)
-  if (!source || source.location === 'postmaster' || (source.transferStatus ?? 0) & 3) throw new Error('Item is unavailable for transfer.')
+  if (!source || source.location === 'postmaster' || (source.transferStatus ?? 0) & TRANSFER_BLOCKED)
+    throw new Error('Item is unavailable for transfer.')
   const definition = await client.definition(itemDefinition, source.itemHash)
   if (!definition || definition.nonTransferrable) throw new Error('Unable to verify transfer eligibility.')
   if (definition.inventory?.bucketTypeHash === artifactBucket)
@@ -74,7 +76,7 @@ export async function transferOne(
         checked.steps[0]?.move !== move ||
         incoming?.location !== 'vault' ||
         incoming.itemHash !== source.itemHash ||
-        (incoming.transferStatus ?? 0) & 3
+        (incoming.transferStatus ?? 0) & TRANSFER_BLOCKED
       )
         return { status: 'blocked', reason: 'Inventory changed before vaulting. Check space again.' }
       await transfer(client, membership, { itemInstanceId: move.itemId, itemHash: move.itemHash }, args.characterId, true, journal)

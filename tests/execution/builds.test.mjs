@@ -6,7 +6,7 @@ import { searchInventory } from '../../src/application/planning/search.ts'
 import { saveBuild } from '../../src/application/execution/save.ts'
 import { applyBuild } from '../../src/application/execution/crafting.ts'
 import { operation } from '../../src/application/execution/operations.ts'
-import { stepBatch } from '../../src/application/queue/batch.ts'
+import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' }
 
 const member = { membershipId: '1', membershipType: 3 }

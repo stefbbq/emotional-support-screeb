@@ -1,3 +1,4 @@
+import { ClassType, ItemType, TRANSFER_BLOCKED, TransferStatus } from '../../domain/enums.ts'
 import { isSpare } from '../../domain/equipment/limits.ts'
 import { armorStats } from '../../domain/inventory/stats.ts'
 import { catalogDefinition, catalogOmits, catalogPlug, catalogVersion } from '../../domain/inventory/catalog.ts'
@@ -11,6 +12,12 @@ import {
   listOwned,
   requireCharacter,
 } from '../../domain/inventory/inventory.ts'
+
+const MAX_PERK_NAME_LOOKUPS = 64
+const MAX_NEW_DEFINITIONS = 16
+// The first filters must match exactly. Later ones match part of the text.
+const EXACT_FILTERS = 4
+const CURSOR_PARTS = 2
 
 export type Query = {
   perk?: string
@@ -31,7 +38,7 @@ export type Query = {
   minPower?: number
   itemHashes?: number[]
 }
-const kinds: Record<number, string> = { 2: 'armor', 3: 'weapon', 16: 'subclass' }
+const kinds: Record<number, string> = { [ItemType.Armor]: 'armor', [ItemType.Weapon]: 'weapon', [ItemType.Subclass]: 'subclass' }
 const normalize = (s?: string) => s?.toLowerCase().replaceAll('’', "'").trim()
 export async function inventory(client: BungieClient, profile: GearProfile, q: Query) {
   const target = q.characterId ? requireCharacter(profile, q.characterId) : undefined
@@ -62,7 +69,7 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
   if (q.perk && !version) {
     const hashes = new Set([...owned.keys()].flatMap((id) => ownedPlugs(profile, id).plugs.map((p) => p.hash)))
     await Promise.all(
-      [...hashes].slice(0, 64).map(async (h) => {
+      [...hashes].slice(0, MAX_PERK_NAME_LOOKUPS).map(async (h) => {
         const name = (await client.definition(itemDefinition, h))?.displayProperties?.name
         if (name) plugNames.set(h, name)
       }),
@@ -79,7 +86,7 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
     else if (!version || !catalogOmits(hash) || artifacts.has(hash)) lookup.push(hash)
   }
   // A new release may contain definitions that are not in the bundled snapshot yet.
-  const limit = version ? 16 : lookup.length
+  const limit = version ? MAX_NEW_DEFINITIONS : lookup.length
   await Promise.all(
     lookup.slice(0, limit).map(async (hash) => {
       const def = await client.definition(itemDefinition, hash)
@@ -96,7 +103,7 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
     for (const i of owned.values()) {
       if (!needed.size || (i.location !== 'inventory' && i.location !== 'vault')) continue
       const def = defs.get(i.itemHash) ?? (version ? catalogDefinition(i.itemHash) : undefined)
-      if (!def || (i.location === 'vault' && ((i.transferStatus ?? 0) & 3 || def.nonTransferrable))) continue
+      if (!def || (i.location === 'vault' && ((i.transferStatus ?? 0) & TRANSFER_BLOCKED || def.nonTransferrable))) continue
       for (const owner of i.characterId ? [i.characterId] : characters) {
         const key = `${owner}/${def.inventory?.bucketTypeHash ?? i.bucketHash}`
         if (
@@ -113,9 +120,9 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
       const def = defs.get(i.itemHash)
       const kind = def?.inventory?.bucketTypeHash === artifactBucket ? 'artifact' : kinds[def?.itemType ?? 0]
       if (!def || !kind || (q.kind && kind !== q.kind)) return []
-      if (target && def.classType !== undefined && def.classType < 3 && target.classType !== def.classType) return []
+      if (target && def.classType !== undefined && def.classType < ClassType.Unknown && target.classType !== def.classType) return []
       const summary = gearSummary(i, def, instances?.[i.itemInstanceId])
-      if (q.duplicatesOnly && (copies.get(i.itemHash) ?? 0) < 2) return []
+      if (q.duplicatesOnly && (copies.get(i.itemHash) ?? 0) <= 1) return []
       if (q.locked != null && i.state == null) {
         uncertain.add(i.itemHash)
         return []
@@ -150,7 +157,9 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
       if (
         checks.some(
           ([filter, value], index) =>
-            filter && value && (index < 4 ? normalize(value) !== normalize(filter) : !normalize(value)?.includes(normalize(filter)!)),
+            filter &&
+            value &&
+            (index < EXACT_FILTERS ? normalize(value) !== normalize(filter) : !normalize(value)?.includes(normalize(filter)!)),
         )
       )
         return []
@@ -176,13 +185,13 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
           ? 'retrieve'
           : other && i.location === 'equipped'
             ? 'replace_on_source'
-            : other && (i.transferStatus ?? 0) & 2
+            : other && (i.transferStatus ?? 0) & TransferStatus.NotTransferrable
               ? 'blocked'
               : i.location === 'vault' || other
                 ? 'transfer'
                 : i.location
       const automaticReplacement =
-        action === 'replace_on_source' && !((i.transferStatus ?? 0) & 2) && !def.nonTransferrable
+        action === 'replace_on_source' && !((i.transferStatus ?? 0) & TransferStatus.NotTransferrable) && !def.nonTransferrable
           ? spares.get(`${i.characterId}/${i.bucketHash}`)
           : undefined
       return [
@@ -234,7 +243,7 @@ export async function searchInventory(
     if (cursor) {
       const parts = cursor.split('.')
       offset = Number(parts[1])
-      if (parts.length !== 2 || parts[0] !== fingerprint || !Number.isSafeInteger(offset) || offset < 0 || offset >= rows.length)
+      if (parts.length !== CURSOR_PARTS || parts[0] !== fingerprint || !Number.isSafeInteger(offset) || offset < 0 || offset >= rows.length)
         throw new Error('Inventory, coverage or filters changed. Restart the search without a cursor.')
     }
   }

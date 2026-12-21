@@ -1,3 +1,5 @@
+import scoring from '../../domain/scoring.json' with { type: 'json' }
+import { EMPTY_PLUG_HASH } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import {
@@ -13,7 +15,13 @@ import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import { ownedPlugs, savedSlots, wishlistMatch, wishlistSource } from '../../domain/loot/rolls.ts'
 import { armorMod } from './armor.ts'
 import { armorStats } from '../../domain/inventory/stats.ts'
-import { requirements } from './compare.ts'
+import { requirements } from './exoticAnchors.ts'
+
+const MAX_NAME_LOOKUPS = 14
+const MAX_LISTED_PLUGS = 12
+const EXCEPTIONAL_MATCHES = 4
+// Two saved loadouts sharing this many items are reported as overlapping.
+const OVERLAP_ITEMS = 5
 
 export async function evaluateLoot(
   client: BungieClient,
@@ -61,7 +69,7 @@ export async function evaluateLoot(
         r.rarity === 'Exotic' && 'Exotic',
       ].filter(Boolean)
       const stats = r.kind === 'armor' ? armorStats(profile, id, !coverage.catalogVersion) : undefined
-      const score = (match?.score ?? 0) * 10000 + (r.power ?? 0)
+      const score = (match?.score ?? 0) * scoring.wishlist.rank + (r.power ?? 0)
       return { r, id, roll, match, slots, protections, stats, score }
     })
     .sort((a, b) => Number(b.id === args.itemId) - Number(a.id === args.itemId) || b.score - a.score)
@@ -69,7 +77,7 @@ export async function evaluateLoot(
   const names = new Map<number, string>()
   const unknown = new Set(selected.flatMap((x) => x.roll.plugs.map((p) => p.hash)).filter((h) => !catalogPlug(h)))
   await Promise.all(
-    [...unknown].slice(0, 14).map(async (hash) => {
+    [...unknown].slice(0, MAX_NAME_LOOKUPS).map(async (hash) => {
       const def = await client.definition(itemDefinition, hash)
       if (def?.displayProperties?.name) names.set(hash, def.displayProperties.name)
     }),
@@ -81,7 +89,7 @@ export async function evaluateLoot(
     let verdict = 'Unknown'
     if (match) {
       reasons.push(`Community wishlist match for ${match.mode} with ${match.matches.length} perks.`)
-      verdict = below ? 'Upgrade candidate' : match.matches.length >= 4 ? 'Exceptional' : 'Keep'
+      verdict = below ? 'Upgrade candidate' : match.matches.length >= EXCEPTIONAL_MATCHES ? 'Exceptional' : 'Keep'
     } else if (protections.length) verdict = 'Keep'
     else if (r.kind === 'weapon' && roll.hasSockets && owned.get(id)?.state != null && coverage.complete && saved.complete) {
       verdict = 'Situational'
@@ -133,10 +141,10 @@ export async function evaluateLoot(
       active: roll.plugs
         .filter((p) => p.active)
         .map((p) => describe(p.hash))
-        .slice(0, 12),
+        .slice(0, MAX_LISTED_PLUGS),
       alternatives: roll.plugs
         .filter((p) => !p.active)
-        .slice(0, 12)
+        .slice(0, MAX_LISTED_PLUGS)
         .map((p) => ({ socketIndex: p.index, name: describe(p.hash) })),
       recommended: match
         ? match.matches.map((p) => ({ socketIndex: p.index, plugHash: p.hash, name: describe(p.hash), active: p.active }))
@@ -200,7 +208,7 @@ export async function auditLoadouts(client: BungieClient, member: Membership, ch
               : ' needs a compatible replacement on the other character.'),
         )
       if (r.kind === 'armor' && r.rarity === 'Exotic' && r.name) anchors.push(r.name)
-      const hashes = item.plugItemHashes?.filter((h) => h && h !== 4294967295) ?? []
+      const hashes = item.plugItemHashes?.filter((h) => h && h !== EMPTY_PLUG_HASH) ?? []
       if (!hashes.length) unknown.push(`No saved sockets for ${r.name}`)
       if (r.kind === 'subclass')
         for (const hash of hashes) {
@@ -232,7 +240,7 @@ export async function auditLoadouts(client: BungieClient, member: Membership, ch
         unknown.push(`Check ability requirement for ${name} against saved subclass sockets.`)
     const overlap = sets.flatMap((other, j) => {
       const shared = [...sets[i]].filter((id) => other.has(id)).length
-      return i !== j && shared >= 5 ? [{ slot: j + 1, sharedItems: shared }] : []
+      return i !== j && shared >= OVERLAP_ITEMS ? [{ slot: j + 1, sharedItems: shared }] : []
     })
     return [{ slot: i + 1, issues, suggestions, unknown, overlap }]
   })

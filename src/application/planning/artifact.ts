@@ -1,8 +1,20 @@
+import scoring from '../../domain/scoring.json' with { type: 'json' }
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
-import { type GearProfile, type Item, type ItemDetails, artifactBucket, itemDefinition } from '../../domain/inventory/inventory.ts'
+import {
+  type GearProfile,
+  type Item,
+  type ItemDetails,
+  WEAPON_SLOTS,
+  artifactBucket,
+  itemDefinition,
+} from '../../domain/inventory/inventory.ts'
 import { catalogPlug, catalogVersion } from '../../domain/inventory/catalog.ts'
 import { describePlug, socketChoices } from './sockets.ts'
+
+const worth = scoring.artifact
+const MAX_PERK_LOOKUPS = 32
+const READ_BATCH = 3
 
 type Perk = { plugHash: number; name: string; effect: string }
 type Available = { itemId: string; sockets: { socketIndex: number; choices: Perk[]; current?: Perk }[]; installed: number[] }
@@ -33,7 +45,7 @@ export async function availableArtifact(
   const installed: number[] = []
   const sockets: Available['sockets'] = []
   const known = new Map<number, Perk | undefined>()
-  let budget = 32
+  let budget = MAX_PERK_LOOKUPS
   const resolve = async (h: number) => {
     if (!known.has(h)) {
       const local = version === catalogVersion ? catalogPlug(h) : undefined
@@ -88,12 +100,12 @@ function assess(perk: Perk, element: string | undefined, weapons: Weapon[], pvp:
   // Preserve general perks and ambiguous triggers. Replace only demonstrably
   // absent weapon families or elements, never an unknown or disabled plug.
   const mismatch =
-    (types.length > 0 && !type && weapons.length === 3 && weapons.every((w) => w.type)) ||
+    (types.length > 0 && !type && weapons.length === WEAPON_SLOTS && weapons.every((w) => w.type)) ||
     (matches.length > 0 &&
       !!element &&
       element !== 'Prismatic' &&
       !subclass &&
-      weapons.length === 3 &&
+      weapons.length === WEAPON_SLOTS &&
       weapons.every((w) => w.damage && !matches.includes(w.damage)) &&
       /weapon|precision final blow/.test(text))
   const chill = /creeping chill|slowed or frozen/.test(text)
@@ -106,7 +118,7 @@ function assess(perk: Perk, element: string | undefined, weapons: Weapon[], pvp:
     (/champion|anti-barrier|overload|unstoppable/.test(text) && !type) ||
     (matches.length && !subclass && !weapon) ||
     (matches.length && /(?:solar|void|arc|stasis|strand) (?:weapon|precision)/.test(text) && !weapon)
-  const score = unsuitable ? 0 : (type ? 4 : 0) + (weapon ? 3 : 0) + (subclass ? 2 : 0)
+  const score = unsuitable ? 0 : (type ? worth.weaponType : 0) + (weapon ? worth.weaponElement : 0) + (subclass ? worth.subclass : 0)
   return { mismatch, score, unsuitable, match: type || weapon?.damage || element }
 }
 
@@ -122,7 +134,7 @@ export function matchArtifact(
   const selected = []
   const fit = (p: Perk) => {
     const result = assess(p, element, weapons, pvp, effects)
-    if (!result.unsuitable && preferred.includes(p.name.toLowerCase())) result.score += 50
+    if (!result.unsuitable && preferred.includes(p.name.toLowerCase())) result.score += worth.preferredPerk
     return result
   }
   const ordered = [...available.sockets].sort((a, b) => Number(!!a.current) - Number(!!b.current) || a.choices.length - b.choices.length)
@@ -159,9 +171,9 @@ export const localArtifacts = (profile: GearProfile, id: string) =>
 export async function artifactPool(client: BungieClient, member: Membership, profile: GearProfile, id: string) {
   const items = localArtifacts(profile, id)
   const pool: ArtifactOption[] = []
-  for (let i = 0; i < items.length; i += 3) {
+  for (let i = 0; i < items.length; i += READ_BATCH) {
     await Promise.all(
-      items.slice(i, i + 3).map(async (item) => {
+      items.slice(i, i + READ_BATCH).map(async (item) => {
         try {
           const available = await availableArtifact(client, member, profile, id, item)
           if (!available?.sockets.length) return
@@ -201,7 +213,7 @@ export function chooseArtifact(
       })
       const names = [a.name, a.itemId, ...active.filter((p) => p.eligible).map((p) => p.name)].map((n) => n.toLowerCase())
       if (required.some((n) => !names.includes(n.toLowerCase()))) return []
-      const score = active.reduce((n, p) => n + p.fit, 0) + wanted.filter((n) => names.includes(n)).length * 30
+      const score = active.reduce((n, p) => n + p.fit, 0) + wanted.filter((n) => names.includes(n)).length * worth.wantedName
       return [{ itemId: a.itemId, name: a.name, changes, active, score, equipped: a.equipped }]
     })
     .sort((a, b) => b.score - a.score || Number(b.equipped) - Number(a.equipped) || a.changes.length - b.changes.length)[0]

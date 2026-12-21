@@ -1,3 +1,4 @@
+import { MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
 import { Component } from '../../domain/components.ts'
 import { type BungieClient, type Definition, type Membership, composeClient } from '../../domain/game.ts'
 import {
@@ -156,7 +157,7 @@ export async function resolveArtifacts<T extends Input>(
     )
     if (!choice?.score) return b
     const sockets = choice.changes.map(({ socketIndex, plugHash }) => ({ itemId: choice.itemId, socketIndex, plugHash }))
-    if (b.sockets.length + sockets.length > 60) throw Error('Too many sockets including automatic artifact perks.')
+    if (b.sockets.length + sockets.length > MAX_SOCKET_CHANGES) throw Error('Too many sockets including automatic artifact perks.')
     return { ...b, itemIds: [...b.itemIds, choice.itemId], sockets: [...b.sockets, ...sockets] }
   })
 }

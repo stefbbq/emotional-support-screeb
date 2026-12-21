@@ -1,4 +1,5 @@
 import { Component as BungieComponent } from '../components.ts'
+import hashes from './hashes.json' with { type: 'json' }
 import { type Definition } from '../game.ts'
 
 export type Component<T> = {
@@ -84,18 +85,12 @@ export const inventoryComponents = [
 export const itemDefinition = 'DestinyInventoryItemDefinition'
 export const postmasterBucket = 215593132
 export const artifactBucket = 1506418338
-export const gearSlots = {
-  [artifactBucket]: 'artifact',
-  1498876634: 'kinetic',
-  2465295065: 'energy',
-  953998645: 'power',
-  3448274439: 'helmet',
-  3551918588: 'gauntlets',
-  14239492: 'chest',
-  20886954: 'legs',
-  1585787867: 'class item',
-  3284755031: 'subclass',
-} as Record<number, string>
+export const subclassBucket = 3284755031
+// Kinetic, energy and power. A kit lists them before the armor slots.
+export const WEAPON_SLOTS = 3
+export const ARMOR_SLOTS = 5
+// Bungie's bucket hash for each gear slot.
+export const gearSlots: Record<number, string> = hashes.buckets
 export const classes = ['Titan', 'Hunter', 'Warlock']
 const damageTypes = ['None', 'Kinetic', 'Arc', 'Solar', 'Void', 'Raid', 'Stasis', 'Strand']
 const ammoTypes = ['None', 'Primary', 'Special', 'Heavy']

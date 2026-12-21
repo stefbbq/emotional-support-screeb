@@ -1,3 +1,5 @@
+const MAX_CLIENT_NAME = 200
+
 // Only registered names and coarse categories may reach analytics.
 export const toolNames = [
   'build_design',
@@ -63,7 +65,7 @@ export type Tool = (typeof toolNames)[number]
 export function platform(...sources: unknown[]) {
   for (const v of sources) {
     if (typeof v !== 'string') continue
-    const name = v.slice(0, 200).toLowerCase()
+    const name = v.slice(0, MAX_CLIENT_NAME).toLowerCase()
     if (/claude[ _/-]?code/.test(name)) return 'Claude Code'
     if (/claude|anthropic/.test(name)) return 'Claude'
     if (/codex/.test(name)) return 'Codex'

@@ -7,6 +7,7 @@ import {
   insufficientScope,
 } from '@cloudflare/workers-oauth-provider'
 
+import { SECOND_MS } from '../shared/time.ts'
 import { HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { country, platform } from '../application/usage/calls.ts'
 import { type BungieGrant, BungieGrantExpired, exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
@@ -14,19 +15,26 @@ import { type AccessProps, type Env, read, validReviewGrant, write } from './env
 import { type McpGrant, grantLifetimeSeconds } from './player-base.ts'
 import { browse } from './routes.ts'
 
+const ACCESS_TOKEN_SECONDS = 1800
+// Refresh a Bungie token that is this close to expiring.
+const REFRESH_MARGIN_MS = 120_000
+// An issued token ends this long before Bungie's does, and is refused if less than the minimum would remain.
+const EXPIRY_MARGIN_SECONDS = 60
+const MIN_TOKEN_SECONDS = 60
+
 async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
   const props = options.props as AccessProps
   if (props.review) {
     if (!validReviewGrant(options.env, options.userId, props))
       throw new OAuthError('invalid_grant', { description: 'Review access expired.' })
-    return { newProps: props, accessTokenProps: props, accessTokenTTL: 1800 }
+    return { newProps: props, accessTokenProps: props, accessTokenTTL: ACCESS_TOKEN_SECONDS }
   }
   let grant = options.props as BungieGrant
   const authorizedAt = (options.props as AccessProps).authorizedAt ?? 0
   if (!(await options.env.PLAYER_STATE.getByName(options.userId).authorized(authorizedAt))) {
     throw new OAuthError('invalid_grant', { description: 'Screeb access was revoked.' })
   }
-  if (grant.accessExpiresAt - Date.now() < 120_000) {
+  if (grant.accessExpiresAt - Date.now() < REFRESH_MARGIN_MS) {
     try {
       const updated = await exchangeBungieToken(options.env, { grant_type: 'refresh_token', refresh_token: grant.refreshToken })
       if (updated.membershipId !== grant.membershipId) throw new BungieGrantExpired()
@@ -41,8 +49,8 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
       })
     }
   }
-  const ttl = Math.min(1800, Math.floor((grant.accessExpiresAt - Date.now()) / 1000) - 60)
-  if (ttl < 60)
+  const ttl = Math.min(ACCESS_TOKEN_SECONDS, Math.floor((grant.accessExpiresAt - Date.now()) / SECOND_MS) - EXPIRY_MARGIN_SECONDS)
+  if (ttl < MIN_TOKEN_SECONDS)
     throw new OAuthError('temporarily_unavailable', {
       description: 'Bungie issued an access token with too little time remaining.',
       statusCode: HTTP_SERVICE_UNAVAILABLE,

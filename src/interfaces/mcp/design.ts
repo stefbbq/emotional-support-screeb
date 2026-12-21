@@ -1,9 +1,11 @@
 import { z } from 'zod'
 
+import limits from './limits.json' with { type: 'json' }
+import { MAX_BUILD_ITEMS, MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
 import { handler } from './catalog.ts'
 import type { BungieClient } from '../../domain/game.ts'
 import type { Preferences } from '../../domain/builds/ranking.ts'
-import { elementPosition } from '../../domain/loadouts/style.ts'
+import { LOADOUT_SLOTS, elementPosition } from '../../domain/loadouts/style.ts'
 import { type Brief, type Mode, design } from '../../application/planning/design.ts'
 import { appearance, armorGoals, artifactPolicy, characterId, id, membershipId, slotNumber, socketChange, textFilter } from './schemas.ts'
 import { toolResult } from './result.ts'
@@ -13,7 +15,7 @@ export type PreferenceStore = {
   savePreferences(value?: Preferences): Promise<void>
   serialize<T>(run: () => Promise<T>): Promise<T>
 }
-const names = z.array(z.string().trim().min(1).max(80)).max(20).optional()
+const names = z.array(z.string().trim().min(1).max(limits.preferenceName)).max(limits.preferenceNames).optional()
 const preferences = z
   .object({
     explosivePve: z.boolean(),
@@ -29,7 +31,7 @@ const preferences = z
   .strict()
 const base = {
   ...artifactPolicy,
-  goal: z.string().max(300).optional(),
+  goal: z.string().max(limits.designGoal).optional(),
   role: textFilter,
   fireteam: textFilter,
   subclass: textFilter,
@@ -41,7 +43,10 @@ const base = {
   statGoals: z.object(armorGoals).strict().optional(),
   preferences: preferences.optional().describe('Overrides for this request only.'),
 }
-const submission = { itemIds: z.array(id).max(10).optional(), sockets: z.array(socketChange).max(60).optional() }
+const submission = {
+  itemIds: z.array(id).max(MAX_BUILD_ITEMS).optional(),
+  sockets: z.array(socketChange).max(MAX_SOCKET_CHANGES).optional(),
+}
 const target = { membershipId, characterId }
 export function registerDesign(client: BungieClient, state: PreferenceStore) {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
@@ -66,7 +71,7 @@ export function registerDesign(client: BungieClient, state: PreferenceStore) {
       requests: z
         .array(z.object({ ...base, allowPrismatic: z.boolean().optional() }).strict())
         .min(1)
-        .max(20)
+        .max(LOADOUT_SLOTS)
         .optional(),
     },
     (args) =>
@@ -75,7 +80,7 @@ export function registerDesign(client: BungieClient, state: PreferenceStore) {
         const grid = args.grid ?? args.preferences?.grid ?? (args.requests ? false : saved.grid)
         if (!grid && !args.requests) throw Error('Specify grid or one to twenty requests.')
         const requests: Brief[] = grid
-          ? Array.from({ length: 20 }, (_, i) => {
+          ? Array.from({ length: LOADOUT_SLOTS }, (_, i) => {
               const slot = i + 1,
                 pos = elementPosition(slot)!
               return {
@@ -87,7 +92,7 @@ export function registerDesign(client: BungieClient, state: PreferenceStore) {
               }
             })
           : args.requests!
-        if (grid && args.requests?.some((r) => !r.slot || r.slot > 20)) throw Error('Grid overrides require slots 1 through 20.')
+        if (grid && args.requests?.some((r) => !r.slot || r.slot > LOADOUT_SLOTS)) throw Error('Grid overrides require slots 1 through 20.')
         const slots = (args.requests ?? []).flatMap((r) => (r.slot ? [r.slot] : []))
         if (new Set(slots).size !== slots.length) throw Error('Use distinct loadout slots.')
         return design(

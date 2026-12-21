@@ -2,6 +2,11 @@ import masterworks from '../../domain/builds/armor-energy.json' with { type: 'js
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type Socket, itemDefinition } from '../../domain/inventory/inventory.ts'
 
+// The first column of each masterwork row is the armor generation.
+const ARMOR_2 = 2
+const ARMOR_3 = 3
+const MAX_ENERGY = 10
+
 const rows: Record<number, number[]> = masterworks
 type Energy = { energyCapacity: number; energyUsed: number }
 type Change = { cost: number; delta: number }
@@ -25,7 +30,7 @@ export function energyReport(energy: Energy | undefined, sockets: Socket[] | und
         : [],
     ) ?? []
   const active = evidence.length === 1 ? evidence[0] : undefined
-  const generation = active ? (rows[active.hash][0] === 3 ? 'Armor 3.0' : 'Armor 2.0') : 'unknown'
+  const generation = active ? (rows[active.hash][0] === ARMOR_3 ? 'Armor 3.0' : 'Armor 2.0') : 'unknown'
   return {
     generation,
     active,
@@ -47,12 +52,14 @@ export function energyReport(energy: Energy | undefined, sockets: Socket[] | und
 }
 
 export async function upgradeQuote(client: BungieClient, profile: GearProfile, def: Definition, report: ReturnType<typeof energyReport>) {
-  if (report.generation !== 'Armor 2.0' || !report.active || !report.shortBy || !report.after || report.after > 10) return
+  if (report.generation !== 'Armor 2.0' || !report.active || !report.shortBy || !report.after || report.after > MAX_ENERGY) return
   const { index, hash } = report.active
   const choices = def.sockets?.socketEntries?.[index]?.reusablePlugItems ?? []
   const steps = []
   for (let capacity = report.capacity! + 1; capacity <= report.after; capacity++) {
-    const options = choices.map((o) => rows[o.plugItemHash]).filter((r) => r && r[0] === 2 && r[1] === capacity && r[2] === rows[hash][2])
+    const options = choices
+      .map((o) => rows[o.plugItemHash])
+      .filter((r) => r && r[0] === ARMOR_2 && r[1] === capacity && r[2] === rows[hash][2])
     if (options.length !== 1) return
     steps.push({ capacity, requirement: options[0][3] })
   }

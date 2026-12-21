@@ -19,7 +19,7 @@ The tests build the Worker locally and exercise authentication, inventory search
 | --- | --- |
 | [dashboard/](../dashboard/) | SolidJS and SolidStart dashboard, served by the same Worker at `/dashboard/`. |
 | [src/worker/routes.ts](../src/worker/routes.ts) | Lists every browser route. [oauth.ts](../src/worker/oauth.ts) beside it manages OAuth grants and forwards MCP requests. |
-| [src/interfaces/mcp/tools.ts](../src/interfaces/mcp/tools.ts) | Defines the MCP tools, input schemas and permission checks. |
+| [src/interfaces/mcp/](../src/interfaces/mcp/) | Defines the MCP tools, input schemas and permission checks. |
 | [src/infrastructure/bungie/bungie.ts](../src/infrastructure/bungie/bungie.ts) | Calls Bungie’s API. |
 | [src/worker/player-base.ts](../src/worker/player-base.ts) | Keeps each player’s operations and loot history separate. |
 | [tests/worker/review.test.mjs](../tests/worker/review.test.mjs) | Exercises the whole tool catalog against a simulated account. |

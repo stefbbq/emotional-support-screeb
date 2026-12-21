@@ -1,6 +1,8 @@
 import { BungieRejection, BungieThrottle, PendingProfile } from '../../domain/game.ts'
 import { Refusal } from '../../shared/refusal.ts'
 
+const RETRY_AFTER_MS = 2_000
+
 export type Result = { value: unknown } | { error: string; code: string }
 
 // Keep application values intact. Only the public MCP boundary serializes JSON.
@@ -14,7 +16,7 @@ export async function toolResult<T>(run: () => Promise<T>): Promise<Result> {
           status: 'waiting',
           reason: error.message,
           freshness: error instanceof PendingProfile ? error.details : undefined,
-          retryAfterMs: error instanceof BungieThrottle ? error.retryAfterMs : 2000,
+          retryAfterMs: error instanceof BungieThrottle ? error.retryAfterMs : RETRY_AFTER_MS,
         },
       }
     const message = error instanceof Error ? error.message : 'The Destiny request failed.'

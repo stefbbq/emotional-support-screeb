@@ -1,3 +1,5 @@
+import { MAX_MOD_SLOTS } from '../../domain/builds/mods.ts'
+import { ClassType, ItemType, TransferStatus } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { armorMod } from './armor.ts'
 import { energyReport, upgradeQuote } from './energy.ts'
@@ -7,6 +9,8 @@ import { armorStats } from '../../domain/inventory/stats.ts'
 import type { BungieClient, Definition, Membership } from '../../domain/game.ts'
 import { catalogDefinition, catalogName } from '../../domain/inventory/catalog.ts'
 import { setIndex } from '../../domain/progression/indexes.ts'
+
+const MAX_ALTERNATIVE_PIECES = 4
 
 const sets = Object.values(setIndex)
 type Mod = NonNullable<ReturnType<typeof armorMod>>
@@ -21,7 +25,7 @@ async function fit(
   mods: Mod[],
   energy = item.instance?.data?.energy,
 ) {
-  if (!energy || !mods.length || mods.length > 5) return
+  if (!energy || !mods.length || mods.length > MAX_MOD_SLOTS) return
   const sockets = item.sockets?.data?.sockets ?? []
   const choices = await Promise.all(
     sockets.map(async (socket, i) => {
@@ -136,21 +140,21 @@ export async function assessPiece(
       const known = catalogDefinition(i.itemHash)
       return (
         known &&
-        known.itemType === 2 &&
+        known.itemType === ItemType.Armor &&
         known.inventory?.bucketTypeHash === slot &&
-        (known.classType === cls || known.classType === 3) &&
+        (known.classType === cls || known.classType === ClassType.Unknown) &&
         (known.inventory?.tierTypeName !== 'Exotic'
           ? def.inventory?.tierTypeName !== 'Exotic'
           : known.displayProperties?.name === def.displayProperties?.name) &&
         !planned.includes(i.itemInstanceId) &&
         i.itemInstanceId !== itemId &&
         i.location !== 'postmaster' &&
-        (i.characterId === characterId || (i.location !== 'equipped' && !((i.transferStatus ?? 0) & 2)))
+        (i.characterId === characterId || (i.location !== 'equipped' && !((i.transferStatus ?? 0) & TransferStatus.NotTransferrable)))
       )
     })
     const capacity = (id: string) => profile.itemComponents?.instances?.data?.[id]?.energy?.energyCapacity ?? 0
     candidates.sort((a, b) => capacity(b.itemInstanceId) - capacity(a.itemInstanceId))
-    for (const alt of candidates.slice(0, 4)) {
+    for (const alt of candidates.slice(0, MAX_ALTERNATIVE_PIECES)) {
       const id = alt.itemInstanceId
       const [details, other] = await Promise.all([
         client.item<ItemDetails>(member, id, [

@@ -1,3 +1,5 @@
+import { SECOND_MS } from '../../shared/time.ts'
+import tuning from '../tuning.json' with { type: 'json' }
 import type { Batch, BatchEntry } from './batch.ts'
 
 const stages = [
@@ -47,8 +49,9 @@ function category(e: BatchEntry | undefined, reason = '') {
   return 'other'
 }
 
-const bounds = [2, 5, 10, 20, 30, 60, 90, 120, 180, 300, 600, 1800, 3600]
-const bucket = (ms: number) => bounds.findIndex((n) => ms <= n * 1000)
+// Upper bound of each histogram bucket, in seconds.
+const bounds = tuning.histogramSeconds
+const bucket = (ms: number) => bounds.findIndex((n) => ms <= n * SECOND_MS)
 export function emptyMetrics() {
   return {
     timing: operations(),

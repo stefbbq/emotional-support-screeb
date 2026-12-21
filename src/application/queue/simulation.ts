@@ -1,3 +1,4 @@
+import { ItemType, TransferStatus } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import {
   type BungieClient,
@@ -15,6 +16,13 @@ import { socketChoices } from '../planning/sockets.ts'
 import { armorMod } from '../planning/armor.ts'
 import { vaultBucket } from '../planning/vault.ts'
 import type { Timings } from './batch.ts'
+
+// A write path ends with its action name and a slash, as in /Actions/Items/TransferItem/.
+const ACTION_SEGMENT = -2
+const DEFINITION_ATTEMPTS = 4
+const DEFINITION_WORKERS = 4
+const FIRST_RETRY_MS = 250
+const RETRY_GROWTH = 3
 
 const MAX_INLINE_RETRY_MS = 3_000
 
@@ -86,10 +94,10 @@ export function timedClient(
           if (!value || typeof value !== 'object') throw new Error('Bungie returned an empty profile.')
           const profile = value as GearProfile
           const required: Record<number, unknown> = {
-            102: profile.profileInventory?.data?.items,
-            201: profile.characterInventories?.data,
-            205: profile.characterEquipment?.data,
-            206: profile.characterLoadouts?.data,
+            [Component.ProfileInventories]: profile.profileInventory?.data?.items,
+            [Component.CharacterInventories]: profile.characterInventories?.data,
+            [Component.CharacterEquipment]: profile.characterEquipment?.data,
+            [Component.CharacterLoadouts]: profile.characterLoadouts?.data,
           }
           const missing = c.filter((component) => component in required && required[component] == null)
           if (missing.length) throw new Error(`Bungie omitted profile components ${missing.join(', ')}.`)
@@ -115,7 +123,7 @@ export function timedClient(
       }
     },
     request<T>(path: string, body?: object, auth?: boolean) {
-      return measure(timing, body ? path.split('/').at(-2)! : 'account', () => base.request<T>(path, body, auth))
+      return measure(timing, body ? path.split('/').at(ACTION_SEGMENT)! : 'account', () => base.request<T>(path, body, auth))
     },
   })
 }
@@ -134,8 +142,8 @@ export async function requiredDefinitions(client: BungieClient, hashes: number[]
         definitions.set(hash, local)
         continue
       }
-      for (let attempt = 0; attempt < 4; attempt++) {
-        let delay = 250 * 3 ** attempt
+      for (let attempt = 0; attempt < DEFINITION_ATTEMPTS; attempt++) {
+        let delay = FIRST_RETRY_MS * RETRY_GROWTH ** attempt
         try {
           const def = await client.definition(itemDefinition, hash)
           if (def) {
@@ -144,16 +152,17 @@ export async function requiredDefinitions(client: BungieClient, hashes: number[]
           }
         } catch (error) {
           if (error instanceof BungieThrottle) {
-            if (error.retryAfterMs > MAX_INLINE_RETRY_MS || attempt === 3) throw error
+            if (error.retryAfterMs > MAX_INLINE_RETRY_MS || attempt === DEFINITION_ATTEMPTS - 1) throw error
             delay = error.retryAfterMs
           }
         }
-        if (attempt === 3) throw new Error(`Equipment data unavailable for ${hash} after four attempts. No changes made.`)
+        if (attempt === DEFINITION_ATTEMPTS - 1)
+          throw new Error(`Equipment data unavailable for ${hash} after four attempts. No changes made.`)
         await new Promise((resolve) => setTimeout(resolve, delay))
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker))
+  await Promise.all(Array.from({ length: Math.min(DEFINITION_WORKERS, pending.length) }, worker))
   return definitions
 }
 
@@ -208,7 +217,7 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
       const old = equipped.findIndex((i) => i.bucketHash === moved.bucketHash)
       if (old >= 0) {
         const [displaced] = equipped.splice(old, 1)
-        inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~1 })
+        inventory.push({ ...displaced, transferStatus: (displaced.transferStatus ?? 0) & ~TransferStatus.Equipped })
       }
       equipped.push(moved)
     }
@@ -238,7 +247,7 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
         old !== s.plugHash &&
         socket.isEnabled !== false &&
         hash &&
-        definitions.get(hash)?.itemType === 16 &&
+        definitions.get(hash)?.itemType === ItemType.Subclass &&
         !item.sockets!.data!.sockets.some((x) => x.plugHash === old)
       ) {
         const choices = await socketChoices(client, definitions.get(hash)!, item, profile, characterId, s.socketIndex, false)

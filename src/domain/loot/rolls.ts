@@ -1,7 +1,12 @@
+import scoring from '../scoring.json' with { type: 'json' }
 import wishlist from './wishlist.json' with { type: 'json' }
 import type { GearProfile } from '../inventory/inventory.ts'
 
 const CHAR_CODE_A = 65
+// The first character of a wishlist combination says which modes it suits.
+const PVE_FLAG = 1
+const PVP_FLAG = 2
+const MIN_MATCHED_SOCKETS = 2
 
 const byItem: Record<string, string[]> = wishlist.rows
 export const wishlistSource = `https://github.com/48klocs/dim-wish-list-sources/blob/${wishlist.revision}/voltron.txt`
@@ -33,10 +38,10 @@ export function wishlistMatch(itemHash: number, plugs: ReturnType<typeof ownedPl
     lookup.set(key, [...(lookup.get(key) ?? []), p])
   }
   let best: { score: number; mode: string; matches: typeof plugs } | undefined
-  if (lookup.size >= 2)
+  if (lookup.size >= MIN_MATCHED_SOCKETS)
     for (const row of combinations.split('.')) {
       const flag = Number(row[0])
-      if (mode && !(flag & (mode === 'pve' ? 1 : 2))) continue
+      if (mode && !(flag & (mode === 'pve' ? PVE_FLAG : PVP_FLAG))) continue
       const matches: typeof plugs = []
       for (let i = 1; i < row.length; i++) {
         const match = lookup.get(row[i])?.find((p) => !matches.some((m) => m.index === p.index))
@@ -44,7 +49,7 @@ export function wishlistMatch(itemHash: number, plugs: ReturnType<typeof ownedPl
         matches.push(match)
       }
       if (matches.length !== row.length - 1) continue
-      const score = matches.length * 10 + matches.filter((p) => p.active).length
+      const score = matches.length * scoring.wishlist.perMatch + matches.filter((p) => p.active).length
       if (!best || score > best.score) best = { score, mode: ['unspecified', 'pve', 'pvp', 'both'][flag], matches }
     }
   return best ?? null

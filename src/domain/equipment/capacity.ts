@@ -1,5 +1,9 @@
 import type { Item } from '../inventory/inventory.ts'
 
+// The standard Destiny weapon and armor buckets have ten total slots.
+export const GEAR_BUCKET_SIZE = 10
+const VAULT_HOP = 2
+
 export function destinationSpace(
   carried: readonly Item[],
   bucket: number,
@@ -16,7 +20,7 @@ export function destinationSpace(
   const capacity = total === undefined ? undefined : Math.max(0, total - worn.length)
   const full = capacity !== undefined && used >= capacity
   // Free withdrawals first. A transfer from another character needs a vault hop.
-  const order = (fromVault ? 0 : 2) + Number(full)
+  const order = (fromVault ? 0 : VAULT_HOP) + Number(full)
   return { bucket, used, capacity, full, order }
 }
 

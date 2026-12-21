@@ -1,3 +1,4 @@
+import { ErrorCode } from '../../domain/enums.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership } from '../../domain/game.ts'
 import { type GearProfile, gearSlots } from '../../domain/inventory/inventory.ts'
@@ -44,12 +45,13 @@ export type EquipOutcome = {
 }
 
 // PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
+const MAX_EQUIP_ATTEMPTS = 2
 const messages: Record<number, string> = {
-  1623: 'item not found on character',
-  1640: 'item cannot be equipped',
-  1641: 'unique equip limit',
-  1655: 'must equip in game',
-  1672: 'game server throttle',
+  [ErrorCode.ItemNotFound]: 'item not found on character',
+  [ErrorCode.CannotEquip]: 'item cannot be equipped',
+  [ErrorCode.UniqueEquipLimit]: 'unique equip limit',
+  [ErrorCode.MustEquipInGame]: 'must equip in game',
+  [ErrorCode.GameServerThrottle]: 'game server throttle',
 }
 export async function sendEquipment(
   client: BungieClient,
@@ -72,7 +74,7 @@ export async function sendEquipment(
       pending.push(name + (last?.code === 1 ? ' accepted' : ' delivery uncertain'))
       continue
     }
-    if (last && (!retryable(last) || last.attempt >= 2)) return refusal(last, prior)
+    if (last && (!retryable(last) || last.attempt >= MAX_EQUIP_ATTEMPTS)) return refusal(last, prior)
     items.push({ itemId: p.itemId, name, attempt: (last?.attempt ?? 0) + 1 })
   }
   if (pending.length)
@@ -101,7 +103,7 @@ export async function sendEquipment(
     }
   }
   const rejected = items.filter((i) => i.code !== undefined && i.code !== 1)
-  const stop = rejected.find((i) => !retryable(i) || i.attempt >= 2)
+  const stop = rejected.find((i) => !retryable(i) || i.attempt >= MAX_EQUIP_ATTEMPTS)
   if (stop || rejected.length) return refusal(stop ?? rejected[0], items)
   const uncertain = items.filter((i) => i.code === undefined)
   if (uncertain.length)
@@ -116,10 +118,10 @@ export async function sendEquipment(
 
 type Result = EquipAttempt['items'][number]
 function retryable(i: Result) {
-  return i.code === 1641 || i.code === 1623 || i.code === 1672
+  return i.code === ErrorCode.UniqueEquipLimit || i.code === ErrorCode.ItemNotFound || i.code === ErrorCode.GameServerThrottle
 }
 function refusal(item: Result, results: Result[]): EquipOutcome {
-  const pending = retryable(item) && item.attempt < 2
+  const pending = retryable(item) && item.attempt < MAX_EQUIP_ATTEMPTS
   return {
     complete: false,
     pending,

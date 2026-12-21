@@ -1,7 +1,12 @@
+import { TRANSFER_BLOCKED } from '../../domain/enums.ts'
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { equipLimit, isSpare } from '../../domain/equipment/limits.ts'
 import { type GearProfile, gearSlots, itemDefinition, listOwned, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts'
+
+const MAX_UNKNOWN_LOOKUPS = 12
+// Prefer a replacement that is already worn, then one that is carried, then the vault.
+const nearest = ['equipped', 'inventory']
 
 export type Swap = { equippedId: string; replacementId: string; vaultSource?: string }
 export type GearPlan = { itemIds: string[]; replacements: Swap[]; substitutions: Swap[] }
@@ -32,7 +37,7 @@ export async function completeGear(
     const candidates = [...owned.values()].filter((i) => {
       if (excluded.has(i.itemInstanceId)) return false
       if (i.location === 'vault') {
-        if ((i.transferStatus ?? 0) & 3) return false
+        if ((i.transferStatus ?? 0) & TRANSFER_BLOCKED) return false
         const hint = catalogDefinition(i.itemHash)
         return hint ? hint.inventory?.bucketTypeHash === bucket : !bundled
       }
@@ -40,14 +45,14 @@ export async function completeGear(
         i.characterId === owner && i.bucketHash === bucket && (i.location === 'inventory' || (destination && i.location === 'equipped'))
       )
     })
-    const rank = (where: string) => (where === 'equipped' ? 0 : where === 'inventory' ? 1 : 2)
+    const rank = (where: string) => (nearest.includes(where) ? nearest.indexOf(where) : nearest.length)
     candidates.sort(
       (a, b) =>
         rank(a.location) - rank(b.location) ||
         power(b.itemInstanceId) - power(a.itemInstanceId) ||
         a.itemInstanceId.localeCompare(b.itemInstanceId),
     )
-    let unknown = 12
+    let unknown = MAX_UNKNOWN_LOOKUPS
     for (const item of candidates) {
       if (item.location === 'vault' && !catalogDefinition(item.itemHash) && unknown-- <= 0) continue
       const d = await resolve(item.itemHash)

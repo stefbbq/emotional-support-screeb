@@ -1,3 +1,4 @@
+import { MAX_MOD_SLOTS } from '../../domain/builds/mods.ts'
 import { Component } from '../../domain/components.ts'
 import { energyReport } from './energy.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
@@ -51,7 +52,7 @@ export function armorPlanner(client: BungieClient, membership: Membership, profi
         load(r).catch(() => []),
       )
     const slots = await cache.get(id)!
-    if (!slots.length || slots.length > 5) return { ...base, changes: [], skipped: 'No verified standard mod choices.' }
+    if (!slots.length || slots.length > MAX_MOD_SLOTS) return { ...base, changes: [], skipped: 'No verified standard mod choices.' }
     const changes = optimizeMods(id, slots, r.energy, priority)
     const desired = optimizeMods(id, slots, { ...r.energy, energyCapacity: Number.MAX_SAFE_INTEGER }, priority)
     const assess = (mods: Change[]) =>
