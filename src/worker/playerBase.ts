@@ -4,7 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { DAY_MS, SECOND_MS } from '../shared/time.ts'
 import { HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { Refusal } from '../shared/refusal.ts'
-import { ProposalCache } from '../infrastructure/cache/proposals.ts'
+import { createProposals } from '../infrastructure/cache/proposals.ts'
 import {
   type AccountCache,
   type BungieAccount,
@@ -56,7 +56,7 @@ export abstract class PlayerBase<
     since: number,
     verified?: (grantId: string, expiresAt: number) => void,
   ): Promise<BungieClient>
-  private readonly proposals = new ProposalCache()
+  private readonly proposals = createProposals()
   private readonly cache = playerReads()
   private readonly platforms = new Map<number, string>()
   protected abstract reportCall(call: UsageCall): Promise<void>

@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
 import { createDestinyMcp } from '../../src/interfaces/mcp/tools.ts'
-import { ProposalCache } from '../../src/infrastructure/cache/proposals.ts'
+import { createProposals } from '../../src/infrastructure/cache/proposals.ts'
 import { score, trials } from '../../scripts/chatgptEvaluation.mjs'
 
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value))
@@ -67,7 +67,7 @@ for (const scope of ['read', 'full'])
 
 test('proposals are scoped, immutable, bounded and expire before execution', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1000 })
-  const cache = new ProposalCache()
+  const cache = createProposals()
   const first = cache.forGrant(1)
   const id = first.remember({ slot: 1 })
 
