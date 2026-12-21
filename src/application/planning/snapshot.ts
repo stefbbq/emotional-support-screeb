@@ -16,6 +16,10 @@ import { catalogPlug, catalogVersion, planningDefinition } from '../../domain/in
 import { isCrucible } from './armor.ts'
 import type { Selection } from '../execution/operations.ts'
 
+// Reserve room for OAuth, storage and the profile itself, even with a cold manifest.
+// Synthetic clients have no manifest and use their own fixture definitions.
+const detailBudget = 34
+
 // Scoped to one player and one read. Never reuse these promises for execution.
 export const snapshot = async (
   base: BungieClient,
@@ -46,9 +50,6 @@ export const snapshot = async (
   })
 
   const usage = { items: 0, definitions: 0, omitted: 0 }
-  // Reserve room for OAuth, storage and the profile itself, even with a cold manifest.
-  // Synthetic clients have no manifest and use their own fixture definitions.
-  const detailBudget = 34
   const room = () => !version || usage.items + usage.definitions < detailBudget
 
   const definition = async (type: string, h: number) => {

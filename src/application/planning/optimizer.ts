@@ -19,6 +19,7 @@ const MIN_WIDTH = 20
 const MAX_WIDTH = 320
 const STATE_BUDGET = 24_000
 const FRONTIER_LIMIT = 4096
+const slots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item']
 
 const setByHash = new Map<number, string>()
 
@@ -29,8 +30,6 @@ const sharedSockets = Object.entries(statSocketIndex).map(([key, hashes]) => {
 
   return { socket, group, hashes: new Set<number>(hashes) }
 })
-
-const slots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item']
 
 export type Goals = {
   minimum?: Record<string, number>

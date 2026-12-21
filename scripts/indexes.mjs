@@ -1,7 +1,18 @@
 import { readFile, writeFile } from 'node:fs/promises'
 
+const revision = '517a2050d7c385ad41e99bcd285ea09059bbba13'
+
 // Compact public definitions only. The client never has to fetch a definition per record.
 export const buildIndexes = async (read, manifest, items, perks) => {
+  const stats = {
+    144602215: 'Super',
+    392767087: 'Health',
+    1735777505: 'Grenade',
+    1943323491: 'Class',
+    2996146975: 'Weapons',
+    4244567218: 'Melee',
+  }
+
   const paths = manifest.jsonWorldComponentContentPaths.en
   const get = (type) => read(`Destiny${type}Definition`, paths[`Destiny${type}Definition`])
 
@@ -109,15 +120,6 @@ export const buildIndexes = async (read, manifest, items, perks) => {
     ]
   }
 
-  const stats = {
-    144602215: 'Super',
-    392767087: 'Health',
-    1735777505: 'Grenade',
-    1943323491: 'Class',
-    2996146975: 'Weapons',
-    4244567218: 'Melee',
-  }
-
   for (const d of Object.values(items)) {
     if (available(d) && d.setData?.questLineName && d.setData.itemList?.length) {
       const hashes = d.setData.itemList.map((step) => step.itemHash)
@@ -151,8 +153,6 @@ export const buildIndexes = async (read, manifest, items, perks) => {
   if (!Object.keys(data.titles).length || !Object.keys(data.collections).length) throw Error('Missing progression index')
   await writeFile('src/domain/progression/indexes.json', `${JSON.stringify(data).replaceAll('],"', '],\n"')}\n`)
 }
-
-const revision = '517a2050d7c385ad41e99bcd285ea09059bbba13'
 
 const wishlist = async () => {
   const url = `https://raw.githubusercontent.com/48klocs/dim-wish-list-sources/${revision}/voltron.txt`

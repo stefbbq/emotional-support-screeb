@@ -15,11 +15,18 @@ import { describePlug, socketChoices } from './sockets.ts'
 const worth = scoring.artifact
 const MAX_PERK_LOOKUPS = 32
 const READ_BATCH = 3
+const elements = ['Solar', 'Void', 'Arc', 'Stasis', 'Strand']
+
+const families =
+  /\b(linear fusion rifle|fusion rifle|auto rifle|pulse rifle|scout rifle|sniper rifle|trace rifle|machine gun|submachine gun|rocket launcher|grenade launcher|hand cannon|sidearm|shotgun|sword|glaive|bow)s?\b/gi
+
+// A collection evaluates the same public perk text many times. Cache only the
+// parsed conditions and evaluate each actual weapon and ability set separately.
+const parsed = new WeakMap<Perk, ReturnType<typeof conditions>>()
 
 type Perk = { plugHash: number; name: string; effect: string }
 type Available = { itemId: string; sockets: { socketIndex: number; choices: Perk[]; current?: Perk }[]; installed: number[] }
 type Weapon = { type?: string; damage?: string }
-const elements = ['Solar', 'Void', 'Arc', 'Stasis', 'Strand']
 
 // Resolve once per comparison. An initial plug alone is not an unlock.
 export const availableArtifact = async (
@@ -91,9 +98,6 @@ export const availableArtifact = async (
   return { itemId, sockets, installed }
 }
 
-const families =
-  /\b(linear fusion rifle|fusion rifle|auto rifle|pulse rifle|scout rifle|sniper rifle|trace rifle|machine gun|submachine gun|rocket launcher|grenade launcher|hand cannon|sidearm|shotgun|sword|glaive|bow)s?\b/gi
-
 const conditions = (perk: Perk) => {
   const text = `${perk.name} ${perk.effect}`.toLowerCase()
   const types = [...text.matchAll(families)].map((m) => m[1])
@@ -101,10 +105,6 @@ const conditions = (perk: Perk) => {
 
   return { text, types, matches }
 }
-
-// A collection evaluates the same public perk text many times. Cache only the
-// parsed conditions and evaluate each actual weapon and ability set separately.
-const parsed = new WeakMap<Perk, ReturnType<typeof conditions>>()
 
 const assess = (perk: Perk, element: string | undefined, weapons: Weapon[], pvp: boolean, effects = '') => {
   if (!parsed.has(perk)) parsed.set(perk, conditions(perk))

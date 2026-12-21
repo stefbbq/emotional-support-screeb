@@ -64,9 +64,10 @@ export const usageReport = (
   days: number,
   now: number,
 ): UsageReport & { from: string; asOf: string } => {
+  const fields = 'coalesce(sum(calls),0) calls, coalesce(sum(errors),0) errors, count(distinct actor) players, coalesce(sum(ms),0) ms'
+
   const sql = database(storage)
   const from = utc(now - (days - 1) * day)
-  const fields = 'coalesce(sum(calls),0) calls, coalesce(sum(errors),0) errors, count(distinct actor) players, coalesce(sum(ms),0) ms'
 
   const groups = (key: 'tool' | 'client' | 'country' | 'day') =>
     sql.exec<Group>(`SELECT ${key} name, ${fields} FROM usage WHERE day>=? GROUP BY ${key} ORDER BY calls DESC,name`, from).toArray()

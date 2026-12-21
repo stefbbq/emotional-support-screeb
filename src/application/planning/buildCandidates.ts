@@ -7,6 +7,8 @@ import type { readiness } from './readiness.ts'
 import type { Candidate, inventory } from './search.ts'
 import type { SocketChange } from './sockets.ts'
 
+export const kitSlots = ['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item']
+
 export type Effect = NonNullable<ReturnType<typeof catalogPlug>>
 
 export type Request = {
@@ -59,7 +61,6 @@ export type Scene = {
 
 export const normal = (value?: string) => value?.toLowerCase().replaceAll('’', "'")
 export const exotic = (r: Candidate) => r.rarity === 'Exotic'
-export const kitSlots = ['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item']
 export const brief = (r: Candidate) => ({
   itemId: r.itemId!,
   name: r.name,

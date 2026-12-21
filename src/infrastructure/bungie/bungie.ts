@@ -17,6 +17,7 @@ const MIN_THROTTLE_WAIT_MS = 550
 const BUNGIE_SUCCESS_CODE = 1
 const DEFINITION_CACHE_LIMIT = 512
 const MAX_CONNECTIONS = 6
+const BUNGIE_ORIGIN = 'https://www.bungie.net'
 
 // Memberships rarely change. A caller may keep them across requests for one grant.
 export type AccountCache = {
@@ -24,7 +25,6 @@ export type AccountCache = {
   set(value: BungieAccount): void
 }
 export * from '../../domain/game.ts'
-const BUNGIE_ORIGIN = 'https://www.bungie.net'
 
 export type BungieSecrets = {
   BUNGIE_API_KEY: string

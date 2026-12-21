@@ -12,6 +12,7 @@ export const PRIORITY_QUESTS = 12
 const MAX_ACTIVE_QUESTS = 6
 const MAX_RECOMMENDATIONS = 3
 const questTypes: readonly number[] = [ItemType.QuestStep, ItemType.Quest, ItemType.Bounty]
+const nodeDefinition = 'DestinyPresentationNodeDefinition'
 
 export * from '../../domain/progression/objectives.ts'
 
@@ -58,8 +59,6 @@ export const questPage = async (
     nextOffset: args.offset + args.limit < entries.length ? args.offset + args.limit : null,
   }
 }
-
-const nodeDefinition = 'DestinyPresentationNodeDefinition'
 
 type RankTask = {
   name: string

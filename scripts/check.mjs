@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 
+const worker = 'node_modules/wrangler/bin/wrangler.js'
+
 const mode = process.argv[2]
 
 if (mode && !['deploy', 'soak', 'coverage'].includes(mode)) throw Error('Unknown check mode')
@@ -17,8 +19,6 @@ const run = (args, env = {}) => {
   if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
-
-const worker = 'node_modules/wrangler/bin/wrangler.js'
 
 if (mode !== 'soak') {
   run(['scripts/strategies.mjs'])

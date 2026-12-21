@@ -18,6 +18,21 @@ export type PresetIds = {
 export const LOADOUT_SLOTS = 20
 const LOADOUT_COLUMNS = 4
 
+// Bungie only gives the swatches and icon images, so use readable aliases tied to
+// stable hashes. Unknown options are still selectable by their decimal hash.
+const names: Record<number, string> = presets.names
+const colors: Record<number, string> = presets.colors
+const icons: Record<number, string> = presets.icons
+const palette: Record<string, string> = { Arc: 'Cyan', Solar: 'Orange', Void: 'Purple', Stasis: 'Blue', Strand: 'Green', Prismatic: 'Pink' }
+
+export const elements: Record<string, string[]> = {
+  Void: ['Voidwalker', 'Nightstalker', 'Sentinel'],
+  Solar: ['Dawnblade', 'Gunslinger', 'Sunbreaker'],
+  Arc: ['Stormcaller', 'Arcstrider', 'Striker'],
+  Strand: ['Broodweaver', 'Threadrunner', 'Berserker'],
+  Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
+}
+
 // Optional organization for the first 20 slots. A preset name does not prove
 // which subclass was saved. This helper only labels positions the API returned.
 export const elementPosition = (slot: number) => {
@@ -32,21 +47,6 @@ export const elementPosition = (slot: number) => {
     element: ['Solar', 'Arc', 'Void', 'Stasis', 'Strand'][row],
     role: ['Primary', 'Secondary or Prismatic', 'Tertiary or Prismatic', 'PvP, fourth or Prismatic'][column],
   }
-}
-
-// Bungie only gives the swatches and icon images, so use readable aliases tied to
-// stable hashes. Unknown options are still selectable by their decimal hash.
-const names: Record<number, string> = presets.names
-const colors: Record<number, string> = presets.colors
-const icons: Record<number, string> = presets.icons
-const palette: Record<string, string> = { Arc: 'Cyan', Solar: 'Orange', Void: 'Purple', Stasis: 'Blue', Strand: 'Green', Prismatic: 'Pink' }
-
-export const elements: Record<string, string[]> = {
-  Void: ['Voidwalker', 'Nightstalker', 'Sentinel'],
-  Solar: ['Dawnblade', 'Gunslinger', 'Sunbreaker'],
-  Arc: ['Stormcaller', 'Arcstrider', 'Striker'],
-  Strand: ['Broodweaver', 'Threadrunner', 'Berserker'],
-  Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
 }
 
 export const elementOf = (name?: string) => {

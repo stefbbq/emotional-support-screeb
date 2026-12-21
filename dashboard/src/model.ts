@@ -11,8 +11,6 @@ const SECONDS_PER_MINUTE = 60
 const ISO_TIME_START = 11
 const ISO_TIME_END = 16
 
-export const utcTime = (iso: string) => iso.slice(ISO_TIME_START, ISO_TIME_END)
-
 export const outcomes = ['completed', 'paused', 'blocked', 'cancelled'] as const
 export const reasons: Record<keyof QueueMetrics['interruptions'], string> = {
   capacity: 'Inventory full',
@@ -25,6 +23,8 @@ export const reasons: Record<keyof QueueMetrics['interruptions'], string> = {
   player: 'Player request',
   other: 'Other',
 }
+
+export const utcTime = (iso: string) => iso.slice(ISO_TIME_START, ISO_TIME_END)
 
 export const aggregate = (days: Day[]) => {
   const rows = days.flatMap((day) => (day.metrics ? [day.metrics] : []))

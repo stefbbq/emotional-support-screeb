@@ -4,10 +4,11 @@ import { pathToFileURL } from 'node:url'
 
 import catalog from '../src/domain/inventory/catalog.json' with { type: 'json' }
 
-const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 24)
 const classes = ['Titan', 'Hunter', 'Warlock']
 const elements = ['Solar', 'Arc', 'Void', 'Stasis', 'Strand', 'Prismatic']
 const file = 'src/domain/builds/library.json'
+
+const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 24)
 
 export const compile = (feeds, previous = [], manifest = catalog, approve = false) => {
   if (!feeds.length || previous.some((r) => !feeds.flat().some((f) => [f.className, f.element, f.exotic].join('/') === r.key)))

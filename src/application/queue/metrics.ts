@@ -14,14 +14,17 @@ const stages = [
   'SnapshotLoadout',
 ] as const
 
+const fields = ['calls', 'ms', 'errors'] as const
+
+// Upper bound of each histogram bucket, in seconds.
+const bounds = tuning.histogramSeconds
+
 const operations = () => {
   return Object.fromEntries(stages.map((k) => [k, { calls: 0, ms: 0, errors: 0 }])) as Record<
     (typeof stages)[number],
     { calls: number; ms: number; errors: number }
   >
 }
-
-const fields = ['calls', 'ms', 'errors'] as const
 
 // One attempt per start/resume. Capture a baseline because entries survive resumes.
 export const counters = (b: Batch) => {
@@ -53,8 +56,6 @@ const category = (e: BatchEntry | undefined, reason = '') => {
   return 'other'
 }
 
-// Upper bound of each histogram bucket, in seconds.
-const bounds = tuning.histogramSeconds
 const bucket = (ms: number) => bounds.findIndex((n) => ms <= n * SECOND_MS)
 
 export const emptyMetrics = () => {

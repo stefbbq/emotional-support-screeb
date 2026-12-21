@@ -3,9 +3,10 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateRawSync } from 'node:zlib'
 
+const skill = 'skills/destiny-loadouts/SKILL.md'
+
 const root = new URL('../', import.meta.url)
 const read = (path) => readFileSync(new URL(path, root))
-const skill = 'skills/destiny-loadouts/SKILL.md'
 
 // Both packages share one skill, one icon and one server. The ChatGPT manifest is the source for the listing fields.
 export const packages = () => {

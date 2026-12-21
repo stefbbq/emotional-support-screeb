@@ -14,12 +14,6 @@ const MIN_WORD_LENGTH = 3
 
 const labels: Record<number, string[]> = catalog
 
-export const cosmetic = (hash: number): Option | undefined => {
-  const row = labels[hash]
-
-  return row && { hash, kind: row[0] as Kind, name: row[1] }
-}
-
 // Curated anchors for the names in the manifest. These are suggestions, not
 // sampled colors: dyes render differently on fabric, metal and exotic pieces.
 const themes: [RegExp, string, string][] = [
@@ -60,6 +54,12 @@ const themes: [RegExp, string, string][] = [
   [/white|pearl|angel/, 'Bitterpearl|Honors of the Nine|Gift of the Nine|white|pearl', 'angel|celestial|light|dawning'],
   [/red|blood|crimson/, 'Crimson Valor|Carbon Blood|Crucible Carmine|red|crimson', 'blood|crimson|scarlet|crucible'],
 ]
+
+export const cosmetic = (hash: number): Option | undefined => {
+  const row = labels[hash]
+
+  return row && { hash, kind: row[0] as Kind, name: row[1] }
+}
 
 export const normalize = (s: string) => s.toLowerCase().trim().replaceAll('’', "'")
 

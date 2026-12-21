@@ -15,6 +15,13 @@ type Inventory = {
   styles?: Record<number, PresetIds>
 }
 const postmaster = '1014'
+
+const demoPresets = {
+  loadoutNameHashes: [90, 2755629636, 2755629642, 2738852078],
+  loadoutColorHashes: [1, 1693821585, 1693821588],
+  loadoutIconHashes: [1, 1143786719, 1143786712],
+}
+
 const snapshot = (state: Inventory): Snapshot => Object.fromEntries(state.equipped.map((id) => [id, [...state.sockets[id]]]))
 
 const initialState = (fullSlots: boolean): Inventory => {
@@ -215,12 +222,6 @@ const apply = (state: Inventory, path: string, body: { characterId?: string }) =
   }
 
   return 0
-}
-
-const demoPresets = {
-  loadoutNameHashes: [90, 2755629636, 2755629642, 2738852078],
-  loadoutColorHashes: [1, 1693821585, 1693821588],
-  loadoutIconHashes: [1, 1143786719, 1143786712],
 }
 
 // Deliberately has no network transport, Bungie secrets or fallback to the live client.

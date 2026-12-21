@@ -4,6 +4,17 @@ import { type BungieClient, BungieRejection, BungieThrottle, type Membership } f
 import { type GearProfile, gearSlots } from '../../domain/inventory/inventory.ts'
 import type { EquipAttempt, Journal, Operation } from './operations.ts'
 
+// PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
+const MAX_EQUIP_ATTEMPTS = 2
+
+const messages: Record<number, string> = {
+  [ErrorCode.ItemNotFound]: 'item not found on character',
+  [ErrorCode.CannotEquip]: 'item cannot be equipped',
+  [ErrorCode.UniqueEquipLimit]: 'unique equip limit',
+  [ErrorCode.MustEquipInGame]: 'must equip in game',
+  [ErrorCode.GameServerThrottle]: 'game server throttle',
+}
+
 export const observation = (profile: GearProfile, characterId: string) => {
   const items = profile.characterEquipment?.data?.[characterId]?.items
 
@@ -48,17 +59,6 @@ export type EquipOutcome = {
   pending?: boolean
   reason?: string
   results: EquipAttempt['items']
-}
-
-// PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
-const MAX_EQUIP_ATTEMPTS = 2
-
-const messages: Record<number, string> = {
-  [ErrorCode.ItemNotFound]: 'item not found on character',
-  [ErrorCode.CannotEquip]: 'item cannot be equipped',
-  [ErrorCode.UniqueEquipLimit]: 'unique equip limit',
-  [ErrorCode.MustEquipInGame]: 'must equip in game',
-  [ErrorCode.GameServerThrottle]: 'game server throttle',
 }
 
 export const sendEquipment = async (

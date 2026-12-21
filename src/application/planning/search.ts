@@ -18,6 +18,7 @@ const MAX_NEW_DEFINITIONS = 16
 // The first filters must match exactly. Later ones match part of the text.
 const EXACT_FILTERS = 4
 const CURSOR_PARTS = 2
+const kinds: Record<number, string> = { [ItemType.Armor]: 'armor', [ItemType.Weapon]: 'weapon', [ItemType.Subclass]: 'subclass' }
 
 export type Query = {
   perk?: string
@@ -38,7 +39,6 @@ export type Query = {
   minPower?: number
   itemHashes?: number[]
 }
-const kinds: Record<number, string> = { [ItemType.Armor]: 'armor', [ItemType.Weapon]: 'weapon', [ItemType.Subclass]: 'subclass' }
 const normalize = (s?: string) => s?.toLowerCase().replaceAll('’', "'").trim()
 
 export const inventory = async (client: BungieClient, profile: GearProfile, q: Query) => {
