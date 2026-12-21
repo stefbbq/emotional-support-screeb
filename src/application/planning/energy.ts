@@ -1,6 +1,7 @@
 import masterworks from '../../domain/builds/armorEnergy.json' with { type: 'json' }
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type Socket, itemDefinition } from '../../domain/inventory/inventory.ts'
+import { type Energy } from '../../domain/builds/mods.ts'
 
 // The first column of each masterwork row is the armor generation.
 const ARMOR_2 = 2
@@ -9,7 +10,6 @@ const MAX_ENERGY = 10
 
 const rows: Record<number, number[]> = masterworks
 
-type Energy = { energyCapacity: number; energyUsed: number }
 type Change = { cost: number; delta: number }
 
 export const energyReport = (energy: Energy | undefined, sockets: Socket[] | undefined, changes: Change[]) => {

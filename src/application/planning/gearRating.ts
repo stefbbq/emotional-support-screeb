@@ -1,7 +1,8 @@
 // Scores every item that could go in a build against the goal.
+import { exotic } from '../../domain/inventory/inventory.ts'
 import scoring from '../../domain/scoring.json' with { type: 'json' }
 import { ownedPlugs, wishlistMatch } from '../../domain/loot/rolls.ts'
-import { type Rated, type Scene, exotic, kitSlots } from './buildCandidates.ts'
+import { type Rated, type Scene, kitSlots } from './buildCandidates.ts'
 import { readiness } from './readiness.ts'
 import type { Candidate } from './search.ts'
 import type { SocketChange } from './sockets.ts'

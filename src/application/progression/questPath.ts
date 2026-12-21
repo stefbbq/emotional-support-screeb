@@ -4,7 +4,9 @@ import type { BungieClient, Membership } from '../../domain/game.ts'
 import { itemDefinition } from '../../domain/inventory/inventory.ts'
 import { type Profile, activeSteps, counts, questPage } from './progress.ts'
 import { indexVersion, questIndex as quests } from '../../domain/progression/indexes.ts'
-import { type Page, character, matches, page } from './journey.ts'
+import { type Page, character } from './journey.ts'
+import { page } from '../../shared/paging.ts'
+import { matches } from '../../shared/text.ts'
 
 export const QUEST_SEARCH_LIMIT = 15
 

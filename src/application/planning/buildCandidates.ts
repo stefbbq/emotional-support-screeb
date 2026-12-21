@@ -6,8 +6,9 @@ import type { Goals } from './optimizer.ts'
 import type { readiness } from './readiness.ts'
 import type { Candidate, inventory } from './search.ts'
 import type { SocketChange } from './sockets.ts'
+import { armorSlots, weaponSlots } from '../../domain/inventory/inventory.ts'
 
-export const kitSlots = ['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item']
+export const kitSlots: string[] = [...weaponSlots, ...armorSlots]
 
 export type Effect = NonNullable<ReturnType<typeof catalogPlug>>
 
@@ -59,8 +60,6 @@ export type Scene = {
   on: (r: Candidate) => boolean
 }
 
-export const normal = (value?: string) => value?.toLowerCase().replaceAll('’', "'")
-export const exotic = (r: Candidate) => r.rarity === 'Exotic'
 export const brief = (r: Candidate) => ({
   itemId: r.itemId!,
   name: r.name,

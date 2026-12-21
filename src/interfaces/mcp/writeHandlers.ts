@@ -22,10 +22,8 @@ import {
 import { toolResult } from './result.ts'
 
 export const registerWrites = (client: BungieClient, state: ToolContext) => {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
-
   const mutate = <T>(run: () => Promise<T>) =>
-    respond(() =>
+    toolResult(() =>
       state.serialize(async () => {
         await state.batch.checkIdle()
         return run()
@@ -34,7 +32,7 @@ export const registerWrites = (client: BungieClient, state: ToolContext) => {
 
   const verifyLoadoutHandler = handler(
     { membershipId, operationId: z.string().min(limits.operationId.min).max(limits.operationId.max) },
-    (args) => respond(() => verifyOperation(client, state, args)),
+    (args) => toolResult(() => verifyOperation(client, state, args)),
   )
 
   const customizeLoadout = handler(
@@ -60,7 +58,7 @@ export const registerWrites = (client: BungieClient, state: ToolContext) => {
       overwrite: z.boolean().optional(),
       preview: z.boolean().default(true),
     },
-    (args) => (args.preview ? respond : mutate)(() => runBuild(client, state, args)),
+    (args) => (args.preview ? toolResult : mutate)(() => runBuild(client, state, args)),
   )
 
   const equipBuild = handler(

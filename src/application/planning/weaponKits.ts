@@ -1,8 +1,8 @@
 // Picks the weapon trios worth pairing with armor.
 import scoring from '../../domain/scoring.json' with { type: 'json' }
 import { diverseTrios, weaponModel } from '../../domain/builds/ranking.ts'
-import { WEAPON_SLOTS } from '../../domain/inventory/inventory.ts'
-import { type Kit, type Rated, type Request, exotic, kitSlots } from './buildCandidates.ts'
+import { WEAPON_SLOTS, exotic } from '../../domain/inventory/inventory.ts'
+import { type Kit, type Rated, type Request, kitSlots } from './buildCandidates.ts'
 
 // How many weapons per ammo group, and how many trios and kits, the search keeps.
 const SHORTLIST_PER_GROUP = 3

@@ -1,3 +1,4 @@
+import { siteOrigin } from '../shared/runtime.ts'
 import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE } from '../shared/http.ts'
 import { clearSiteAccount, readSiteAccount } from '../interfaces/http/onboarding.ts'
 import { accountPage, noticePage, redirect } from '../interfaces/http/site.ts'
@@ -15,7 +16,7 @@ export const manageData = async (request: Request, env: Env) => {
     return accountPage(account, await player.hasLootHistory())
   }
 
-  if (request.headers.get('Origin') !== new URL(env.MCP_RESOURCE).origin) return new Response('Forbidden', { status: HTTP_FORBIDDEN })
+  if (request.headers.get('Origin') !== siteOrigin(env)) return new Response('Forbidden', { status: HTTP_FORBIDDEN })
   const form = await request.formData()
   const action = form.get('action')
 

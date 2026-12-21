@@ -5,6 +5,7 @@ import type { VaultMove } from '../planning/vault.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership } from '../../domain/game.ts'
 import type { SocketChange } from '../planning/sockets.ts'
 import type { Appearance, PresetIds } from './loadouts.ts'
+import { fingerprint } from '../../shared/runtime.ts'
 
 const JOURNAL_TTL_MS = 900_000
 
@@ -77,10 +78,6 @@ export type OperationStorage = {
   recentPlans?(): Promise<Operation[]>
   getPlan(id: string): Promise<Operation | undefined>
   storePlan(id: string, value: Operation): Promise<void>
-}
-
-export const fingerprint = async (value: unknown) => {
-  return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))).toString('base64url')
 }
 
 // Record intent before dispatch. Even a disconnect between the POST and its response must

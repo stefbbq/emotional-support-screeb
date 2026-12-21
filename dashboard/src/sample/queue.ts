@@ -1,3 +1,4 @@
+import { DAY_MS, utcDay } from '../../../src/shared/time.ts'
 import { emptyMetrics, report } from '../../../src/application/queue/metrics.ts'
 import type { Feed } from '../model.ts'
 
@@ -32,7 +33,7 @@ export const example = (now: Date): Feed => {
       row.saveConfirmationSeconds[[0, 0, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 5, 6][(j + i) % 16]]++
     }
 
-    return { date: new Date(+now - (29 - i) * 86400000).toISOString().slice(0, 10), metrics: report(row) }
+    return { date: utcDay(+now - (29 - i) * DAY_MS), metrics: report(row) }
   })
 
   return { asOf: now.toISOString(), days }

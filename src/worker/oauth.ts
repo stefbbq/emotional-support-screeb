@@ -7,6 +7,7 @@ import {
   insufficientScope,
 } from '@cloudflare/workers-oauth-provider'
 
+import { siteOrigin } from '../shared/runtime.ts'
 import { SECOND_MS } from '../shared/time.ts'
 import { HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_SERVICE_UNAVAILABLE, HTTP_UNAUTHORIZED } from '../shared/http.ts'
 import { country, platform } from '../application/usage/calls.ts'
@@ -78,7 +79,7 @@ const serveMcp = async (request: Request, env: Env, ctx: ExecutionContext) => {
   if (request.method !== 'POST') return new Response('Method not allowed', { status: HTTP_METHOD_NOT_ALLOWED, headers: { Allow: 'POST' } })
   const origin = request.headers.get('Origin')
 
-  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return new Response('Origin not allowed', { status: HTTP_FORBIDDEN })
+  if (origin && origin !== siteOrigin(env)) return new Response('Origin not allowed', { status: HTTP_FORBIDDEN })
   if (!context.auth.userId) return new Response('Invalid account grant', { status: HTTP_UNAUTHORIZED })
   const props = context.props
   let credential: McpGrant['credential']

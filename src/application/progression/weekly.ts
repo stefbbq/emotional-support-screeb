@@ -3,7 +3,9 @@ import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type Milestone, PRIORITY_QUESTS, type Profile, counts, questPage, rankProgress } from './progress.ts'
 import { type Catalog, indexVersion } from '../../domain/progression/indexes.ts'
-import { type Page, character, journal, matches, page } from './journey.ts'
+import { type Page, character, journal } from './journey.ts'
+import { page } from '../../shared/paging.ts'
+import { matches } from '../../shared/text.ts'
 
 export const WEEKLY_SEASONAL_LIMIT = 6
 

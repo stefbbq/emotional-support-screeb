@@ -1,5 +1,6 @@
 // Reads one build request against the account: what is pinned, what is wanted and whether it can be met at all.
-import { type Preferences, normalize } from '../../domain/builds/ranking.ts'
+import { exotic } from '../../domain/inventory/inventory.ts'
+import { type Preferences } from '../../domain/builds/ranking.ts'
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
@@ -14,6 +15,7 @@ import { reachable, readiness } from './readiness.ts'
 import { type Candidate } from './search.ts'
 import { skipArtifact, snapshot } from './snapshot.ts'
 import { type SocketChange, socketChoices } from './sockets.ts'
+import { normalize } from '../../shared/text.ts'
 
 const MAX_NAME_LOOKUPS = 24
 
@@ -30,7 +32,6 @@ export type Brief = Partial<Omit<Selection, 'characterId' | 'replacements'>> & {
 }
 export type Mode = 'design' | 'validate' | 'fill' | 'optimize'
 export const sameSocket = (a: SocketChange, b: SocketChange) => a.itemId === b.itemId && a.socketIndex === b.socketIndex
-export const exotic = (r: Candidate) => r.rarity === 'Exotic'
 export const key = (r: Candidate) => r.itemId!
 export const named = (r: Candidate, n: string) => [normalize(r.name), key(r)].includes(normalize(n))
 export const modName = (hash: number) => catalogPlug(hash)?.name || armorMod(hash)?.name

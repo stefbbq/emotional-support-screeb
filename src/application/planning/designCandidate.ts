@@ -1,6 +1,6 @@
 // Checks one complete kit for a request and describes it as an option.
 import scoring from '../../domain/scoring.json' with { type: 'json' }
-import { type Strategy, normalize, weaponModel } from '../../domain/builds/ranking.ts'
+import { type Strategy, weaponModel } from '../../domain/builds/ranking.ts'
 import { MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import { occupied } from '../../domain/inventory/inventory.ts'
@@ -10,6 +10,7 @@ import { type Plan, type Workspace, common, key, modName, named } from './design
 import { reachable } from './readiness.ts'
 import type { Candidate } from './search.ts'
 import type { SocketChange } from './sockets.ts'
+import { normalize } from '../../shared/text.ts'
 
 const worth = scoring.design
 

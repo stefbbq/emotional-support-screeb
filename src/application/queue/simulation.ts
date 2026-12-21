@@ -14,7 +14,7 @@ import type { Operation } from '../execution/operations.ts'
 import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts'
 import { socketChoices } from '../planning/sockets.ts'
 import { armorMod } from '../planning/armor.ts'
-import { vaultBucket } from '../planning/vault.ts'
+import { vaultBucket } from '../../domain/inventory/inventory.ts'
 import type { Timings } from './batch.ts'
 
 // A write path ends with its action name and a slash, as in /Actions/Items/TransferItem/.

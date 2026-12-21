@@ -1,11 +1,12 @@
 import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
-import { type GearProfile, itemDefinition, occupied, requireLoadout, subclassBucket } from '../../domain/inventory/inventory.ts'
+import { type GearProfile, itemDefinition, occupied, requireLoadout, subclassBucket, usableId } from '../../domain/inventory/inventory.ts'
 import { type Journal, type Operation, dispatch, persist, recentSaves } from './operations.ts'
 import { catalogName } from '../../domain/inventory/catalog.ts'
 import { chooseStyle, describeStyle, elementOf } from '../../domain/loadouts/style.ts'
 import tuning from '../tuning.json' with { type: 'json' }
+import { delay } from '../../shared/runtime.ts'
 
 const READBACK_RETRY_SECONDS = 15
 
@@ -138,7 +139,7 @@ export const verifyLoadout = async (client: BungieClient, member: Membership, jo
   let reason = 'Slot update has not appeared yet.'
 
   for (const wait of poll ? tuning.waitsMs.loadoutPoll : [0]) {
-    if (wait) await new Promise((resolve) => setTimeout(resolve, wait))
+    if (wait) await delay(wait)
 
     try {
       const profile = await client.profile<GearProfile>(member, [Component.Characters, Component.CharacterLoadouts])
@@ -219,7 +220,7 @@ export const customize = async (client: BungieClient, member: Membership, journa
 
   if (JSON.stringify(requireLoadout(fresh, characterId, slot)) !== JSON.stringify(row)) throw new Error('Slot changed. Preview again.')
   op.customization = true
-  op.savedItems = row.items.map((i) => i.itemInstanceId).filter((id) => id && id !== '0')
+  op.savedItems = row.items.map((i) => i.itemInstanceId).filter(usableId)
   op.presets = ids
   op.beforeMint = fresh.responseMintedTimestamp
   op.submittedAt = Date.now()

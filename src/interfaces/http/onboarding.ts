@@ -1,6 +1,6 @@
 import { type BungieSecrets, exchangeBungieToken, liveClient } from '../../infrastructure/bungie/bungie.ts'
 import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../shared/time.ts'
-import { AES_GCM_IV_BYTES } from '../../shared/runtime.ts'
+import { AES_GCM_IV_BYTES, siteOrigin } from '../../shared/runtime.ts'
 
 const stateCookie = '__Host-screeb-signin'
 const sessionCookie = '__Host-screeb-setup'
@@ -39,7 +39,7 @@ const cookieContext = (env: OnboardingEnv, name: string) => {
   // Legacy setup cookies authenticated only a display name, never an account ID.
   const purpose = name === sessionCookie ? 'screeb-account-v2' : name
 
-  return encoder.encode(`${purpose}:${new URL(env.MCP_RESOURCE).origin}`)
+  return encoder.encode(`${purpose}:${siteOrigin(env)}`)
 }
 
 const seal = async (env: OnboardingEnv, purpose: string, value: string, maxAge: number) => {

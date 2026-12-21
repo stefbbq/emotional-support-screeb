@@ -16,6 +16,9 @@ import { ownedPlugs, savedSlots, wishlistMatch, wishlistSource } from '../../dom
 import { armorMod } from './armor.ts'
 import { armorStats } from '../../domain/inventory/stats.ts'
 import { requirements } from './exoticAnchors.ts'
+import { fold } from '../../shared/text.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
+import { exotic } from '../../domain/inventory/inventory.ts'
 
 const MAX_NAME_LOOKUPS = 14
 const MAX_LISTED_PLUGS = 12
@@ -49,11 +52,7 @@ export const evaluateLoot = async (
   if (args.itemId && !target) throw Error('Item was not found in the returned inventory.')
   if (!args.itemId && !args.name) throw Error('Specify an owned itemId or item name.')
 
-  const candidates = rows.filter((r) =>
-    target
-      ? r.itemHash === target.itemHash
-      : r.name?.toLowerCase().replaceAll('’', "'").includes(args.name!.toLowerCase().replaceAll('’', "'")),
-  )
+  const candidates = rows.filter((r) => (target ? r.itemHash === target.itemHash : fold(r.name)?.includes(fold(args.name!))))
 
   const saved = savedSlots(profile)
   const counts = new Map<number, number>()
@@ -72,7 +71,7 @@ export const evaluateLoot = async (
         r.locked && 'Locked',
         slots.length && 'Saved loadout',
         r.location === 'equipped' && 'Equipped',
-        r.rarity === 'Exotic' && 'Exotic',
+        exotic(r) && 'Exotic',
       ].filter(Boolean)
 
       const stats = r.kind === 'armor' ? armorStats(profile, id, !coverage.catalogVersion) : undefined
@@ -82,7 +81,7 @@ export const evaluateLoot = async (
     })
     .sort((a, b) => Number(b.id === args.itemId) - Number(a.id === args.itemId) || b.score - a.score)
 
-  const selected = inspected.slice(args.offset, args.offset + args.limit)
+  const selected = pageOf(inspected, args)
   const names = new Map<number, string>()
   const unknown = new Set(selected.flatMap((x) => x.roll.plugs.map((p) => p.hash)).filter((h) => !catalogPlug(h)))
 
@@ -177,7 +176,7 @@ export const evaluateLoot = async (
     asOf: profile.responseMintedTimestamp,
     items,
     total: candidates.length,
-    nextOffset: args.offset + args.limit < candidates.length ? args.offset + args.limit : null,
+    nextOffset: nextOffset(candidates.length, args),
     limitations:
       'Advisory only. Wishlist matches cover reported rolls, not rarity or personal value. Unlisted gear may be excellent. Never dismantle from a partial scan.',
   }
@@ -236,7 +235,7 @@ export const auditLoadouts = async (client: BungieClient, member: Membership, ch
               ? ' can be released automatically using a Legendary replacement.'
               : ' needs a compatible replacement on the other character.'),
         )
-      if (r.kind === 'armor' && r.rarity === 'Exotic' && r.name) anchors.push(r.name)
+      if (r.kind === 'armor' && exotic(r) && r.name) anchors.push(r.name)
       const hashes = item.plugItemHashes?.filter((h) => h && h !== EMPTY_PLUG_HASH) ?? []
 
       if (!hashes.length) unknown.push(`No saved sockets for ${r.name}`)

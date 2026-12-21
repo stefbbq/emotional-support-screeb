@@ -55,7 +55,7 @@ const target = { membershipId, characterId }
 
 export const registerDesign = (client: BungieClient, state: PreferenceStore) => {
   const run = (args: { characterId: string; membershipId?: string }, briefs: Brief[], mode: Mode) => {
-    return respond(async () => {
+    return toolResult(async () => {
       const slots = briefs.flatMap((b) => (b.slot ? [b.slot] : []))
 
       if (new Set(slots).size !== slots.length) throw Error('Use distinct loadout slots.')
@@ -63,7 +63,6 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
     })
   }
 
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const read = async () => (await state.readPreferences()) ?? {}
   const designBuild = handler({ ...target, ...base }, (args) => run(args, [args], 'design'))
 
@@ -84,7 +83,7 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
         .optional(),
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const saved = await read()
         const grid = args.grid ?? args.preferences?.grid ?? (args.requests ? false : saved.grid)
 
@@ -120,10 +119,10 @@ export const registerDesign = (client: BungieClient, state: PreferenceStore) => 
       }),
   )
 
-  const getBuildPreferences = handler({}, () => respond(read))
+  const getBuildPreferences = handler({}, () => toolResult(read))
 
   const setBuildPreferences = handler({ action: z.enum(['update', 'clear']), values: preferences.optional() }, (args) =>
-    respond(() =>
+    toolResult(() =>
       state.serialize(async () => {
         if ((args.action === 'update') !== !!args.values) throw Error('Supply values only for update.')
         const value = args.values ? { ...(await read()), ...args.values } : undefined

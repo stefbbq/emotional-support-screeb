@@ -26,6 +26,7 @@ import { characterId, expectedBuild, membershipId, page, slotName, slotNumber } 
 import { describeStyle, elementPosition, presetMenu } from '../../application/execution/loadouts.ts'
 import { type Profile } from '../../application/progression/progress.ts'
 import { toolResult } from './result.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 const describeItem = async (client: BungieClient, item: Item, location: string) => {
   const definition = await client.definition(itemDefinition, item.itemHash)
@@ -41,10 +42,8 @@ const describeItem = async (client: BungieClient, item: Item, location: string) 
 }
 
 export const registerGuardian = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
-
   const getAccount = handler({}, () =>
-    respond(async () => {
+    toolResult(async () => {
       const account = await client.account()
 
       return {
@@ -60,7 +59,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
   )
 
   const getCharacters = handler({ membershipId }, ({ membershipId }) =>
-    respond(async () => {
+    toolResult(async () => {
       const profile = await client.profile<Profile>(await client.membership(membershipId), [Component.Characters])
 
       return Object.values(profile.characters?.data ?? {}).map(({ characterId, classType, light, dateLastPlayed }) => ({
@@ -82,7 +81,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
       ...page,
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const reader = args.location === 'equipped' ? client : browse
 
         const component = {
@@ -104,8 +103,8 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
 
           return {
             ...coverage,
-            items: rows.slice(args.offset, args.offset + args.limit),
-            nextOffset: args.offset + args.limit < rows.length ? args.offset + args.limit : null,
+            items: pageOf(rows, args),
+            nextOffset: nextOffset(rows.length, args),
           }
         }
 
@@ -120,21 +119,19 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
           (item) => usableId(item.itemInstanceId) && (args.location === 'vault' || !args.slot || gearSlots[item.bucketHash] === args.slot),
         )
 
-        const rows = await Promise.all(
-          candidates.slice(args.offset, args.offset + args.limit).map((item) => describeItem(client, item, args.location)),
-        )
+        const rows = await Promise.all(pageOf(candidates, args).map((item) => describeItem(client, item, args.location)))
 
         return {
           profileMintedAt: profile.responseMintedTimestamp,
           ...(args.location === 'equipped' && { observed: observation(profile, args.characterId!) }),
           items: args.slot ? rows.filter((row) => row.slot === args.slot) : rows,
-          nextOffset: args.offset + args.limit < candidates.length ? args.offset + args.limit : null,
+          nextOffset: nextOffset(candidates.length, args),
         }
       }),
   )
 
   const verifyBuild = handler({ membershipId, characterId, expected: expectedBuild }, (args) =>
-    respond(async () => {
+    toolResult(async () => {
       const membership = await client.membership(args.membershipId)
       const profile = await client.profile<GearProfile>(membership, [Component.Characters, Component.CharacterEquipment])
 
@@ -145,7 +142,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
   const getLoadouts = handler(
     { membershipId, characterId, layout: z.enum(['elementRows']).optional(), inspectSlot: slotNumber.optional() },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const member = await client.membership(args.membershipId)
         const profile = await client.profile<Profile>(member, [Component.Characters, Component.CharacterLoadouts])
 
@@ -201,7 +198,7 @@ export const registerGuardian = (client: BungieClient, state: ToolContext, brows
       }),
   )
 
-  const getLoadoutPresets = handler({}, () => respond(async () => presetMenu(await client.loadoutPresets())))
+  const getLoadoutPresets = handler({}, () => toolResult(async () => presetMenu(await client.loadoutPresets())))
 
   return {
     getAccount,

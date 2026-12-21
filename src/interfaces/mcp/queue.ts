@@ -34,8 +34,6 @@ const group = z
   .max(MAX_PREVIEW_BUILDS)
 
 export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) => {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
-
   const previewBuildQueue = handler(
     {
       membershipId,
@@ -45,7 +43,7 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
       builds: group,
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         if ([...args.builds, ...(args.nextBuilds ?? [])].some((b) => b.characterId && b.characterId !== args.characterId))
           throw new Error('Choose one character per collection.')
         return batch.preview(
@@ -81,7 +79,7 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
       waitSeconds,
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const result = await batch.control(args.batchId, args.action, args.revision, args.approveVaultMoves, args.replacement)
 
         if (result.status !== 'running' || nativeTasks) return result
@@ -90,7 +88,7 @@ export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: B
   )
 
   const getBuildQueue = handler({ batchId: z.string().uuid().optional(), waitSeconds, full: z.boolean().optional() }, (args) =>
-    respond(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS), args.full)),
+    toolResult(async () => progressView(await batch.status(args.batchId, args.waitSeconds ?? STATUS_WAIT_SECONDS), args.full)),
   )
 
   return { previewBuildQueue, controlBuildQueue, getBuildQueue }

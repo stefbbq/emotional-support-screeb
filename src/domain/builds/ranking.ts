@@ -1,5 +1,7 @@
 import scoring from '../scoring.json' with { type: 'json' }
 import library from './library.json' with { type: 'json' }
+import { normalize } from '../../shared/text.ts'
+import { classes } from '../inventory/inventory.ts'
 
 export type Strategy = (typeof library.rows)[number]
 export type Preferences = {
@@ -15,10 +17,8 @@ export type Preferences = {
 const { role: fit, reuse } = scoring
 const BEAM_WIDTH = 24
 
-export const normalize = (s?: string) => s?.replaceAll('’', "'").trim().toLowerCase() ?? ''
-
 export const strategies = (cls: number, element: string) => {
-  return library.rows.filter((r) => r.className === ['Titan', 'Hunter', 'Warlock'][cls] && r.element === element)
+  return library.rows.filter((r) => r.className === classes[cls] && r.element === element)
 }
 
 export const roleFit = (strategy: Strategy, aim: string, pvp: boolean) => {

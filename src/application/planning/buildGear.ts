@@ -1,6 +1,7 @@
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type OwnedItem, gearSummary, itemDefinition } from '../../domain/inventory/inventory.ts'
 import { inventory } from './search.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 export const describeOwned = async (client: BungieClient, profile: GearProfile, item: OwnedItem, definition?: Definition) => {
   const def = definition ?? (await client.definition(itemDefinition, item.itemHash))
@@ -42,7 +43,7 @@ export const findBuildGear = async (
 
   const hashes = new Set(args.itemHashes)
   const all = [...owned.values()]
-  const entries = [...groups].slice(args.offset, args.offset + args.limit)
+  const entries = pageOf([...groups], args)
 
   return {
     ...coverage,
@@ -58,6 +59,6 @@ export const findBuildGear = async (
     })),
     unownedHashes: coverage.missingLocations.length ? [] : [...hashes].filter((hash) => !all.some((i) => i.itemHash === hash)),
     postmasterHashes: [...hashes].filter((hash) => all.some((i) => i.itemHash === hash && i.location === 'postmaster')),
-    nextOffset: args.offset + args.limit < groups.size ? args.offset + args.limit : null,
+    nextOffset: nextOffset(groups.size, args),
   }
 }

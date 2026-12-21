@@ -1,7 +1,9 @@
 import scoring from '../scoring.json' with { type: 'json' }
 import catalog from './fashion.json' with { type: 'json' }
+import { normalize } from '../../shared/text.ts'
+import { armorSlots } from './inventory.ts'
 
-export const slots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item'] as const
+export const slots = armorSlots
 export const kinds = ['shader', 'ornament'] as const
 export type Slot = (typeof slots)[number]
 export type Kind = (typeof kinds)[number]
@@ -60,8 +62,6 @@ export const cosmetic = (hash: number): Option | undefined => {
 
   return row && { hash, kind: row[0] as Kind, name: row[1] }
 }
-
-export const normalize = (s: string) => s.toLowerCase().trim().replaceAll('’', "'")
 
 const score = (option: Option, goal: string) => {
   const name = normalize(option.name)

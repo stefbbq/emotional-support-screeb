@@ -12,6 +12,8 @@ import {
   listOwned,
   requireCharacter,
 } from '../../domain/inventory/inventory.ts'
+import { fold } from '../../shared/text.ts'
+import { fingerprint as fingerprintOf } from '../../shared/runtime.ts'
 
 const MAX_PERK_NAME_LOOKUPS = 64
 const MAX_NEW_DEFINITIONS = 16
@@ -39,7 +41,8 @@ export type Query = {
   minPower?: number
   itemHashes?: number[]
 }
-const normalize = (s?: string) => s?.toLowerCase().replaceAll('’', "'").trim()
+// Unlike the shared normalize, absent text stays absent, so a missing field never equals an empty filter.
+const normalize = (s?: string) => fold(s)?.trim()
 
 export const inventory = async (client: BungieClient, profile: GearProfile, q: Query) => {
   const target = q.characterId ? requireCharacter(profile, q.characterId) : undefined
@@ -286,9 +289,7 @@ export const searchInventory = async (
   let fingerprint = ''
 
   if (cursor || rows.length > limit) {
-    const bytes = new TextEncoder().encode(JSON.stringify([membershipId, query, coverage, rows]))
-
-    fingerprint = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('base64url')
+    fingerprint = await fingerprintOf([membershipId, query, coverage, rows])
 
     if (cursor) {
       const parts = cursor.split('.')

@@ -1,3 +1,4 @@
+import { exotic } from '../../domain/inventory/inventory.ts'
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import {
@@ -11,13 +12,15 @@ import {
 import { elementOf as subclassElement } from '../execution/loadouts.ts'
 import { armorPlanner, isCrucible } from './armor.ts'
 import { availableArtifact, disabledArtifact } from './artifact.ts'
-import { type Request, type Scene, brief, exotic, kitSlots, normal } from './buildCandidates.ts'
+import { type Request, type Scene, brief, kitSlots } from './buildCandidates.ts'
 import { kitOptions } from './buildOptions.ts'
 import { exoticAnchors, planAnchor } from './exoticAnchors.ts'
 import { rateGear } from './gearRating.ts'
 import { activeEffects, plugChoices, plugEffects } from './plugEffects.ts'
 import { type Candidate, inventory } from './search.ts'
 import { weaponKits } from './weaponKits.ts'
+import { fold } from '../../shared/text.ts'
+import { reachable as canReach } from './readiness.ts'
 
 const MAX_ALTERNATIVES = 10
 const MAX_REJECTED = 12
@@ -46,14 +49,13 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
   const { rows, coverage } = args.design?.inventory ?? (await inventory(client, profile, { characterId }))
   const on = (r: Candidate) => r.characterId === characterId && r.location === 'equipped'
 
-  const reachable = (r: Candidate) =>
-    r.action === 'replace_on_source' ? !equippedOnly && !!r.automaticReplacement : !['blocked', 'retrieve'].includes(r.action)
+  const reachable = (r: Candidate) => !(equippedOnly && r.action === 'replace_on_source') && canReach(r)
 
   const subclasses = rows.filter((r) => r.kind === 'subclass' && r.characterId === characterId)
   const elementOf = (r: Candidate) => subclassElement(r.name)
 
   const sub = subclasses.find((r) =>
-    !args.subclass || equippedOnly ? on(r) : [normal(r.name), normal(elementOf(r))].includes(normal(args.subclass)),
+    !args.subclass || equippedOnly ? on(r) : [fold(r.name), fold(elementOf(r))].includes(fold(args.subclass)),
   )
 
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts

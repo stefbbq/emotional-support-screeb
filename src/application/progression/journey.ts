@@ -1,9 +1,11 @@
+import { page } from '../../shared/paging.ts'
 import { CollectibleState, RecordState } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { classes, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { type Profile, counts } from './progress.ts'
 import { type Catalog, type Entry, journeyIndex as catalog, indexVersion } from '../../domain/progression/indexes.ts'
+import { matches } from '../../shared/text.ts'
 
 const NOT_CLAIMABLE = RecordState.Unowned | RecordState.Incomplete | RecordState.RewardUnavailable
 const SEARCHED_TITLE_TASKS = 30
@@ -14,15 +16,6 @@ const CLAIM_FIRST = 2
 export type { Catalog }
 
 export type Page = { characterId?: string; className?: string; query?: string; offset: number; limit: number }
-export const matches = (s: string, q?: string) => !q || s.toLowerCase().replaceAll('’', "'").includes(q.toLowerCase().replaceAll('’', "'"))
-
-export const page = <T>(rows: T[], p: Page) => {
-  return {
-    total: rows.length,
-    items: rows.slice(p.offset, p.offset + p.limit),
-    nextOffset: p.offset + p.limit < rows.length ? p.offset + p.limit : null,
-  }
-}
 
 export const character = (profile: Profile, args: Page) => {
   const selected = args.characterId

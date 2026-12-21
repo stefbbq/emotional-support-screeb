@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 
+import { siteOrigin } from '../../shared/runtime.ts'
 import { DAY_MS, utcDay } from '../../shared/time.ts'
 import {
   HTTP_BAD_REQUEST,
@@ -33,7 +34,7 @@ export const dashboardData = async (
   if (request.method !== 'GET') return error(HTTP_METHOD_NOT_ALLOWED)
   const origin = request.headers.get('Origin')
 
-  if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return error(HTTP_FORBIDDEN)
+  if (origin && origin !== siteOrigin(env)) return error(HTTP_FORBIDDEN)
   const account = await readSiteAccount(request, env)
 
   if (!account?.primaryMembershipId || !/^\d{1,20}$/.test(account.primaryMembershipId)) return error(HTTP_UNAUTHORIZED)

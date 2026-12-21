@@ -5,10 +5,11 @@ import { readiness } from './readiness.ts'
 import { energyReport } from './energy.ts'
 import { armorMod } from './armor.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
-import { type GearProfile, gearSlots, inventoryComponents } from '../../domain/inventory/inventory.ts'
+import { type GearProfile, armorSlots, exotic, gearSlots, inventoryComponents } from '../../domain/inventory/inventory.ts'
 import { type Candidate, inventory } from './search.ts'
 import { MAX_STAT, armorStats, stats } from '../../domain/inventory/stats.ts'
 import type { SocketChange } from './sockets.ts'
+import { fold } from '../../shared/text.ts'
 
 export { stats }
 
@@ -19,7 +20,7 @@ const MIN_WIDTH = 20
 const MAX_WIDTH = 320
 const STATE_BUDGET = 24_000
 const FRONTIER_LIMIT = 4096
-const slots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item']
+const slots: readonly string[] = armorSlots
 
 const setByHash = new Map<number, string>()
 
@@ -118,13 +119,13 @@ export const solveArmor = (
 
   if (pinned.length !== pin.size || new Set(pinned.map((r) => r.slot)).size !== pin.size)
     return { reason: 'Retained armor must be reachable and in distinct slots.' }
-  const pinnedExotics = pinned.filter((r) => r.rarity === 'Exotic')
+  const pinnedExotics = pinned.filter((r) => exotic(r))
 
   if (pinnedExotics.length > 1) return { reason: 'Only one exotic armor piece can be retained.' }
-  const exotic = args.exotic?.toLowerCase().replaceAll('’', "'")
-  const exoticSlot = exotic && armor.find((r) => r.rarity === 'Exotic' && r.name?.toLowerCase().replaceAll('’', "'") === exotic)?.slot
+  const wantedExotic = fold(args.exotic)
+  const exoticSlot = wantedExotic && armor.find((r) => exotic(r) && fold(r.name) === wantedExotic)?.slot
 
-  if (exotic && !exoticSlot) return { reason: 'Requested exotic armor is unavailable.' }
+  if (wantedExotic && !exoticSlot) return { reason: 'Requested exotic armor is unavailable.' }
   const desiredSet = args.setName?.toLowerCase()
   const need = desiredSet ? (args.minPieces ?? DEFAULT_SET_PIECES) : 0
 
@@ -152,9 +153,9 @@ export const solveArmor = (
 
       for (const row of armor) {
         if (row.slot !== slot || (fixed && fixed !== row)) continue
-        if (pinnedExotics.length && row.rarity === 'Exotic' && row !== pinnedExotics[0]) continue
-        if (slot === exoticSlot && (row.rarity !== 'Exotic' || row.name?.toLowerCase().replaceAll('’', "'") !== exotic)) continue
-        if (slot !== exoticSlot && exotic && row.rarity === 'Exotic') continue
+        if (pinnedExotics.length && exotic(row) && row !== pinnedExotics[0]) continue
+        if (slot === exoticSlot && (!exotic(row) || fold(row.name) !== wantedExotic)) continue
+        if (slot !== exoticSlot && wantedExotic && exotic(row)) continue
 
         const itemId = row.itemId!,
           points = armorStats(profile, itemId, sample)
@@ -241,7 +242,7 @@ export const solveArmor = (
 
     for (const state of states)
       for (const pick of variants) {
-        const isExotic = pick.row.rarity === 'Exotic'
+        const isExotic = exotic(pick.row)
 
         if (state.exotic && isExotic) continue
         visited++

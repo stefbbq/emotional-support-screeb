@@ -1,18 +1,20 @@
 // Finds the options for one request: checks a submitted kit as is, or searches each subclass for the best kits.
+import { exotic } from '../../domain/inventory/inventory.ts'
 import scoring from '../../domain/scoring.json' with { type: 'json' }
-import { normalize, roleFit, strategies } from '../../domain/builds/ranking.ts'
+import { roleFit, strategies } from '../../domain/builds/ranking.ts'
 import { Component } from '../../domain/components.ts'
 import type { Membership } from '../../domain/game.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import { type ItemDetails, itemDefinition } from '../../domain/inventory/inventory.ts'
 import { elementOf } from '../../domain/loadouts/style.ts'
 import { compareBuilds } from './compare.ts'
-import { type Plan, type Workspace, exotic, failed, key, named, sameSocket } from './designBrief.ts'
+import { type Plan, type Workspace, failed, key, named, sameSocket } from './designBrief.ts'
 import type { CandidateMaker } from './designCandidate.ts'
 import { requirements } from './exoticAnchors.ts'
 import type { Candidate } from './search.ts'
 import type { snapshot } from './snapshot.ts'
 import { type SocketChange, socketChoices } from './sockets.ts'
+import { normalize } from '../../shared/text.ts'
 
 const worth = scoring.design
 const KITS_PER_SUBCLASS = 6

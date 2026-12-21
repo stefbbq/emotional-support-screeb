@@ -26,8 +26,6 @@ import { optimizeArmor } from '../../application/planning/optimizer.ts'
 import { toolResult } from './result.ts'
 
 export const registerInventory = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
-
   const searchInventoryHandler = handler(
     {
       membershipId,
@@ -43,7 +41,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       cursor: z.string().max(limits.cursor).optional(),
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const member = await browse.membership(args.membershipId)
 
         const profile = await browse.profile<GearProfile>(member, [
@@ -68,7 +66,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       limit: z.number().int().min(1).max(limits.buildGear.max).default(limits.buildGear.default),
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const membership = await browse.membership(args.membershipId)
 
         const profile = await browse.profile<GearProfile>(membership, [
@@ -101,7 +99,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       avoidExotics: z.array(z.string().max(limits.text)).max(limits.avoidedExotics).optional(),
       limit: z.number().int().min(1).max(limits.comparisons.max).default(limits.comparisons.default),
     },
-    (args) => respond(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)),
+    (args) => toolResult(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)),
   )
 
   const inspectBuildItem = handler(
@@ -114,7 +112,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       limit: z.number().int().min(1).max(limits.inspection.max).default(limits.inspection.default),
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const membership = await client.membership(args.membershipId)
 
         const [item, profile] = await Promise.all([
@@ -162,7 +160,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
         .describe('Defaults to true on the first page. Saves a Screeb-only inventory checkpoint for this player.'),
     },
     (args) =>
-      respond(async () => {
+      toolResult(async () => {
         const membership = await client.membership(args.membershipId)
 
         return recentLoot(client, state, membership, { ...args, refresh: args.refresh ?? args.offset === 0 })
@@ -178,16 +176,16 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       retain: z.array(id).max(ARMOR_SLOTS).optional(),
       armorMods: z.boolean().default(true),
     },
-    (args) => respond(async () => optimizeArmor(browse, await client.membership(args.membershipId), args)),
+    (args) => toolResult(async () => optimizeArmor(browse, await client.membership(args.membershipId), args)),
   )
 
   const evaluateLootHandler = handler(
     { membershipId, itemId: id.optional(), name: textFilter, mode: z.enum(['pve', 'pvp']).optional(), ...page },
-    (args) => respond(async () => evaluateLoot(browse, await client.membership(args.membershipId), args)),
+    (args) => toolResult(async () => evaluateLoot(browse, await client.membership(args.membershipId), args)),
   )
 
   const auditLoadoutsHandler = handler({ membershipId, characterId }, (args) =>
-    respond(async () => auditLoadouts(browse, await client.membership(args.membershipId), args.characterId)),
+    toolResult(async () => auditLoadouts(browse, await client.membership(args.membershipId), args.characterId)),
   )
 
   return {

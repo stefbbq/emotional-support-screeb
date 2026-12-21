@@ -26,7 +26,7 @@ export type Change = {
   to: string
   delta: number
 }
-type Energy = { energyCapacity: number; energyUsed: number }
+export type Energy = { energyCapacity: number; energyUsed: number }
 
 export const isCrucible = (goal: string) => {
   return /\b(?:p[ -]?v[ -]?p|crucible|trials|glory|iron banner|competitive|quickplay|clash|rumble)\b/i.test(goal)

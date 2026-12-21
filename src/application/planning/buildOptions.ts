@@ -1,7 +1,8 @@
 // Turns one anchor plan and the weapon kits into the complete builds a comparison offers.
+import { exotic } from '../../domain/inventory/inventory.ts'
 import { type availableArtifact, matchArtifact } from './artifact.ts'
 import { type armorPlanner, preferences } from './armor.ts'
-import { type Kit, type Scene, brief, exotic, kitSlots } from './buildCandidates.ts'
+import { type Kit, type Scene, brief, kitSlots } from './buildCandidates.ts'
 import type { AnchorPlan } from './exoticAnchors.ts'
 import { armorTradeoffs } from './optimizer.ts'
 import type { Candidate } from './search.ts'

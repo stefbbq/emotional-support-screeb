@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import limits from './limits.json' with { type: 'json' }
 import { MAX_BUILD_ITEMS, MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
-import { ARMOR_SLOTS } from '../../domain/inventory/inventory.ts'
+import { ARMOR_SLOTS, armorSlots, weaponSlots } from '../../domain/inventory/inventory.ts'
 import { MAX_STAT, stats } from '../../domain/inventory/stats.ts'
 
 const MAX_HASH = 0xffffffff
@@ -21,7 +21,7 @@ export const page = {
 }
 export const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: true }
 export const write = { readOnlyHint: false, destructiveHint: true, openWorldHint: true }
-export const slotName = z.enum(['kinetic', 'energy', 'power', 'helmet', 'gauntlets', 'chest', 'legs', 'class item', 'subclass', 'artifact'])
+export const slotName = z.enum([...weaponSlots, ...armorSlots, 'subclass', 'artifact'])
 export const hash = z.number().int().min(1).max(MAX_HASH)
 export const textFilter = z.string().trim().min(1).max(limits.text).optional()
 export const statTargets = z

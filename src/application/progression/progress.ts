@@ -5,6 +5,7 @@ import type { BungieClient } from '../../domain/game.ts'
 import { classes, itemDefinition, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { prismaticProgress } from './prismatic.ts'
 import { type Profile, activeSteps, counts, fraction } from '../../domain/progression/objectives.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 const worth = scoring.nextSteps
 
@@ -26,7 +27,7 @@ export const questPage = async (
   const entries = [...steps].filter(([, step]) => !prioritize || step.objectives?.some((o) => o.visible !== false && !o.complete))
 
   if (prioritize) entries.sort(([, a], [, b]) => fraction(b.objectives) - fraction(a.objectives))
-  const candidates = entries.slice(args.offset, args.offset + args.limit)
+  const candidates = pageOf(entries, args)
 
   const objectives = await Promise.all(
     candidates.map(async ([hash, step]) => {
@@ -56,7 +57,7 @@ export const questPage = async (
   return {
     objectives: objectives.filter((row) => row !== null),
     progressionAvailable: Boolean(progress),
-    nextOffset: args.offset + args.limit < entries.length ? args.offset + args.limit : null,
+    nextOffset: nextOffset(entries.length, args),
   }
 }
 
@@ -168,6 +169,7 @@ export const nextSteps = async (client: BungieClient, args: NextStepsInput) => {
     components.sort((a, b) => a - b),
   )
 
+  // Not journey.ts's character(): this one needs the whole character and its own refusal text.
   const candidates = Object.values(profile.characters?.data ?? {})
     .filter((c) => !args.className || classes[c.classType] === args.className)
     .sort((a, b) => Date.parse(b.dateLastPlayed) - Date.parse(a.dateLastPlayed))

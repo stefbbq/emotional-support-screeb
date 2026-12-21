@@ -3,6 +3,7 @@ import { describeOwned } from '../planning/buildGear.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, inventoryComponents, listOwned } from '../../domain/inventory/inventory.ts'
 import { type LootState, checkpoint } from '../../domain/loot/history.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 export type { LootState } from '../../domain/loot/history.ts'
 
@@ -35,7 +36,7 @@ export const recentLoot = async (
     .filter((item) => item.location === 'postmaster' || scanned.firstSeen[item.itemInstanceId])
     .sort((a, b) => (scanned.firstSeen[b.itemInstanceId] ?? 0) - (scanned.firstSeen[a.itemInstanceId] ?? 0))
 
-  const page = items.slice(args.offset, args.offset + args.limit)
+  const page = pageOf(items, args)
 
   return {
     baselineCreated: scanned.baselineCreated,
@@ -51,7 +52,7 @@ export const recentLoot = async (
         ).length,
       })),
     ),
-    nextOffset: args.offset + args.limit < items.length ? args.offset + args.limit : null,
+    nextOffset: nextOffset(items.length, args),
     source: 'Postmaster and first observed since prior Screeb inventory checks. Bungie does not report when these items dropped.',
   }
 }

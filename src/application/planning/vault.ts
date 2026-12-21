@@ -1,12 +1,19 @@
 import scoring from '../../domain/scoring.json' with { type: 'json' }
-import { ItemType, TRANSFER_BLOCKED } from '../../domain/enums.ts'
+import { ItemType } from '../../domain/enums.ts'
 import { savedSlots as savedUses } from '../../domain/loot/rolls.ts'
 import { GEAR_BUCKET_SIZE, destinationSpace, vaultSpace } from '../../domain/equipment/capacity.ts'
 import type { BungieClient, Definition } from '../../domain/game.ts'
-import { type GearProfile, type OwnedItem, gearSlots, itemDefinition, listOwned } from '../../domain/inventory/inventory.ts'
+import {
+  type GearProfile,
+  type OwnedItem,
+  gearSlots,
+  itemDefinition,
+  listOwned,
+  transferBlocked,
+  vaultBucket,
+} from '../../domain/inventory/inventory.ts'
 import type { Operation } from '../execution/operations.ts'
 
-export const vaultBucket = 138197802
 export type VaultMove = {
   itemId: string
   itemHash: number
@@ -64,7 +71,7 @@ const candidate = async (
         exclude.has(id) ||
         preferences?.keep.has(id) ||
         preferences?.future.has(id) ||
-        (item.transferStatus ?? 0) & TRANSFER_BLOCKED
+        transferBlocked(item)
       )
         return []
       const savedSlots = saved.flatMap((s, n) => (s.items.some((i) => i.itemInstanceId === id) ? [n + 1] : []))
@@ -181,7 +188,7 @@ export const planTransfers = async (
           actual.bucketHash !== bucket ||
           selectedIds.has(approved.itemId) ||
           !!((actual.state ?? 0) & 1) !== approved.locked ||
-          (actual.transferStatus ?? 0) & TRANSFER_BLOCKED ||
+          transferBlocked(actual) ||
           op?.writes[`vault:${approved.itemId}`]
         )
           return problem(`${approved.name} is no longer available for the approved vault move. Preview again.`)

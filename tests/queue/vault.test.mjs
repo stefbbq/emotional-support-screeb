@@ -8,7 +8,7 @@ import { receipt, summary } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 import { createBatchRunner, tickQueue } from '../../src/infrastructure/storage/batchRunner.ts'
 import { queueTools } from '../../src/infrastructure/storage/queueTools.ts'
-import { vaultBucket } from '../../src/application/planning/vault.ts'
+import { vaultBucket } from '../../src/domain/inventory/inventory.ts'
 import { equipBuild } from '../../src/application/execution/equip.ts'
 
 const kinetic = 1498876634,

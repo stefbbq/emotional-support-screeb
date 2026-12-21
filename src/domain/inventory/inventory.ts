@@ -1,3 +1,4 @@
+import { TRANSFER_BLOCKED } from '../enums.ts'
 import { Component as BungieComponent } from '../components.ts'
 import hashes from './hashes.json' with { type: 'json' }
 import { type Definition } from '../game.ts'
@@ -84,6 +85,7 @@ export const inventoryComponents = [
 ]
 export const itemDefinition = 'DestinyInventoryItemDefinition'
 export const postmasterBucket = 215593132
+export const vaultBucket = 138197802
 export const artifactBucket = 1506418338
 export const subclassBucket = 3284755031
 // Kinetic, energy and power. A kit lists them before the armor slots.
@@ -92,6 +94,8 @@ export const ARMOR_SLOTS = 5
 // Bungie's bucket hash for each gear slot.
 export const gearSlots: Record<number, string> = hashes.buckets
 export const classes = ['Titan', 'Hunter', 'Warlock']
+export const weaponSlots = ['kinetic', 'energy', 'power'] as const
+export const armorSlots = ['helmet', 'gauntlets', 'chest', 'legs', 'class item'] as const
 const damageTypes = ['None', 'Kinetic', 'Arc', 'Solar', 'Void', 'Raid', 'Stasis', 'Strand']
 const ammoTypes = ['None', 'Primary', 'Special', 'Heavy']
 
@@ -173,3 +177,8 @@ export const gearSummary = (item: Item, definition?: Definition, instance?: Item
     stats: stats ? Object.fromEntries(Object.entries(stats.stats).map(([hash, stat]) => [hash, stat.value])) : undefined,
   }
 }
+
+export const exotic = (row: { rarity?: string }) => row.rarity === 'Exotic'
+
+// Bungie will not move this item: it is equipped or cannot be transferred.
+export const transferBlocked = (item: { transferStatus?: number }) => !!((item.transferStatus ?? 0) & TRANSFER_BLOCKED)

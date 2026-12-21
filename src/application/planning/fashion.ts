@@ -2,7 +2,7 @@ import { ClassType, ItemType } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { Refusal } from '../../shared/refusal.ts'
 import { catalogVersion, planningDefinition } from '../../domain/inventory/catalog.ts'
-import { delay, hex } from '../../shared/runtime.ts'
+import { delay, digest, hex } from '../../shared/runtime.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, PendingProfile } from '../../domain/game.ts'
 import {
   type GearProfile,
@@ -22,11 +22,12 @@ import {
   cosmetic,
   designLook,
   kinds,
-  normalize,
   planLook,
   slots,
 } from '../../domain/inventory/fashion.ts'
 import { type SocketChange, socketChoices } from './sockets.ts'
+import { normalize } from '../../shared/text.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 const RETRY_DELAY_MS = 200
 const ITEM_RETRY_DELAY_MS = 250
@@ -223,9 +224,8 @@ const browse = (pieces: Piece[], args: Request) => {
     }
 
   const options = [...matches.values()].sort((a, b) => a.name.localeCompare(b.name) || a.hash - b.hash)
-  const end = args.offset + args.limit
 
-  return { total: options.length, options: options.slice(args.offset, end), nextOffset: end < options.length ? end : null }
+  return { total: options.length, options: pageOf(options, args), nextOffset: nextOffset(options.length, args) }
 }
 
 export const fashion = async (
@@ -296,8 +296,7 @@ export const fashion = async (
 
   const equipped = pieces.every((p) => p.equipped)
   // Bind approval to both the old appearance and the exact new instance sockets.
-  const bytes = new TextEncoder().encode(JSON.stringify([characterId, args.membershipId, plan.preview, plan.changes]))
-  const approval = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
+  const approval = hex(await digest([characterId, args.membershipId, plan.preview, plan.changes]))
 
   if (args.action === 'apply') {
     if (!equipped || !plan.ready || args.approval !== approval)

@@ -1,7 +1,13 @@
-import { TRANSFER_BLOCKED } from '../../domain/enums.ts'
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { equipLimit, isSpare } from '../../domain/equipment/limits.ts'
-import { type GearProfile, gearSlots, itemDefinition, listOwned, requireCharacter } from '../../domain/inventory/inventory.ts'
+import {
+  type GearProfile,
+  gearSlots,
+  itemDefinition,
+  listOwned,
+  requireCharacter,
+  transferBlocked,
+} from '../../domain/inventory/inventory.ts'
 import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalog.ts'
 
 const MAX_UNKNOWN_LOOKUPS = 12
@@ -42,7 +48,7 @@ export const completeGear = async (
       if (excluded.has(i.itemInstanceId)) return false
 
       if (i.location === 'vault') {
-        if ((i.transferStatus ?? 0) & TRANSFER_BLOCKED) return false
+        if (transferBlocked(i)) return false
         const hint = catalogDefinition(i.itemHash)
 
         return hint ? hint.inventory?.bucketTypeHash === bucket : !bundled

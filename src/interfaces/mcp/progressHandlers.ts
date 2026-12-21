@@ -13,11 +13,11 @@ import { questPath } from '../../application/progression/questPath.ts'
 import { weekly } from '../../application/progression/weekly.ts'
 import { demoJournal } from '../../infrastructure/bungie/reviewData.ts'
 import { toolResult } from './result.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 const MILESTONE_ACTIVITIES = 2
 
 export const registerProgress = (client: BungieClient, review: boolean) => {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const sample = review ? demoJournal : undefined
 
   const getNextSteps = handler(
@@ -27,11 +27,11 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
       className: z.enum(['Warlock', 'Hunter', 'Titan']).optional(),
       focus: z.enum(['overview', 'rank', 'unlocks', 'aspects']).default('overview'),
     },
-    (args) => respond(() => nextSteps(client, args)),
+    (args) => toolResult(() => nextSteps(client, args)),
   )
 
   const getProgress = handler({ membershipId, characterId, ...page }, (args) =>
-    respond(async () => {
+    toolResult(async () => {
       const profile = await client.profile<Profile>(await client.membership(args.membershipId), [
         Component.Characters,
         Component.CharacterInventories,
@@ -45,12 +45,12 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
   )
 
   const getRotation = handler(page, (args) =>
-    respond(async () => {
+    toolResult(async () => {
       const data = await client.request<Record<string, Milestone>>('/Destiny2/Milestones/', undefined, false)
       const milestones = Object.values(data)
 
       const results = await Promise.all(
-        milestones.slice(args.offset, args.offset + args.limit).map(async (milestone) => {
+        pageOf(milestones, args).map(async (milestone) => {
           const definition = await client.definition('DestinyMilestoneDefinition', milestone.milestoneHash)
 
           const activities = await Promise.all(
@@ -71,7 +71,7 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
         }),
       )
 
-      return { milestones: results, nextOffset: args.offset + args.limit < milestones.length ? args.offset + args.limit : null }
+      return { milestones: results, nextOffset: nextOffset(milestones.length, args) }
     }),
   )
 
@@ -84,7 +84,7 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
       rarity: textFilter,
       includeCompleted: z.boolean().default(false),
     },
-    (args) => respond(async () => readJournal(client, await client.membership(args.membershipId), args, sample)),
+    (args) => toolResult(async () => readJournal(client, await client.membership(args.membershipId), args, sample)),
   )
 
   const getTriumphProgress = handler(
@@ -95,16 +95,16 @@ export const registerProgress = (client: BungieClient, review: boolean) => {
       expiringOnly: z.boolean().default(false).describe('Filter on expiration text. Defaults to triumphs when enabled.'),
       includeCompleted: z.boolean().default(false),
     },
-    (args) => respond(async () => readJournal(client, await client.membership(args.membershipId), args, sample)),
+    (args) => toolResult(async () => readJournal(client, await client.membership(args.membershipId), args, sample)),
   )
 
   const getQuestPath = handler({ ...journalPage, hash: hash.optional(), query: textFilter }, (args) =>
-    respond(async () => questPath(client, await client.membership(args.membershipId), args)),
+    toolResult(async () => questPath(client, await client.membership(args.membershipId), args)),
   )
 
   const getWeeklyOpportunities = handler(
     { ...journalPage, limit: z.number().int().min(1).max(limits.weekly).default(limits.weekly) },
-    (args) => respond(async () => weekly(client, await client.membership(args.membershipId), args, sample)),
+    (args) => toolResult(async () => weekly(client, await client.membership(args.membershipId), args, sample)),
   )
 
   return {

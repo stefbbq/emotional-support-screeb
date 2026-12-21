@@ -1,11 +1,12 @@
 // Tries each exotic armor piece as the centre of a build: the abilities it needs and the armor around it.
-import { WEAPON_SLOTS } from '../../domain/inventory/inventory.ts'
+import { WEAPON_SLOTS, exotic } from '../../domain/inventory/inventory.ts'
 import { elements } from '../execution/loadouts.ts'
-import { type Effect, type Rated, type Request, type Scene, exotic, kitSlots, normal } from './buildCandidates.ts'
+import { type Effect, type Rated, type Request, type Scene, kitSlots } from './buildCandidates.ts'
 import { solveArmor } from './optimizer.ts'
 import type { PlugChoices } from './plugEffects.ts'
 import type { Candidate } from './search.ts'
 import type { SocketChange } from './sockets.ts'
+import { fold } from '../../shared/text.ts'
 
 export const requirements: Record<string, RegExp> = {
   'Lucky Raspberry': /^Arcbolt Grenade$/,
@@ -38,7 +39,7 @@ export const exoticAnchors = (ranked: Rated[], args: Request, savedAnchors: Set<
         x.r.kind === 'armor' &&
         exotic(x.r) &&
         (equippedOnly ||
-          ((!args.excludeSaved || !savedAnchors.has(x.r.name)) && !args.avoidExotics?.some((n) => normal(n) === normal(x.r.name)))),
+          ((!args.excludeSaved || !savedAnchors.has(x.r.name)) && !args.avoidExotics?.some((n) => fold(n) === fold(x.r.name)))),
     )
     .sort(
       (a, b) =>
@@ -109,7 +110,7 @@ const chooseAbilities = (p: {
             .map((n) =>
               eligible.find(
                 (o) =>
-                  normal(effect(o.plugHash)?.name) === normal(n) &&
+                  fold(effect(o.plugHash)?.name) === fold(n) &&
                   !subSockets.some((s, i) => i !== index && s.isEnabled !== false && s.plugHash === o.plugHash),
               ),
             )

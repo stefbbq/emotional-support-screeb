@@ -1,9 +1,16 @@
 import { planEquipment } from './equipPlan.ts'
-import { ErrorCode, TRANSFER_BLOCKED } from '../../domain/enums.ts'
+import { ErrorCode } from '../../domain/enums.ts'
 import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
-import { type GearProfile, type OwnedItem, inventoryComponents, listOwned, requireLoadout } from '../../domain/inventory/inventory.ts'
+import {
+  type GearProfile,
+  type OwnedItem,
+  inventoryComponents,
+  listOwned,
+  requireLoadout,
+  transferBlocked,
+} from '../../domain/inventory/inventory.ts'
 import { type Incoming, type SpacePreferences, type Step, type VaultMove, planTransfers } from '../planning/vault.ts'
 import { observation, observeGear, sendEquipment } from './equipment.ts'
 import { type Journal, dispatch, openJournal, persist } from './operations.ts'
@@ -61,7 +68,7 @@ const preflight = async (
       actual.itemHash !== item.itemHash ||
       actual.location !== item.location ||
       actual.characterId !== item.characterId ||
-      (moving && (actual.transferStatus ?? 0) & TRANSFER_BLOCKED)
+      (moving && transferBlocked(actual))
     )
       return `${definition.displayProperties?.name ?? item.itemInstanceId} changed location or eligibility. Preview again.`
   }

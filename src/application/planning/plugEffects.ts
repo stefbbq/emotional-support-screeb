@@ -1,8 +1,9 @@
 // Reads which plugs the subclass can take, and resolves what each plug on the account does.
+import { exotic } from '../../domain/inventory/inventory.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import type { BungieClient } from '../../domain/game.ts'
 import { type GearProfile, type ItemDetails, itemDefinition } from '../../domain/inventory/inventory.ts'
-import { type Effect, type Request, type Scene, exotic } from './buildCandidates.ts'
+import { type Effect, type Request, type Scene } from './buildCandidates.ts'
 import type { Candidate } from './search.ts'
 import { socketChoices } from './sockets.ts'
 

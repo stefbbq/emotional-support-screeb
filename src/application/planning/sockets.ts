@@ -9,6 +9,7 @@ import {
   itemDefinition,
 } from '../../domain/inventory/inventory.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
+import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 const MAX_STATS = 18
 const MAX_PERK_DESCRIPTIONS = 3
@@ -149,7 +150,7 @@ export const inspectItem = async (
 
     if (!socket) throw new Error(`Bungie did not report socket ${socketIndex} on this item.`)
     const options = await socketChoices(client, definition, item, profile, target, socketIndex)
-    const page = options.slice(args.offset, args.offset + args.limit)
+    const page = pageOf(options, args)
 
     const [current, optionsPage] = await Promise.all([
       describePlug(client, socket.plugHash),
@@ -164,12 +165,12 @@ export const inspectItem = async (
       enabled: socket.isEnabled,
       current,
       options: optionsPage,
-      nextOffset: args.offset + args.limit < options.length ? args.offset + args.limit : null,
+      nextOffset: nextOffset(options.length, args),
     }
   }
 
   const visible = sockets.map((socket, index) => ({ socket, index })).filter(({ socket }) => socket.isVisible !== false)
-  const selected = visible.slice(args.offset, args.offset + args.limit)
+  const selected = pageOf(visible, args)
   // Resolve every current plug and a bounded number of weapon alternatives within a Worker request.
   const selectedHashes = new Set(selected.flatMap(({ socket }) => (socket.plugHash ? [socket.plugHash] : [])))
 
@@ -204,6 +205,6 @@ export const inspectItem = async (
     item: summary,
     stats: await stats,
     sockets: rows,
-    nextOffset: args.offset + args.limit < visible.length ? args.offset + args.limit : null,
+    nextOffset: nextOffset(visible.length, args),
   }
 }

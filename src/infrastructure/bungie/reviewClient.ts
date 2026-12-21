@@ -1,6 +1,6 @@
 import { actions, asWrite } from '../../domain/actions.ts'
 import { type BungieClient, bungieClient } from './bungie.ts'
-import { type ItemDetails, postmasterBucket } from '../../domain/inventory/inventory.ts'
+import { type ItemDetails, postmasterBucket, vaultBucket } from '../../domain/inventory/inventory.ts'
 import type { Profile } from '../../application/progression/progress.ts'
 import { definitions, gear, lockedAspect, member, plug, warlock } from './reviewData.ts'
 import type { PresetIds } from '../../application/execution/loadouts.ts'
@@ -44,7 +44,7 @@ const details = (state: Inventory, id: string): ItemDetails => {
   const armor = !row.damage && row.power > 0
   const used = state.sockets[id].slice(0, 2).reduce((sum, hash) => sum + (hash === 1285086138 ? 0 : hash === 3726719281 ? 2 : 3), 0)
   const vault = state.vault.includes(id)
-  const bucketHash = id === postmaster ? postmasterBucket : vault ? 138197802 : row.bucket
+  const bucketHash = id === postmaster ? postmasterBucket : vault ? vaultBucket : row.bucket
 
   return {
     characterId: vault ? null : warlock,
