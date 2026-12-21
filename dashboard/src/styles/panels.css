@@ -1,0 +1,77 @@
+/* Shared inside panels */
+
+b {
+  font-weight: 600;
+}
+
+select {
+  font-size: 12px;
+  font-weight: 550;
+  padding: 6px 9px;
+  border-radius: 8px;
+  color: #ded6f0;
+  border: 1px solid #433950;
+  background: #251e32;
+}
+
+/* Timing */
+
+.percentiles {
+  margin: 17px 0 15px;
+  gap: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.percentiles b {
+  color: var(--text);
+  margin-left: 3px;
+}
+
+.histogram {
+  height: 108px;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 37px;
+}
+
+.histogram button span {
+  background: linear-gradient(#87decd,#4a958f);
+  border-radius: 4px 4px 0 0;
+}
+
+.timing p {
+  font-size: 12px;
+}
+
+/* Reasons */
+
+.reasons {
+  margin-top: 24px;
+  display: grid;
+  gap: 20px;
+}
+
+.reasons>div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 132px 1fr 30px;
+  gap: 9px;
+  font-size: 13px;
+  color: #dcd5e9;
+}
+
+.reasons b {
+  text-align: right;
+}
+
+.track {
+  height: 7px;
+  border-radius: 5px;
+  background: #312b3f;
+}
+
+.track div {
+  height: 100%;
+  border-radius: 5px;
+  background: #c09afa;
+}

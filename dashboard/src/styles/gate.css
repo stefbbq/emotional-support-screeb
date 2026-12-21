@@ -1,0 +1,41 @@
+.gate {
+  max-width: 440px;
+  margin: clamp(20px,14vh,165px) auto 0;
+  text-align: center;
+  padding: 42px 34px;
+  background: linear-gradient(#241d33,#191522);
+  box-shadow: 0 28px 100px #07051066;
+}
+
+.gate h1 {
+  font-size: 33px;
+  margin-top: 16px;
+}
+
+.gate p {
+  font-size: 15px;
+  line-height: 1.7;
+  max-width: 335px;
+  margin: 12px auto 28px;
+}
+
+.primary {
+  background: var(--accent);
+  color: #1f1430;
+  font-weight: 620;
+  display: flex;
+  justify-content: center;
+  border-radius: 11px;
+  padding: 14px;
+  width: 100%;
+}
+
+.primary:hover {
+  background: #e6cdff;
+  color: #241332;
+}
+
+.gate .link,
+.empty .link {
+  margin: 19px auto 0;
+}

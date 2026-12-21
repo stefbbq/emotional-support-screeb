@@ -1,0 +1,192 @@
+@media (max-width: 960px) {
+  .panels {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .activity,
+  .timing {
+    grid-column: 1/-1;
+  }
+
+  .timing {
+    grid-row: 3;
+  }
+
+  .totals article {
+    padding: 16px;
+  }
+
+  .ring {
+    padding: 11px;
+  }
+
+  .spark {
+    width: 34%;
+  }
+
+  .metric strong {
+    font-size: 29px;
+  }
+
+  .distribution {
+    gap: 6%;
+  }
+
+  .reasons>div {
+    grid-template-columns: 118px 1fr 26px;
+  }
+}
+
+@media (max-width: 740px) {
+  .panels {
+    grid-template-columns: 1fr;
+  }
+
+  .totals {
+    grid-template-columns: repeat(2,1fr);
+  }
+
+  .totals,
+  .panels {
+    gap: 11px;
+  }
+
+  .totals {
+    margin-bottom: 11px;
+  }
+
+  .intro {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+    margin-bottom: 17px;
+  }
+
+  .range {
+    width: 100%;
+  }
+
+  .range button {
+    flex: 1;
+    justify-content: center;
+    padding: 7px 4px;
+  }
+
+  .bar {
+    height: 62px;
+    gap: 10px;
+    font-size: 12px;
+  }
+
+  .brand {
+    font-size: 18px;
+  }
+
+  .brand img {
+    width: 31px;
+    height: 31px;
+  }
+
+  .actions {
+    gap: 10px;
+  }
+
+  .time,
+  .actions a {
+    display: none;
+  }
+
+  main {
+    padding: 27px 0;
+  }
+
+  article {
+    padding: 20px 17px;
+    border-radius: 14px;
+  }
+
+  .totals article {
+    padding: 15px;
+  }
+
+  .metric {
+    margin-top: 10px;
+  }
+
+  .metric strong {
+    font-size: 27px;
+  }
+
+  .metric-label {
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .spark {
+    height: 25px;
+    gap: 1px;
+  }
+
+  .plot {
+    margin: 22px 9px 28px 22px;
+    height: 154px;
+  }
+
+  small {
+    font-size: 10px;
+  }
+
+  .distribution {
+    min-height: 175px;
+  }
+
+  .ring {
+    width: min(44%,165px);
+    padding: 10px;
+  }
+
+  .percentiles {
+    gap: 14px;
+    font-size: 12px;
+  }
+
+  .histogram button:nth-child(even) small {
+    display: none;
+  }
+
+  .reasons {
+    margin-top: 20px;
+  }
+
+  .gate {
+    padding: 32px 23px;
+  }
+}
+
+@media (max-width: 475px) {
+  .column small {
+    display: none;
+  }
+
+  .column small.mobile {
+    display: block;
+  }
+
+  .legend,
+  .reasons>div {
+    font-size: 12px;
+  }
+
+  .ring strong {
+    font-size: 20px;
+  }
+
+  .metric-label {
+    white-space: nowrap;
+  }
+
+  .bar .divider,
+  .bar>.divider+span {
+    display: none;
+  }
+}

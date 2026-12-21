@@ -1,0 +1,75 @@
+/* Header bar */
+
+header {
+  border-bottom: 1px solid #ffffff13;
+  background: #130f1bd9;
+}
+
+.bar,
+main {
+  margin: auto;
+  width: min(1180px,92%);
+}
+
+.bar {
+  height: 70px;
+  gap: 16px;
+  color: #c0b8d0;
+  font-weight: 500;
+  font-size: 14px;
+}
+
+.brand {
+  color: white;
+  font-size: 21px;
+  letter-spacing: -.05em;
+  font-weight: 680;
+}
+
+.brand img {
+  width: 39px;
+  height: 39px;
+}
+
+.divider {
+  color: #696077;
+  font-weight: 400;
+  font-size: 21px;
+}
+
+.actions {
+  margin-left: auto;
+  gap: 16px;
+}
+
+.actions a {
+  color: var(--accent);
+}
+
+.refresh {
+  border: 1px solid #443b55;
+  border-radius: 9px;
+  padding: 7px;
+}
+
+.refresh:hover {
+  background: var(--line);
+}
+
+/* Main column */
+
+main {
+  padding: 40px 0 65px;
+}
+
+.intro,
+.heading,
+.metric,
+.legend>div,
+.tooltip div {
+  justify-content: space-between;
+}
+
+.intro {
+  margin-bottom: 26px;
+}

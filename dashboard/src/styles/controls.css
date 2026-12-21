@@ -1,0 +1,78 @@
+/* Eyebrow label */
+
+.eyebrow {
+  font-size: 11px;
+  color: #c2bbcf;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  font-weight: 650;
+}
+
+.eyebrow span {
+  color: #645974;
+}
+
+/* Status dots */
+
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 9px;
+}
+
+.completed {
+  background: var(--completed);
+}
+
+.blocked {
+  background: var(--blocked);
+}
+
+.paused {
+  background: var(--paused);
+}
+
+.cancelled {
+  background: var(--cancelled);
+}
+
+.eyebrow .dot {
+  margin: 0;
+  width: 7px;
+  height: 7px;
+}
+
+.eyebrow .completed {
+  background: #76dfc4;
+  box-shadow: 0 0 10px #72ebbc44;
+}
+
+/* Range switch */
+
+.range {
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #120f1b;
+  gap: 3px;
+}
+
+.range button {
+  color: var(--muted);
+  padding: 8px 15px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.range button:hover {
+  color: #eee;
+}
+
+.range button[aria-pressed=true] {
+  color: #f0dfff;
+  background: #3b2d51;
+  box-shadow: inset 0 0 0 1px #584070;
+}

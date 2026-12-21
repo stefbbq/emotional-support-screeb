@@ -1,0 +1,39 @@
+.overflow {
+  overflow: auto;
+  margin-top: 16px;
+  max-height: 360px;
+}
+
+table {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+td,
+th {
+  text-align: right;
+  padding: 13px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  font-weight: 520;
+}
+
+th:first-child {
+  text-align: left;
+}
+
+thead th {
+  position: sticky;
+  top: 0;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 12px;
+}
+
+tr:hover td {
+  background: #ffffff04;
+}

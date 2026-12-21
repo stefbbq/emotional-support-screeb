@@ -1,0 +1,47 @@
+/* Empty states */
+
+.quiet,
+.empty {
+  text-align: center;
+  padding: 38px 12px;
+}
+
+.empty p {
+  margin: 12px auto 24px;
+  max-width: 460px;
+}
+
+/* Details disclosure */
+
+details {
+  padding: 18px 4px 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+summary {
+  cursor: pointer;
+  width: fit-content;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+details[open] summary svg:last-child {
+  transform: rotate(180deg);
+}
+
+details p {
+  max-width: 82ch;
+  margin: 10px 0 0 26px;
+}
+
+/* Link */
+
+.link {
+  font-size: 13px;
+  color: var(--accent);
+  font-weight: 530;
+}

@@ -1,0 +1,65 @@
+/* Card surface */
+
+article,
+.gate {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px 26px;
+  min-width: 0;
+  box-shadow: 0 3px 14px #05021210;
+}
+
+/* Totals row */
+
+.totals,
+.panels {
+  display: grid;
+  gap: 16px;
+}
+
+.totals {
+  grid-template-columns: repeat(4,1fr);
+  margin-bottom: 16px;
+}
+
+.totals article {
+  padding: 21px 23px;
+  background: linear-gradient(112deg,#211c2e,var(--panel));
+}
+
+.metric-label {
+  color: #d0c9de;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.metric-label svg {
+  color: var(--accent);
+}
+
+.metric {
+  margin-top: 16px;
+}
+
+.metric strong {
+  font-weight: 620;
+  font-size: 34px;
+  letter-spacing: -.045em;
+  line-height: 1.13;
+}
+
+.spark {
+  display: flex;
+  gap: 2px;
+  align-items: flex-end;
+  height: 33px;
+  width: 40%;
+}
+
+.spark i {
+  flex: 1;
+  background: linear-gradient(#c7a1ff,#9b74e377);
+  border-radius: 2px;
+  max-width: 7px;
+}

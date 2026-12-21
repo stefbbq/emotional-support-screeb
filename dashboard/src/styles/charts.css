@@ -1,0 +1,147 @@
+/* Panels grid */
+
+.panels {
+  grid-template-columns: 1.48fr 1fr;
+}
+
+/* Bar plot */
+
+.plot {
+  height: 182px;
+  margin: 26px 0 30px 30px;
+  position: relative;
+}
+
+.gridline {
+  border-bottom: 1px dashed #383244;
+  width: 100%;
+  position: absolute;
+  pointer-events: none;
+}
+
+.gridline span {
+  position: absolute;
+  right: calc(100% + 10px);
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.columns,
+.histogram {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+}
+
+.column,
+.histogram button {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  flex-direction: column-reverse;
+  gap: 0;
+  justify-content: flex-start;
+}
+
+.column span,
+.histogram button span {
+  width: 68%;
+  max-width: 38px;
+  border-radius: 2px;
+}
+
+.column span.missing {
+  height: 3px;
+  background: #4e485d;
+}
+
+.column:hover,
+.column.active,
+.histogram button:hover {
+  background: #ffffff08;
+}
+
+small {
+  position: absolute;
+  bottom: -24px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+/* Tooltip */
+
+.tooltip {
+  position: absolute;
+  width: 158px;
+  pointer-events: none;
+  background: #2e283d;
+  border: 1px solid #58496a;
+  box-shadow: 0 6px 20px #07061266;
+  border-radius: 12px;
+  padding: 13px;
+  top: 0;
+  font-size: 12px;
+}
+
+.tooltip div {
+  margin-top: 5px;
+}
+
+.tooltip span,
+.legend span {
+  text-transform: capitalize;
+  color: #dcd5e9;
+}
+
+/* Ring distribution */
+
+.distribution {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 9%;
+  min-height: 221px;
+  padding-top: 15px;
+}
+
+.ring {
+  width: min(48%,182px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  padding: 14px;
+  display: grid;
+  flex-shrink: 0;
+}
+
+.ring>div {
+  background: var(--panel);
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.ring strong {
+  font-size: clamp(22px,2.3vw,32px);
+  letter-spacing: -.05em;
+  color: var(--text);
+  font-weight: 640;
+}
+
+.legend {
+  flex: 1;
+  font-size: 13px;
+}
+
+.legend>div {
+  padding: 10px 0;
+}
+
+.legend>div+div {
+  border-top: 1px solid var(--line);
+}

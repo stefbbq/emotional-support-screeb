@@ -1,0 +1,22 @@
+:root {
+  /* Colors */
+  --base: #100e17;
+  --panel: #1a1724;
+  --line: #322e40;
+  --text: #f7f4ff;
+  --muted: #aaa4ba;
+  --accent: #d7b4ff;
+
+  /* Status colors */
+  --completed: #b99af8;
+  --paused: #f5c678;
+  --blocked: #fa889d;
+  --cancelled: #817e9b;
+
+  /* Page defaults */
+  font: 14px/1.5 'Inter Variable',system-ui,sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  background: var(--base);
+  color-scheme: dark;
+}

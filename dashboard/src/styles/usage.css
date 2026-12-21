@@ -1,0 +1,178 @@
+/* Tab navigation */
+
+nav {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid var(--line);
+  margin: -18px 0 28px;
+}
+
+nav button {
+  padding: 6px 2px 13px;
+  font-size: 14px;
+  font-weight: 550;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+
+nav button[aria-pressed=true] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Usage totals and audience */
+
+.usage-totals article>span {
+  font-size: 13px;
+  color: #cfc7de;
+}
+
+.usage-totals small {
+  position: static;
+  font-size: 13px;
+  color: var(--blocked);
+}
+
+.audience,
+.trend,
+.tool-list {
+  margin-bottom: 16px;
+}
+
+.audience {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* Ranking */
+
+.rank {
+  margin-top: 18px;
+  display: grid;
+  gap: 14px;
+  max-height: 250px;
+  overflow: auto;
+}
+
+.rank>div {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 126px 1fr 64px;
+  gap: 14px;
+  font-size: 13px;
+}
+
+.rank b {
+  text-align: right;
+}
+
+.rank span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.audience .ranking:nth-child(2) .track div {
+  background: #80cebd;
+}
+
+/* Filters and tool table */
+
+.filters {
+  display: flex;
+  gap: 8px;
+}
+
+.filters input {
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 13px;
+  border: 1px solid #433950;
+  border-radius: 8px;
+  background: var(--base);
+  width: 180px;
+}
+
+.table p {
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+code {
+  color: var(--accent);
+}
+
+/* Trend histogram */
+
+.trend .histogram {
+  margin: 35px 8px 24px;
+  height: 130px;
+}
+
+.trend .histogram button {
+  position: relative;
+}
+
+.trend .histogram button b {
+  font-size: 11px;
+  font-weight: 530;
+  margin: 0 0 5px;
+  color: #c8c2d6;
+}
+
+.trend .histogram button span {
+  background: linear-gradient(#cdabfc,#9967df);
+}
+
+.trend .histogram button span {
+  flex-shrink: 0;
+}
+
+/* Usage, narrow screens */
+
+@media (max-width: 740px) {
+  nav {
+    margin: -8px 0 20px;
+  }
+
+  .audience {
+    grid-template-columns: 1fr;
+  }
+
+  .tool-list .heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .filters {
+    width: 100%;
+  }
+
+  .filters input {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .rank>div {
+    grid-template-columns: 100px 1fr 47px;
+    gap: 9px;
+    font-size: 12px;
+  }
+
+  .trend .histogram button b {
+    display: none;
+  }
+
+  .trend .histogram button:focus b,
+  .trend .histogram button:hover b {
+    display: block;
+  }
+
+  .trend .histogram button:first-child small,
+  .trend .histogram button:last-child small {
+    display: block;
+  }
+
+  .usage-totals small {
+    display: none;
+  }
+}

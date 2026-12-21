@@ -1,0 +1,110 @@
+/* Resets */
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  isolation: isolate;
+  background: radial-gradient(ellipse 80% 650px at 45% 0,#1b1527,transparent);
+}
+
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url('/assets/grain.png');
+  mix-blend-mode: soft-light;
+  opacity: .08;
+}
+
+button,
+select,
+a {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color .15s,background .15s;
+  text-decoration: none;
+}
+
+button,
+select {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+
+button:disabled {
+  opacity: .45;
+}
+
+a:hover,
+button:hover,
+summary:hover {
+  color: #fff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+/* Flex row shared by inline controls and labels */
+
+button,
+a,
+.metric-label,
+.actions,
+.bar,
+.heading,
+.brand,
+.range,
+.eyebrow,
+summary,
+.metric,
+.intro,
+.legend>div,
+.tooltip div,
+.percentiles {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+/* Typography */
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: clamp(32px,3.2vw,43px);
+  letter-spacing: -.048em;
+  line-height: 1.16;
+  font-weight: 650;
+  margin: 9px 0;
+}
+
+h2 {
+  font-size: 17px;
+  letter-spacing: -.033em;
+  font-weight: 610;
+}
+
+p,
+.muted,
+.actions {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+article>p {
+  margin-top: 5px;
+}
