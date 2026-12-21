@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
 
 for (const args of [
   ['../node_modules/typescript/bin/tsc', '--noEmit'],
@@ -11,11 +11,18 @@ for (const args of [
 }
 
 const source = 'dashboard/.output/public'
+const pages = 'src/interfaces/http/pages'
 
-if (!existsSync(`${source}/dashboard/index.html`) || !existsSync(`${source}/_build/assets`)) throw Error('Missing SolidStart output')
+if (!existsSync(`${source}/dashboard/index.html`) || !existsSync(`${source}/_build/assets`) || !existsSync(`${source}/site`))
+  throw Error('Missing SolidStart output')
 mkdirSync('public/dashboard', { recursive: true })
 copyFileSync(`${source}/dashboard/index.html`, 'public/dashboard/index.html')
 copyFileSync('dashboard/node_modules/@fontsource-variable/inter/LICENSE', 'public/dashboard/Inter-LICENSE.txt')
 // Only the ignored build output is replaced. All other Screeb assets remain in place.
 rmSync('public/_build', { recursive: true, force: true })
 cpSync(`${source}/_build`, 'public/_build', { recursive: true })
+
+// The Worker bundles the site pages and fills them in for each response, so they stay out of the public folder.
+rmSync(pages, { recursive: true, force: true })
+mkdirSync(pages, { recursive: true })
+for (const name of readdirSync(`${source}/site`)) copyFileSync(`${source}/site/${name}/index.html`, `${pages}/${name}.html`)

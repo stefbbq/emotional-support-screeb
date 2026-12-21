@@ -13,7 +13,7 @@ import {
   isSiteSignIn,
   readSiteAccount,
 } from '../interfaces/http/onboarding.ts'
-import { landingPage, noticePage, privacyPage, redirect, reviewPage, setupPage, supportPage, termsPage } from '../interfaces/http/site.ts'
+import { landingPage, noticePage, privacyPage, redirect, reviewPage, setupPage, supportPage, termsPage } from '../interfaces/http/pages.ts'
 import { deletionUnconfirmed, manageData } from './account.ts'
 import { decideConsent, finishConsent, showConsent, whenConfigured } from './consent.ts'
 import { type Env, type Handler, bungieReady, reviewEnabled } from './env.ts'

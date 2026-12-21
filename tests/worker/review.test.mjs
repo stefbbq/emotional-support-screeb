@@ -3,6 +3,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { test } from 'node:test'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 
+import { workerModules } from '../support/worker.mjs'
+
 const site = 'https://screeb.example'
 const resource = `${site}/mcp`
 const callback = 'https://client.example/callback'
@@ -27,8 +29,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
 
   const worker = new Miniflare(
     convertV4MiniflareOptions({
-      scriptPath: 'dist/index.js',
-      modules: true,
+      modules: workerModules(),
       compatibilityDate: '2026-12-09',
       compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
       kvNamespaces: ['OAUTH_KV'],

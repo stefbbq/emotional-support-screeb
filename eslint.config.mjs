@@ -135,6 +135,7 @@ const config = [
         DurableObjectTransaction: 'readonly',
         ExecutionContext: 'readonly',
         ExportedHandler: 'readonly',
+        HTMLRewriter: 'readonly',
         KVNamespace: 'readonly',
         SqlStorage: 'readonly',
       },

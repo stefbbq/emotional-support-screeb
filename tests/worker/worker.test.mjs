@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { test } from 'node:test'
 import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 
+import { workerModules } from '../support/worker.mjs'
 import { emptyMetrics, report } from '../../src/application/queue/metrics.ts'
 import { toolNames } from '../../src/application/usage/calls.ts'
 import release from '../../package.json' with { type: 'json' }
@@ -96,8 +97,7 @@ test('players can review loot and safely build and save gear with their own Bung
 
   const worker = new Miniflare(
     convertV4MiniflareOptions({
-      scriptPath: 'dist/index.js',
-      modules: true,
+      modules: workerModules(),
       compatibilityDate: '2026-12-09',
       compatibilityFlags: ['nodejs_compat', 'global_fetch_strictly_public', 'fetch_redirect_error'],
       kvNamespaces: ['OAUTH_KV'],
@@ -366,6 +366,7 @@ test('players can review loot and safely build and save gear with their own Bung
     const homeContent = await landing.text()
 
     assert.match(homeContent, /Sign in with Bungie/)
+    assert.doesNotMatch(homeContent, /Open MCP setup|data-(if|text|value|on)=/)
     assert.match(homeContent, /rel="icon"[^>]+screeb\.svg/)
     assert.match(homeContent, /rel="icon"[^>]+favicon\.png/)
     assert.match(homeContent, /<img src="\/assets\/screeb\.svg"/)

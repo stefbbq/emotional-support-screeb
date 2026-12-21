@@ -14,3 +14,4 @@ dist/
 /dashboard/.nitro/
 /public/_build/
 /public/dashboard/
+/src/interfaces/http/pages/

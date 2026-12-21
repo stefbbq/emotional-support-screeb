@@ -1,7 +1,7 @@
 import { siteOrigin } from '../shared/runtime.ts'
 import { HTTP_FORBIDDEN, HTTP_OK, HTTP_SERVICE_UNAVAILABLE } from '../shared/http.ts'
 import { clearSiteAccount, readSiteAccount } from '../interfaces/http/onboarding.ts'
-import { accountPage, noticePage, redirect } from '../interfaces/http/site.ts'
+import { accountPage, noticePage, redirect } from '../interfaces/http/pages.ts'
 import type { Env } from './env.ts'
 
 // The router only sends GET and POST here.

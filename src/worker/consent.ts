@@ -6,7 +6,7 @@ import { HTTP_BAD_REQUEST, HTTP_FORBIDDEN, HTTP_SERVICE_UNAVAILABLE } from '../s
 import { platform } from '../application/usage/calls.ts'
 import { exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
 import { bungieAuthorizeUrl, bungieCallback } from '../interfaces/http/onboarding.ts'
-import { consentPage, noticePage, redirect } from '../interfaces/http/site.ts'
+import { consentPage, noticePage, redirect } from '../interfaces/http/pages.ts'
 import { type Env, type Handler, type ReviewGrant, bungieReady, read, reviewEnabled, write } from './env.ts'
 
 const REVIEW_PASSWORD_LENGTH = 43
