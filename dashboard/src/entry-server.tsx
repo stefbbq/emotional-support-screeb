@@ -26,7 +26,7 @@ const dashboardDocument: ComponentProps<typeof StartServer>['document'] = (props
   </html>
 )
 
-// A site page is plain HTML: no hydration markers, no client script and none of the dashboard's assets.
+// A site page is plain HTML: no hydration keys, no client script and none of the dashboard's assets.
 const SitePage = (props: { name: keyof typeof pages }) => {
   const { view, ...frame } = pages[props.name]
 

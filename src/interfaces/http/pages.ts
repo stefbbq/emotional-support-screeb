@@ -43,7 +43,9 @@ const take = (element: Element, marker: string) => {
   return value
 }
 
-// The rewriter escapes every text and attribute value it writes.
+// The rewriter escapes text content in full, but only the quotes of an attribute value.
+const attribute = (value: string) => value.replaceAll('&', '&amp;')
+
 const render = (shell: string, fill: Fill = {}, delivery: Delivery = {}) => {
   const text = fill.text ?? {}
   const flags = new Set(fill.flags)
@@ -62,7 +64,7 @@ const render = (shell: string, fill: Fill = {}, delivery: Delivery = {}) => {
       },
     })
     .on('[data-text]', { element: (element) => void element.setInnerContent(text[take(element, 'data-text')] ?? '') })
-    .on('[data-value]', { element: (element) => void element.setAttribute('value', text[take(element, 'data-value')] ?? '') })
+    .on('[data-value]', { element: (element) => void element.setAttribute('value', attribute(text[take(element, 'data-value')] ?? '')) })
     .transform(new Response(shell, { status: delivery.status ?? HTTP_OK, headers: securityHeaders(delivery) }))
 }
 
@@ -108,7 +110,10 @@ export const privacyPage = () => render(privacyShell)
 export const noticePage = (title: string, message: string, status: number, options: { headers?: Headers; siteSignIn?: boolean } = {}) => {
   return render(
     noticeShell,
-    { text: { title: `${title} · ${appName}`, heading: title, message }, flags: [options.siteSignIn ? 'signIn' : 'home'] },
+    {
+      text: { title: title ? `${title} · ${appName}` : appName, heading: title, message },
+      flags: [options.siteSignIn ? 'signIn' : 'home'],
+    },
     { status, headers: options.headers },
   )
 }

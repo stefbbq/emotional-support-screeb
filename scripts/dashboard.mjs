@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 
 for (const args of [
   ['../node_modules/typescript/bin/tsc', '--noEmit'],
@@ -13,6 +13,7 @@ for (const args of [
 
 const source = 'dashboard/.output/public'
 const pages = 'src/interfaces/http/pages'
+const HYDRATION_MARKER = /<!--[$/]-->/g
 
 if (!existsSync(`${source}/dashboard/index.html`) || !existsSync(`${source}/_build/assets`) || !existsSync(`${source}/site`))
   throw Error('Missing SolidStart output')
@@ -26,5 +27,12 @@ cpSync(`${source}/_build`, 'public/_build', { recursive: true })
 // The Worker bundles the site pages and fills them in for each response, so they stay out of the public folder.
 rmSync(pages, { recursive: true, force: true })
 mkdirSync(pages, { recursive: true })
-for (const name of readdirSync(`${source}/site`)) copyFileSync(`${source}/site/${name}/index.html`, `${pages}/${name}.html`)
+
+for (const name of readdirSync(`${source}/site`)) {
+  // Solid marks where a client script would take over. These pages have none.
+  const html = readFileSync(`${source}/site/${name}/index.html`, 'utf8').replaceAll(HYDRATION_MARKER, '')
+
+  writeFileSync(`${pages}/${name}.html`, html)
+}
+
 copyFileSync('dashboard/.output/site/screeb.css', 'public/assets/screeb.css')
