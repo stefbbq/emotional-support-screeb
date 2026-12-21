@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { BungieClient, BungieRejection } from '../../src/infrastructure/bungie/bungie.ts'
+import { BungieRejection, bungieClient } from '../../src/infrastructure/bungie/bungie.ts'
 import { PreviewBlocked } from '../../src/application/queue/batch.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { receipt, summary } from '../../src/application/queue/receipt.ts'
@@ -38,14 +38,14 @@ const fixture = (capacity = 2, maxVault = 20) => {
   const actions = []
   const bucket = (id) => ([200, 201].includes(+id) ? 953998645 : [300, 301].includes(+id) ? 14239492 : Number(id) >= 100 ? energy : kinetic)
 
-  const client = new (class extends BungieClient {
+  const client = bungieClient({
     async definition(type, hash) {
       if (type === 'DestinyInventoryBucketDefinition') return { itemCount: hash === vaultBucket ? maxVault : capacity + 1 }
       return { itemType: 3, inventory: { bucketTypeHash: bucket(hash) }, displayProperties: { name: `Gear ${hash}` } }
-    }
+    },
     async loadoutPresets() {
       return { loadoutNameHashes: [1, 2, 3], loadoutColorHashes: [4], loadoutIconHashes: [5] }
-    }
+    },
     async request(path, body) {
       if (!body) return structuredClone(state)
 
@@ -97,8 +97,8 @@ const fixture = (capacity = 2, maxVault = 20) => {
       assert.ok(path.endsWith('/SnapshotLoadout/'))
       loadouts[body.loadoutIndex] = { ...body, items: structuredClone(equipped) }
       actions.push(`save ${body.loadoutIndex + 1}`)
-    }
-  })()
+    },
+  })
 
   return {
     client,

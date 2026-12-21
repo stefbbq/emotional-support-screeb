@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { BungieClient } from '../../src/infrastructure/bungie/bungie.ts'
+import { bungieClient } from '../../src/infrastructure/bungie/bungie.ts'
 import { PreviewBlocked, stopBatch } from '../../src/application/queue/batch.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { receipt, summary } from '../../src/application/queue/receipt.ts'
@@ -52,14 +52,14 @@ const fixture = () => {
   const calls = []
   let stamp = Date.now() + 10000
 
-  const client = new (class extends BungieClient {
+  const client = bungieClient({
     async loadoutPresets() {
       return {
         loadoutNameHashes: [2738852079, 2755629636, 752612103],
         loadoutColorHashes: [1693821591, 1693821585],
         loadoutIconHashes: [814121290, 1143786719],
       }
-    }
+    },
     async definition(type, hash) {
       if (this.failOnce === hash) {
         delete this.failOnce
@@ -74,7 +74,7 @@ const fixture = () => {
         inventory: { bucketTypeHash: bucket },
         equippingBlock: { uniqueLabelHash: exotic ? 761097285 : 0 },
       }
-    }
+    },
     equip(id) {
       const carried = state.characterInventories.data[1].items
       const equipped = state.characterEquipment.data[1].items
@@ -85,7 +85,7 @@ const fixture = () => {
       const b = equipped.findIndex((i) => i.bucketHash === carried[a].bucketHash)
 
       ;[carried[a], equipped[b]] = [equipped[b], carried[a]]
-    }
+    },
     async request(path, body) {
       if (!body) {
         stamp = Math.max(stamp, Date.now())
@@ -115,8 +115,8 @@ const fixture = () => {
       assert.ok(path.endsWith('SnapshotLoadout/'))
       calls.push(`save ${body.loadoutIndex + 1}`)
       slots[body.loadoutIndex] = { ...body, items: structuredClone(state.characterEquipment.data[1].items) }
-    }
-  })()
+    },
+  })
 
   const build = (itemIds, slot = 1) => ({ itemIds, slot, sockets: [], overwrite: false })
   const preview = (builds = [build(['3', '4'])]) => previewBatch(client, member, '1', builds, 123, store)

@@ -10,7 +10,7 @@ import {
   type BungieAccount,
   type BungieClient,
   type DefinitionCache,
-  LiveBungieClient,
+  liveClient,
 } from '../infrastructure/bungie/bungie.ts'
 import type { QueueMetrics } from '../application/queue/metrics.ts'
 import type { BatchRunner } from '../infrastructure/storage/batchRunner.ts'
@@ -19,7 +19,7 @@ import type { ToolContext } from '../interfaces/mcp/tools.ts'
 import { type UsageCall, country, platform, toolName } from '../application/usage/calls.ts'
 import { clientHint, toolFailed } from '../interfaces/mcp/usage.ts'
 import { handleMcp } from '../interfaces/mcp/mcpTasks.ts'
-import { ReviewClient } from '../infrastructure/bungie/reviewClient.ts'
+import { reviewClient } from '../infrastructure/bungie/reviewClient.ts'
 import { collectExpired, indexExpiry } from '../infrastructure/storage/expiry.ts'
 import { type EvidenceStore, playerReads, profileReaders } from '../infrastructure/cache/playerReads.ts'
 
@@ -280,8 +280,8 @@ export abstract class PlayerBase<
     }
 
     const base = review
-      ? new ReviewClient(this.ctx.storage, since, review === 'full', canWrite)
-      : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions, this.knownAccount(since))
+      ? reviewClient(this.ctx.storage, since, review === 'full', canWrite)
+      : liveClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions, this.knownAccount(since))
 
     const { fresh: client, browse } = profileReaders(base, this.cache, this.evidence(since), JSON.stringify([review, since, canWrite]))
     const queue = await this.loadQueue()

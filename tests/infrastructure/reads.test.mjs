@@ -5,7 +5,7 @@ import { playerReads, profileReaders } from '../../src/infrastructure/cache/play
 import { collectExpired, ensureIndex } from '../../src/infrastructure/storage/expiry.ts'
 import { wake } from '../../src/infrastructure/storage/alarm.ts'
 import { actions } from '../../src/domain/actions.ts'
-import { BungieClient } from '../../src/infrastructure/bungie/bungie.ts'
+import { bungieClient } from '../../src/infrastructure/bungie/bungie.ts'
 import { PendingProfile } from '../../src/domain/game.ts'
 import { requiredDefinitions } from '../../src/application/queue/simulation.ts'
 
@@ -27,7 +27,7 @@ const readerFixture = () => {
 
   const requests = []
 
-  const base = new (class extends BungieClient {
+  const base = bungieClient({
     async request(path, body) {
       requests.push(path)
 
@@ -46,8 +46,8 @@ const readerFixture = () => {
         characterEquipment: { data: { 1: { items: [{ bucketHash: 1498876634, itemInstanceId: id }] } } },
         ...(!this.partial && { characterInventories: { data: { 1: { items: [] } } } }),
       }
-    }
-  })()
+    },
+  })
 
   return { requests, base, advance: (n) => (now += n), readers: (grant = 'a') => profileReaders(base, cache, evidence, grant, () => now) }
 }
@@ -217,27 +217,28 @@ test('public definitions use the manifest version and evict unsuccessful lookups
   const cache = new Map()
   let requests = 0
 
-  class Client extends BungieClient {
-    constructor(version) {
-      super(cache)
-      this.version = version
-    }
-    async catalogVersion() {
-      return this.version
-    }
-    async request() {
-      requests++
-      if (requests === 1) throw Error('offline')
-      return { name: this.version }
-    }
-  }
+  const Client = (version) =>
+    bungieClient(
+      {
+        version: version,
+        async catalogVersion() {
+          return this.version
+        },
+        async request() {
+          requests++
+          if (requests === 1) throw Error('offline')
+          return { name: this.version }
+        },
+      },
+      cache,
+    )
 
-  const a = new Client('first')
+  const a = Client('first')
 
   assert.equal(await a.definition('item', 1), undefined)
   assert.equal((await a.definition('item', 1)).name, 'first')
-  assert.equal((await new Client('first').definition('item', 1)).name, 'first')
-  assert.equal((await new Client('second').definition('item', 1)).name, 'second')
+  assert.equal((await Client('first').definition('item', 1)).name, 'first')
+  assert.equal((await Client('second').definition('item', 1)).name, 'second')
   assert.equal(requests, 3)
 })
 
@@ -342,27 +343,29 @@ test('memberships are read once per grant, copied on reuse and read again once t
     },
   }
 
-  class Client extends BungieClient {
-    constructor(cache) {
-      super(new Map(), cache)
-    }
-    async request() {
-      requests++
-      return { primaryMembershipId: '19', destinyMemberships: [member], bungieNetUser: {} }
-    }
-  }
+  const Client = (cache) =>
+    bungieClient(
+      {
+        async request() {
+          requests++
+          return { primaryMembershipId: '19', destinyMemberships: [member], bungieNetUser: {} }
+        },
+      },
+      new Map(),
+      cache,
+    )
 
-  const first = new Client(accounts)
+  const first = Client(accounts)
 
   assert.equal((await first.membership()).membershipId, '19')
   await first.account()
-  assert.equal((await new Client(accounts).membership('19')).membershipId, '19')
+  assert.equal((await Client(accounts).membership('19')).membershipId, '19')
   assert.equal(requests, 1)
-  await assert.rejects(new Client(accounts).membership('20'), /does not belong/)
+  await assert.rejects(Client(accounts).membership('20'), /does not belong/)
   saved = undefined
-  await new Client(accounts).account()
+  await Client(accounts).account()
   assert.equal(saved.primaryMembershipId, '19')
-  await new Client().account()
+  await Client().account()
   assert.equal(requests, 3)
 })
 
@@ -370,20 +373,21 @@ test('a full definition cache evicts the least recently used entry', async () =>
   const cache = new Map()
   let requests = 0
 
-  class Client extends BungieClient {
-    constructor() {
-      super(cache)
-    }
-    async catalogVersion() {
-      return 'v'
-    }
-    async request() {
-      requests++
-      return { name: 'x' }
-    }
-  }
+  const Client = () =>
+    bungieClient(
+      {
+        async catalogVersion() {
+          return 'v'
+        },
+        async request() {
+          requests++
+          return { name: 'x' }
+        },
+      },
+      cache,
+    )
 
-  const client = new Client()
+  const client = Client()
 
   for (let hash = 0; hash < 512; hash++) await client.definition('item', hash)
   await client.definition('item', 0)

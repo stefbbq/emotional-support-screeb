@@ -1,5 +1,5 @@
 import { actions, asWrite } from '../../domain/actions.ts'
-import { BungieClient } from './bungie.ts'
+import { type BungieClient, bungieClient } from './bungie.ts'
 import { type ItemDetails, postmasterBucket } from '../../domain/inventory/inventory.ts'
 import type { Profile } from '../../application/progression/progress.ts'
 import { definitions, gear, lockedAspect, member, plug, warlock } from './reviewData.ts'
@@ -225,29 +225,20 @@ const apply = (state: Inventory, path: string, body: { characterId?: string }) =
 }
 
 // Deliberately has no network transport, Bungie secrets or fallback to the live client.
-export class ReviewClient extends BungieClient {
-  constructor(
-    private readonly storage: DurableObjectStorage,
-    private readonly started: number,
-    private readonly fullSlots: boolean,
-    private readonly canWrite: boolean,
-  ) {
-    super()
+export const reviewClient = (storage: DurableObjectStorage, started: number, fullSlots: boolean, canWrite: boolean): BungieClient => {
+  const inventory = async () => (await storage.get<Inventory>('review')) ?? initialState(fullSlots)
+
+  const write = async <T>(path: string, body: object) => {
+    if (!canWrite) throw new Error('Read-only demo session.')
+    const state = await inventory()
+    const result = apply(state, path, body)
+
+    await storage.put('review', state)
+    return result as T
   }
 
-  async loadoutPresets() {
-    return demoPresets
-  }
-
-  async request<T>(path: string, body?: object): Promise<T> {
-    if (body) {
-      if (!this.canWrite) throw new Error('Read-only demo session.')
-      const state = await this.inventory()
-      const result = apply(state, path, body)
-
-      await this.storage.put('review', state)
-      return result as T
-    }
+  const request = async <T>(path: string, body?: object): Promise<T> => {
+    if (body) return write<T>(path, body)
 
     if (path === '/User/GetMembershipsForCurrentUser/') {
       const displayName = 'Screeb Demo'
@@ -268,12 +259,10 @@ export class ReviewClient extends BungieClient {
     if (manifest) return definitions.get(manifest[1]) as T
     const base = `/Destiny2/3/Profile/${member}/`
 
-    if (path.startsWith(`${base}?components=`)) return profile(await this.inventory(), this.started) as T
-    if (path.startsWith(`${base}Item/`)) return details(await this.inventory(), path.slice(base.length).split('/')[1]) as T
+    if (path.startsWith(`${base}?components=`)) return profile(await inventory(), started) as T
+    if (path.startsWith(`${base}Item/`)) return details(await inventory(), path.slice(base.length).split('/')[1]) as T
     throw new Error('Unavailable in the reviewer sandbox.')
   }
 
-  private async inventory() {
-    return (await this.storage.get<Inventory>('review')) ?? initialState(this.fullSlots)
-  }
+  return bungieClient({ request, loadoutPresets: async () => demoPresets })
 }

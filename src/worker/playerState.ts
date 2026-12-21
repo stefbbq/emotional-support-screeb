@@ -4,8 +4,8 @@ import { SECOND_MS } from '../shared/time.ts'
 import { Refusal } from '../shared/refusal.ts'
 import type { QueueMetrics } from '../application/queue/metrics.ts'
 import type { UsageCall } from '../application/usage/calls.ts'
-import { LiveBungieClient } from '../infrastructure/bungie/bungie.ts'
-import { ReviewClient } from '../infrastructure/bungie/reviewClient.ts'
+import { liveClient } from '../infrastructure/bungie/bungie.ts'
+import { reviewClient } from '../infrastructure/bungie/reviewClient.ts'
 import { publish, record, rollupName } from '../infrastructure/storage/metrics.ts'
 import { expireUsage, forgetPlayer, playerKey, recordCall, usageName, usageReport } from '../infrastructure/storage/usage.ts'
 import { type AccessProps, type Env, read, validReviewGrant, write } from './env.ts'
@@ -83,10 +83,10 @@ export class PlayerState extends PlayerBase<Env> {
 
     if (props.review) {
       if (!validReviewGrant(this.env, auth.userId, props)) throw new Refusal('STALE_REVISION', 'Review expired.')
-      return new ReviewClient(this.ctx.storage, since, props.fullSlots, true)
+      return reviewClient(this.ctx.storage, since, props.fullSlots, true)
     }
 
     if (auth.userId.startsWith('review-') || !props.accessToken) throw new Error('Invalid account.')
-    return new LiveBungieClient(this.env.BUNGIE_API_KEY, props.accessToken, this.definitions)
+    return liveClient(this.env.BUNGIE_API_KEY, props.accessToken, this.definitions)
   }
 }

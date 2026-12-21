@@ -1,4 +1,4 @@
-import { type BungieSecrets, LiveBungieClient, exchangeBungieToken } from '../../infrastructure/bungie/bungie.ts'
+import { type BungieSecrets, exchangeBungieToken, liveClient } from '../../infrastructure/bungie/bungie.ts'
 import { HOUR_MS, MINUTE_MS, SECOND_MS } from '../../shared/time.ts'
 import { AES_GCM_IV_BYTES } from '../../shared/runtime.ts'
 
@@ -153,7 +153,10 @@ export const finishSiteSignIn = async (request: Request, url: URL, env: Onboardi
     redirect_uri: new URL(bungieCallback, env.MCP_RESOURCE).href,
   })
 
-  const account = await new LiveBungieClient(env.BUNGIE_API_KEY, grant.accessToken).account().catch(() => undefined)
+  const account = await liveClient(env.BUNGIE_API_KEY, grant.accessToken)
+    .account()
+    .catch(() => undefined)
+
   const name = account?.bungieNetUser.displayName?.trim().slice(0, MAX_DISPLAY_NAME) || 'Bungie account'
   const primaryMembershipId = account?.destinyMemberships?.find((m) => m.membershipId === account.primaryMembershipId)?.membershipId
   const session: SiteAccount = { name, primaryMembershipId, userId: grant.membershipId, nonce: crypto.randomUUID(), signedInAt: Date.now() }

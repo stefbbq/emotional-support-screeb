@@ -5,7 +5,7 @@ import { advanceQueue } from '../../src/application/queue/advanceQueue.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { summary } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
-import { BungieClient, BungieThrottle } from '../../src/infrastructure/bungie/bungie.ts'
+import { BungieThrottle, bungieClient } from '../../src/infrastructure/bungie/bungie.ts'
 
 const member = { membershipId: '123', membershipType: 3 }
 
@@ -24,13 +24,13 @@ const fixture = () => {
   let active = 100
   const actions = []
 
-  const client = new (class extends BungieClient {
+  const client = bungieClient({
     async loadoutPresets() {
       return { loadoutNameHashes: Array.from({ length: 20 }, (_, i) => i + 1), loadoutColorHashes: [30], loadoutIconHashes: [40] }
-    }
+    },
     async definition() {
       return { itemType: 16, classType: 2, inventory: { bucketTypeHash: equipped.bucketHash } }
-    }
+    },
     async request(path, body) {
       if (!body && path.includes('/Item/'))
         return {
@@ -64,8 +64,8 @@ const fixture = () => {
           }
         else loadouts[body.loadoutIndex] = next
       } else throw Error('unexpected action')
-    }
-  })()
+    },
+  })
 
   const inputs = Array.from({ length: 10 }, (_, i) => ({
     itemIds: ['450'],
