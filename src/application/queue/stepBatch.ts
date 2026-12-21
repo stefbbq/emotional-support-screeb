@@ -6,7 +6,7 @@ import { measure, timedClient } from './simulation.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, PendingProfile, ProfileReadError } from '../../domain/game.ts'
 import { applyBuild } from '../execution/crafting.ts'
 import { isWaiting } from '../execution/step.ts'
-import { Journal, MAX_SPACE_REJECTIONS, type Operation, type OperationStorage } from '../execution/operations.ts'
+import { MAX_SPACE_REJECTIONS, type Operation, type OperationStorage, openJournal, persist } from '../execution/operations.ts'
 import { type VaultMove } from '../planning/vault.ts'
 import { type Batch, stopBatch } from './batch.ts'
 
@@ -109,7 +109,7 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
   entry.started ??= Date.now()
   entry.attempts++
   entry.status = 'running'
-  const journal = new Journal(entry.id, op, store)
+  const journal = openJournal(entry.id, op, store)
 
   const wait = (reason: string, ms: number) => {
     const transition = waiting(entry, op, reason, ms, Date.now())
@@ -170,14 +170,14 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
 
     if (result.status === 'blocked' && result.failed?.code === ErrorCode.SocketActionRefused && useApprovedShader(op, result.failed)) {
       entry.shaderSwaps = op.shaderSwaps
-      await journal.persist()
+      await persist(journal)
       entry.reason = 'Bungie declined the shader. Checking the approved alternative.'
       b.next = Date.now()
       return
     }
 
     if (result.status === 'saved') op.completed = true
-    await journal.persist()
+    await persist(journal)
 
     if (result.status === 'saved') {
       if (result.readback) {
@@ -205,7 +205,7 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
       const ms = Math.max(op.retryAfterMs ?? 0, RETRY_AFTER_MS)
 
       delete op.retryAfterMs
-      await journal.persist()
+      await persist(journal)
       wait(reason, ms)
     } else {
       entry.status = 'blocked'
@@ -240,7 +240,7 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
     }
 
     if (error instanceof PendingProfile) {
-      if (op.profileMint !== previousMint || op.verifyOnly !== verifying) await journal.persist()
+      if (op.profileMint !== previousMint || op.verifyOnly !== verifying) await persist(journal)
       entry.freshness = { ...error.details, latest: error.details.latest ?? op.profileMint }
       return wait(error.message, RETRY_AFTER_MS)
     }

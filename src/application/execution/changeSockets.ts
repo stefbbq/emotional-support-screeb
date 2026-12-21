@@ -6,7 +6,7 @@ import { cosmetic } from '../../domain/inventory/fashion.ts'
 import { type GearProfile, type ItemDetails, inventoryComponents } from '../../domain/inventory/inventory.ts'
 import { delay, message } from '../../shared/runtime.ts'
 import type { SocketChange } from '../planning/sockets.ts'
-import { type Journal, dispatch } from './operations.ts'
+import { type Journal, dispatch, persist } from './operations.ts'
 import { planBuildSockets } from './planSockets.ts'
 import { socketKey } from './socketChecks.ts'
 
@@ -49,7 +49,7 @@ export const setBuildSockets = async (
     const check = await planBuildSockets(client, membership, characterId, changes, profile, [], journal)
 
     journal.data.completed = check.ready && !check.pending.length && check.plan.every((p) => p.alreadyInstalled)
-    await journal.persist()
+    await persist(journal)
     if (!journal.data.completed) return { ...result, complete: false, pending: check.pending, retryAfterMs: RETRY_AFTER_MS }
   }
 

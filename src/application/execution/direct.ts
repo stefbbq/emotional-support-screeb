@@ -16,7 +16,7 @@ import {
   requireLoadout,
   usableId,
 } from '../../domain/inventory/inventory.ts'
-import { type Journal, type OperationStorage, operation } from './operations.ts'
+import { type Journal, type OperationStorage, operation, persist, send } from './operations.ts'
 import type { SocketChange } from '../planning/sockets.ts'
 import { planTransfers } from '../planning/vault.ts'
 import { setBuildSockets } from './changeSockets.ts'
@@ -107,7 +107,7 @@ export const transferOne = async (
   if (args.toVault ? actual?.location !== 'vault' : actual?.characterId !== args.characterId)
     return { status: 'pending', operationId: journal.id, reason: 'Confirm the destination before another transfer.' }
   journal.data.completed = true
-  await journal.persist()
+  await persist(journal)
   return {
     itemId: args.itemId,
     vaulted: moved && op.writes[`vault:${moved.itemId}`] ? moved : undefined,
@@ -220,7 +220,7 @@ export const equipSlot = async (client: BungieClient, state: OperationStorage, a
   }
 
   if (!journal.data.writes.loadout)
-    await journal.send(client, 'loadout', {
+    await send(journal, client, 'loadout', {
       path: actions.equipLoadout,
       body: {
         characterId: args.characterId,
@@ -233,7 +233,7 @@ export const equipSlot = async (client: BungieClient, state: OperationStorage, a
 
   if (!verified.matches) return { status: 'pending', operationId: journal.id, verification: verified }
   journal.data.completed = true
-  await journal.persist()
+  await persist(journal)
   return { equippedSlot: args.slot, characterId: args.characterId, vaulted: op.vaulted, sourceChanges: op.gearPlan?.replacements }
 }
 
@@ -304,7 +304,7 @@ export const equipSelection = async (
         reason: 'Checking equipment. Do not repeat accepted items.',
       }
     journal.data.completed = true
-    await journal.persist()
+    await persist(journal)
     return { ...summary, ...applied, verification, vaulted: journal.data.vaulted }
   }
 

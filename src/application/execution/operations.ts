@@ -85,77 +85,83 @@ export const fingerprint = async (value: unknown) => {
 
 // Record intent before dispatch. Even a disconnect between the POST and its response must
 // not cause another write. A later invocation can reconcile it by reading Bungie.
-export class Journal {
-  async recent() {
-    return ((await this.storage.recentPlans?.()) ?? []).filter(
-      (p) =>
-        p.membershipId === this.data.membershipId &&
-        p.selection.characterId === this.data.selection.characterId &&
-        p.expiresAt > Date.now() &&
-        p.writes.save,
-    )
+export type Journal = { readonly id: string; readonly data: Operation; readonly storage: OperationStorage }
+
+export const openJournal = (id: string, data: Operation, storage: OperationStorage): Journal => ({ id, data, storage })
+
+// The player's other unexpired plans for this character that have already sent a loadout save.
+export const recentSaves = async ({ data, storage }: Journal) => {
+  return ((await storage.recentPlans?.()) ?? []).filter(
+    (p) =>
+      p.membershipId === data.membershipId &&
+      p.selection.characterId === data.selection.characterId &&
+      p.expiresAt > Date.now() &&
+      p.writes.save,
+  )
+}
+
+export const persist = async ({ id, data, storage }: Journal) => {
+  if (Date.now() >= data.expiresAt) throw new Refusal('STALE_REVISION', 'Build expired. Preview the current gear again.')
+  await storage.storePlan(id, data)
+}
+
+// Copies Bungie's per-item equip codes onto the attempt. A missing or ambiguous row leaves the item uncertain.
+const recordEquipCodes = (equip: EquipAttempt, response: unknown) => {
+  const rows = (response as { equipResults?: { itemInstanceId: string; equipStatus: number }[] })?.equipResults
+
+  for (const item of equip.items) {
+    const matches = Array.isArray(rows) ? rows.filter((r) => r?.itemInstanceId === item.itemId) : []
+    const code = matches.length === 1 && matches[0].equipStatus
+
+    if (typeof code === 'number' && Number.isSafeInteger(code) && code > 0) item.code = code
   }
-  constructor(
-    readonly id: string,
-    readonly data: Operation,
-    private readonly storage: OperationStorage,
-  ) {}
-  async persist() {
-    if (Date.now() >= this.data.expiresAt) throw new Refusal('STALE_REVISION', 'Build expired. Preview the current gear again.')
-    await this.storage.storePlan(this.id, this.data)
-  }
-  async send<T>(client: BungieClient, key: string, write: Write, equip?: EquipAttempt) {
-    if (this.data.writes[key]) throw new Error(`Waiting for Bungie to confirm ${key}. Check live state before retrying.`)
-    if ((this.data.spaceRejections?.[key] ?? 0) >= MAX_SPACE_REJECTIONS)
-      throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.')
-    await this.storage.beforeWrite?.(key)
-    this.data.lastWriteAt = Date.now()
-    if (key === 'save') this.data.submittedAt = this.data.lastWriteAt
-    delete this.data.retryAfterMs
-    this.data.writes[key] = 'sent'
-    if (equip) (this.data.equips ??= []).push(equip)
-    await this.persist()
+}
 
-    try {
-      const response = await client.request<T>(write.path, write.body)
+export const send = async <T>(journal: Journal, client: BungieClient, key: string, write: Write, equip?: EquipAttempt) => {
+  const { data, storage } = journal
 
-      if (equip) {
-        const rows = (response as { equipResults?: { itemInstanceId: string; equipStatus: number }[] })?.equipResults
+  if (data.writes[key]) throw new Error(`Waiting for Bungie to confirm ${key}. Check live state before retrying.`)
+  if ((data.spaceRejections?.[key] ?? 0) >= MAX_SPACE_REJECTIONS)
+    throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.')
+  await storage.beforeWrite?.(key)
+  data.lastWriteAt = Date.now()
+  if (key === 'save') data.submittedAt = data.lastWriteAt
+  delete data.retryAfterMs
+  data.writes[key] = 'sent'
+  if (equip) (data.equips ??= []).push(equip)
+  await persist(journal)
 
-        for (const item of equip.items) {
-          const matches = Array.isArray(rows) ? rows.filter((r) => r?.itemInstanceId === item.itemId) : []
-          const code = matches.length === 1 && matches[0].equipStatus
+  try {
+    const response = await client.request<T>(write.path, write.body)
 
-          if (typeof code === 'number' && Number.isSafeInteger(code) && code > 0) item.code = code
-        }
+    if (equip) {
+      recordEquipCodes(equip, response)
+      // Only the per-item outcomes describe an equip. A missing result remains uncertain.
+      delete data.writes[key]
+    } else data.writes[key] = 'accepted'
+    await persist(journal)
+    return response
+  } catch (error) {
+    if (error instanceof BungieThrottle || error instanceof BungieRejection) {
+      if (error instanceof BungieThrottle) data.retryAfterMs = error.retryAfterMs
 
-        // Only the per-item outcomes describe an equip. A missing result remains uncertain.
-        delete this.data.writes[key]
-      } else this.data.writes[key] = 'accepted'
-      await this.persist()
-      return response
-    } catch (error) {
-      if (error instanceof BungieThrottle || error instanceof BungieRejection) {
-        if (error instanceof BungieThrottle) this.data.retryAfterMs = error.retryAfterMs
+      if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
+        const counts = (data.spaceRejections ??= {})
 
-        if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
-          const counts = (this.data.spaceRejections ??= {})
-
-          counts[key] = (counts[key] ?? 0) + 1
-        }
-
-        delete this.data.writes[key]
-        if (equip) this.data.equips!.pop()
-        await this.persist()
+        counts[key] = (counts[key] ?? 0) + 1
       }
 
-      throw error
+      delete data.writes[key]
+      if (equip) data.equips!.pop()
+      await persist(journal)
     }
+
+    throw error
   }
 }
 
 export const dispatch = <T>(client: BungieClient, journal: Journal | undefined, key: string, write: Write) => {
-  return journal ? journal.send<T>(client, key, write) : client.request<T>(write.path, write.body)
+  return journal ? send<T>(journal, client, key, write) : client.request<T>(write.path, write.body)
 }
 
 export const operation = async (
@@ -172,9 +178,9 @@ export const operation = async (
   if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {
     if (selection && JSON.stringify(selection) !== JSON.stringify(saved.selection))
       throw new Error('Build changed. Preview the new selection.')
-    return new Journal(id, saved, storage)
+    return openJournal(id, saved, storage)
   }
 
   if (planId || !selection) throw new Refusal('STALE_REVISION', 'Unknown or expired build. Preview it again for this account.')
-  return new Journal(id, { expiresAt: Date.now() + JOURNAL_TTL_MS, membershipId: membership.membershipId, selection, writes: {} }, storage)
+  return openJournal(id, { expiresAt: Date.now() + JOURNAL_TTL_MS, membershipId: membership.membershipId, selection, writes: {} }, storage)
 }

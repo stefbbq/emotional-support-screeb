@@ -4,7 +4,7 @@ import { type GearProfile, inventoryComponents, listOwned, occupied } from '../.
 import type { SocketChange } from '../planning/sockets.ts'
 import { applyBuild } from './crafting.ts'
 import { type Appearance, customize, verifyLoadout } from './loadouts.ts'
-import { type OperationStorage, type Selection, operation } from './operations.ts'
+import { type OperationStorage, type Selection, operation, persist } from './operations.ts'
 import { type BuildSelection, checkEquipped, saveBuild } from './save.ts'
 
 const RETRY_AFTER_MS = 2_000
@@ -94,12 +94,12 @@ export const runBuild = async (client: BungieClient, state: BuildStore, args: Bu
 
     if (preview && result.status === 'preview') {
       journal.data.approvedForeground = true
-      await journal.persist()
+      await persist(journal)
     }
 
     if (['saved', 'applied'].includes(result.status)) {
       journal.data.completed = true
-      await journal.persist()
+      await persist(journal)
     }
 
     return {

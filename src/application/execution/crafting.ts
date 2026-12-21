@@ -10,7 +10,7 @@ import { equipBuild } from './equip.ts'
 import { observation, observeGear, started } from './equipment.ts'
 import { checkSocketSources, finishSockets, socketProblem } from './finishSockets.ts'
 import { describeStyle, saveStyle } from './loadouts.ts'
-import type { Journal, Selection } from './operations.ts'
+import { type Journal, type Selection, persist, recentSaves } from './operations.ts'
 import { planBuildSockets } from './planSockets.ts'
 import { socketKey } from './socketChecks.ts'
 import type { StepResult } from './step.ts'
@@ -60,13 +60,13 @@ const previewReply = async (
   const { equipment, prepared, profile, target, equippedBefore, sourceChanges, presets } = p
 
   if (planning && journal.data.batchId) journal.data.vaultMoves = equipment.vaultMoves
-  const reserved = new Set((await journal.recent()).map((op) => op.selection.slot))
+  const reserved = new Set((await recentSaves(journal)).map((op) => op.selection.slot))
 
   const emptySlots = profile.characterLoadouts?.data?.[characterId]?.loadouts.flatMap((row, i) =>
     occupied(row) || reserved.has(i + 1) ? [] : [i + 1],
   )
 
-  await journal.persist()
+  await persist(journal)
   return {
     status: 'preview',
     vaultMoves: equipment.vaultMoves,
@@ -225,7 +225,7 @@ export const applyBuild = async (
 
   if (unavailable.length) return { status: 'blocked', stage: 'sockets', unavailable, reason: socketProblem(prepared) }
   if (preview) return previewReply(run, { equipment, prepared, profile, target, equippedBefore, sourceChanges, presets })
-  await journal.persist()
+  await persist(journal)
   const swapIssue = await releaseSources(client, membership, sourceChanges, journal, read)
 
   if (swapIssue) return swapIssue.pending ? waiting('source', 0, swapIssue.reason) : blocked('source', swapIssue.reason)

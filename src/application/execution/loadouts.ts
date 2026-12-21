@@ -2,7 +2,7 @@ import { Component } from '../../domain/components.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieThrottle, type Membership, PendingProfile, ProfileReadError } from '../../domain/game.ts'
 import { type GearProfile, itemDefinition, occupied, requireLoadout, subclassBucket } from '../../domain/inventory/inventory.ts'
-import { type Journal, type Operation, dispatch } from './operations.ts'
+import { type Journal, type Operation, dispatch, persist, recentSaves } from './operations.ts'
 import { catalogName } from '../../domain/inventory/catalog.ts'
 import { chooseStyle, describeStyle, elementOf } from '../../domain/loadouts/style.ts'
 import tuning from '../tuning.json' with { type: 'json' }
@@ -20,7 +20,7 @@ export const saveStyle = async (
   selected: string[] = [],
 ) => {
   const row = requireLoadout(profile, characterId, slot)
-  const recent = (await journal?.recent()) ?? []
+  const recent = journal ? await recentSaves(journal) : []
 
   if (recent.some((op) => op.selection.slot === slot && (!occupied(row) || !op.completed)))
     throw new Error('A recent save reserves that slot. Verify it before choosing another empty slot.')
@@ -159,7 +159,7 @@ export const verifyLoadout = async (client: BungieClient, member: Membership, jo
 
       if (!op.completed) {
         op.completed = true
-        await journal.persist()
+        await persist(journal)
       }
 
       return {

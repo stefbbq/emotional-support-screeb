@@ -2,7 +2,7 @@ import { ErrorCode } from '../../domain/enums.ts'
 import { actions } from '../../domain/actions.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership } from '../../domain/game.ts'
 import { type GearProfile, gearSlots } from '../../domain/inventory/inventory.ts'
-import type { EquipAttempt, Journal, Operation } from './operations.ts'
+import { type EquipAttempt, type Journal, type Operation, send } from './operations.ts'
 
 // PlatformErrorCodes. Retry only a definite rejection with rechecked prerequisites.
 const MAX_EQUIP_ATTEMPTS = 2
@@ -100,7 +100,8 @@ export const sendEquipment = async (
   const attempt: EquipAttempt = { characterId, phase, items }
 
   try {
-    await journal.send(
+    await send(
+      journal,
       client,
       `equip:${characterId}:${data.equips?.length ?? 0}`,
       { path: actions.equip, body: { characterId, membershipType: member.membershipType, itemIds: items.map((p) => p.itemId) } },

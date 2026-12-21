@@ -5,7 +5,7 @@ import { compareBuilds } from '../../src/application/planning/compare.ts'
 import { searchInventory } from '../../src/application/planning/search.ts'
 import { saveBuild } from '../../src/application/execution/save.ts'
 import { applyBuild } from '../../src/application/execution/crafting.ts'
-import { operation } from '../../src/application/execution/operations.ts'
+import { operation, persist } from '../../src/application/execution/operations.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' }
 
@@ -614,7 +614,7 @@ test('a foreground build runs only from its own approved preview and resolves th
   await assert.rejects(runBuild(client, state, { ...run, characterId: '200' }), /different character/)
   const unapproved = await operation(state, member, { characterId: '100', itemIds, sockets: [], slot: 3, overwrite: false })
 
-  await unapproved.persist()
+  await persist(unapproved)
   await assert.rejects(runBuild(client, state, { ...run, planId: unapproved.id }), /preview is required/)
   assert.equal(posts, 0)
   const saved = await runBuild(client, state, run)

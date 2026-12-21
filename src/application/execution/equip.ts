@@ -6,7 +6,7 @@ import { type BungieClient, BungieRejection, BungieThrottle, type Membership, Pe
 import { type GearProfile, type OwnedItem, inventoryComponents, listOwned, requireLoadout } from '../../domain/inventory/inventory.ts'
 import { type Incoming, type SpacePreferences, type Step, type VaultMove, planTransfers } from '../planning/vault.ts'
 import { observation, observeGear, sendEquipment } from './equipment.ts'
-import { Journal, dispatch } from './operations.ts'
+import { type Journal, dispatch, openJournal, persist } from './operations.ts'
 import { delay, message } from '../../shared/runtime.ts'
 import { MINUTE_MS } from '../../shared/time.ts'
 
@@ -111,7 +111,7 @@ export const equipBuild = async (
 
   const log =
     journal ??
-    new Journal(
+    openJournal(
       'direct',
       {
         membershipId: membership.membershipId,
@@ -131,7 +131,7 @@ export const equipBuild = async (
 
         if (added.length) {
           ;(log.data.automaticMoves ??= []).push(...added)
-          await log.persist()
+          await persist(log)
         }
       }
 
@@ -195,7 +195,7 @@ export const equipBuild = async (
       )
         return { complete: false, plan, transfers, reason: 'Equipment changed during transfers. Preview again.' }
       if (!observeGear(log.data, updated)) return pending('Checking equipment after transfers.')
-      await log.persist()
+      await persist(log)
     }
 
     if (transferOnly) return { complete: true, plan, transfers }

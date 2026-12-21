@@ -18,7 +18,7 @@ import {
   occupied,
   requireLoadout,
 } from '../../domain/inventory/inventory.ts'
-import { Journal, type Operation, type OperationStorage } from '../execution/operations.ts'
+import { type Operation, type OperationStorage, openJournal } from '../execution/operations.ts'
 import { armorMod } from '../planning/armor.ts'
 import { BATCH_TTL_MS, BATCH_VERSION, type Batch, type BatchInput, PreviewBlocked } from './batch.ts'
 
@@ -206,7 +206,7 @@ export const previewBatch = async (
     }
 
     const id = runtime.id()
-    const journal = new Journal(id, op, { ...store, recentPlans: async () => recent, storePlan: async () => {} })
+    const journal = openJournal(id, op, { ...store, recentPlans: async () => recent, storePlan: async () => {} })
     const future = new Set(builds.slice(i + 1).flatMap((b) => b.itemIds))
 
     // Omitted slots can restore the character's starting equipment.

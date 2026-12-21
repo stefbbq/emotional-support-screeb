@@ -1,7 +1,7 @@
 // Checks that the gear a build was approved against is still where the preview saw it.
 import { type GearProfile, listOwned } from '../../domain/inventory/inventory.ts'
 import { observation, started } from './equipment.ts'
-import type { Journal, Operation } from './operations.ts'
+import { type Journal, type Operation, persist, recentSaves } from './operations.ts'
 
 export type Stop = [stage: string, reason: string]
 
@@ -10,7 +10,7 @@ export type Owned = ReturnType<typeof listOwned>
 // A foreground save of the same items and style may have been sent while this queued build was stopped.
 // Adopt its intent so readback verifies it and no second snapshot is sent.
 export const adoptDirectSave = async (journal: Journal, slot: number, itemIds: string[]) => {
-  const direct = (await journal.recent())
+  const direct = (await recentSaves(journal))
     .filter(
       (op) => !op.batchId && !op.customization && op.selection.slot === slot && (op.submittedAt ?? 0) >= (journal.data.lastWriteAt ?? 0),
     )
@@ -29,7 +29,7 @@ export const adoptDirectSave = async (journal: Journal, slot: number, itemIds: s
     // Adopt the original intent only. The normal readback verifies this queue's items, style and plugs.
     journal.data.writes.save = direct.writes.save
     Object.assign(journal.data, { savedItems: direct.savedItems, submittedAt: direct.submittedAt, beforeMint: direct.beforeMint })
-    await journal.persist()
+    await persist(journal)
   }
 
   delete journal.data.reconcileDirect
