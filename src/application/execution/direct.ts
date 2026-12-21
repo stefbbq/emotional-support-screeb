@@ -25,11 +25,11 @@ import { checkEquipped } from './save.ts'
 
 type Target = { membershipId?: string; characterId: string }
 
-export async function transferOne(
+export const transferOne = async (
   client: BungieClient,
   state: OperationStorage,
   args: Target & { itemId: string; toVault: boolean; makeRoom?: boolean },
-) {
+) => {
   const membership = await client.membership(args.membershipId)
   const read = () => client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   const profile = await read()
@@ -101,7 +101,7 @@ export async function transferOne(
 
 // Direct equips and saved loadouts use the same preflight as a collection.
 // An accepted donor equip is never evidence that a weapon is transferable.
-async function prepareGear(client: BungieClient, member: Membership, journal: Journal, profile: GearProfile, preview: boolean) {
+const prepareGear = async (client: BungieClient, member: Membership, journal: Journal, profile: GearProfile, preview: boolean) => {
   const op = journal.data,
     { characterId, itemIds } = op.selection
   const plan = (op.gearPlan ??= await completeGear(client, profile, characterId, itemIds))
@@ -130,12 +130,12 @@ async function prepareGear(client: BungieClient, member: Membership, journal: Jo
   return { profile: fresh, plan }
 }
 
-export async function equipCarried(client: BungieClient, state: OperationStorage, args: Target & { itemIds: string[] }) {
+export const equipCarried = async (client: BungieClient, state: OperationStorage, args: Target & { itemIds: string[] }) => {
   const result = await equipSelection(client, state, { ...args, preview: false })
   return { ...result, success: 'verification' in result && result.verification?.matches === true }
 }
 
-export async function equipSlot(client: BungieClient, state: OperationStorage, args: Target & { slot: number }) {
+export const equipSlot = async (client: BungieClient, state: OperationStorage, args: Target & { slot: number }) => {
   const membership = await client.membership(args.membershipId)
   const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.CharacterLoadouts], 'approval')
   if (!occupied(requireLoadout(profile, args.characterId, args.slot))) throw new Error('That loadout slot is empty.')
@@ -199,11 +199,11 @@ export async function equipSlot(client: BungieClient, state: OperationStorage, a
   return { equippedSlot: args.slot, characterId: args.characterId, vaulted: op.vaulted, sourceChanges: op.gearPlan?.replacements }
 }
 
-export async function setSockets(
+export const setSockets = async (
   client: BungieClient,
   state: OperationStorage,
   args: Target & { changes: SocketChange[]; preview: boolean; expected?: Record<string, number> },
-) {
+) => {
   const membership = await client.membership(args.membershipId)
   if (args.preview) return setBuildSockets(client, membership, args.characterId, args.changes, true)
   const journal = await operation(
@@ -221,11 +221,11 @@ export async function setSockets(
   return setBuildSockets(client, membership, args.characterId, args.changes, false, journal, args.expected)
 }
 
-export async function equipSelection(
+export const equipSelection = async (
   client: BungieClient,
   state: OperationStorage,
   args: Target & { itemIds: string[]; preview: boolean },
-) {
+) => {
   const membership = await client.membership(args.membershipId)
   const selection = { characterId: args.characterId, itemIds: args.itemIds, sockets: [], overwrite: false }
   const journal = await operation(state, membership, selection, undefined, 'equip')

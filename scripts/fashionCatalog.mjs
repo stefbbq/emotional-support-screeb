@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 
 // Only labels and cosmetic categories. A manifest entry never implies ownership.
-export async function writeFashion(db) {
+export const writeFashion = async (db) => {
   const rows = []
   for (const [hash, d] of Object.entries(db)) {
     const category = d.plug?.plugCategoryIdentifier,

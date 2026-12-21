@@ -8,7 +8,7 @@ const read = (path) => readFileSync(new URL(path, root))
 const skill = 'skills/destiny-loadouts/SKILL.md'
 
 // Both packages share one skill, one icon and one server. The ChatGPT manifest is the source for the listing fields.
-export function packages() {
+export const packages = () => {
   const manifest = JSON.parse(read('plugins/chatgpt/plugin.json'))
   const connection = JSON.parse(read('plugins/chatgpt/mcp.json'))
   const listing = manifest.extensions['com.openai'].interface
@@ -45,7 +45,7 @@ export function packages() {
 }
 
 // Entries are sorted and carry a fixed date, so the same sources always produce the same archive.
-export function zip(files) {
+export const zip = (files) => {
   const records = [],
     directory = []
   let offset = 0

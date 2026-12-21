@@ -19,7 +19,7 @@ const KITS_PER_SUBCLASS = 6
 
 type Context = Awaited<ReturnType<typeof snapshot>>
 
-async function weaponMods(ctx: Context, m: Membership, id: string, weapons: Candidate[], wanted: string[], pvp: boolean) {
+const weaponMods = async (ctx: Context, m: Membership, id: string, weapons: Candidate[], wanted: string[], pvp: boolean) => {
   const result: SocketChange[] = []
   for (const r of weapons) {
     if (exotic(r)) continue
@@ -50,7 +50,7 @@ async function weaponMods(ctx: Context, m: Membership, id: string, weapons: Cand
   return result
 }
 
-export async function validateSubmission(ws: Workspace, plan: Plan, maker: CandidateMaker) {
+export const validateSubmission = async (ws: Workspace, plan: Plan, maker: CandidateMaker) => {
   const { cls } = ws
   const { b, fixed, pins, element, equipped } = plan
   const { namesFor, candidate, rejects } = maker
@@ -71,7 +71,7 @@ export async function validateSubmission(ws: Workspace, plan: Plan, maker: Candi
   return exact ? { failed: undefined, options: [exact] } : failed([...rejects].join(' '))
 }
 
-export async function searchSchools(ws: Workspace, plan: Plan, maker: CandidateMaker) {
+export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateMaker) => {
   const { ctx, m, characterId, briefs, inventoryData, client, rows, coverage, quality, priorUses, cls, byId, planMods } = ws
   const { b, prefs, aim, pvp, goal, required, preferred, wanted, fixed, pins, sub, element, skip } = plan
   const { namesFor, artifactFor, candidate, rejects } = maker

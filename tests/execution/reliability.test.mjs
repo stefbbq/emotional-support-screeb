@@ -14,7 +14,7 @@ const helmet = 3448274439,
   arms = 3551918588,
   heavy = 953998645,
   subclass = 3284755031
-function fixture() {
+const fixture = () => {
   const db = new Map()
   const store = {
     storePlan: async (id, op) => db.set(id, structuredClone(op)),

@@ -113,7 +113,7 @@ export type Batch = {
   run?: { id: string; created: number; updated: number }
 }
 
-export function stopBatch(batch: Batch, status: 'blocked' | 'paused' | 'cancelled' | 'completed', reason?: string) {
+export const stopBatch = (batch: Batch, status: 'blocked' | 'paused' | 'cancelled' | 'completed', reason?: string) => {
   batch.status = status
   batch.reason = reason
   batch.finished = Date.now()

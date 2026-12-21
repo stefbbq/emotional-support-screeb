@@ -50,7 +50,7 @@ export const trials = [
   ],
 ]
 
-export function score(report, revision) {
+export const score = (report, revision) => {
   assert.equal(report.client, 'ChatGPT')
   assert.equal(report.revision, revision, 'Re-run on the release candidate')
   assert.equal(report.baseline, '0.14.1')

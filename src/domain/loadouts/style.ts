@@ -20,7 +20,7 @@ const LOADOUT_COLUMNS = 4
 
 // Optional organization for the first 20 slots. A preset name does not prove
 // which subclass was saved. This helper only labels positions the API returned.
-export function elementPosition(slot: number) {
+export const elementPosition = (slot: number) => {
   if (!Number.isInteger(slot) || slot < 1 || slot > LOADOUT_SLOTS) return
   const row = Math.floor((slot - 1) / LOADOUT_COLUMNS),
     column = (slot - 1) % LOADOUT_COLUMNS
@@ -45,19 +45,19 @@ export const elements: Record<string, string[]> = {
   Strand: ['Broodweaver', 'Threadrunner', 'Berserker'],
   Stasis: ['Shadebinder', 'Revenant', 'Behemoth'],
 }
-export function elementOf(name?: string) {
+export const elementOf = (name?: string) => {
   const normalized = name?.trim().toLowerCase()
   if (normalized?.startsWith('prismatic')) return 'Prismatic'
   return Object.keys(elements).find((e) => [e, ...elements[e]].some((s) => s.toLowerCase() === normalized))
 }
-export function describeStyle(ids: PresetIds) {
+export const describeStyle = (ids: PresetIds) => {
   return {
     name: names[ids.nameHash] ?? String(ids.nameHash),
     color: colors[ids.colorHash] ?? String(ids.colorHash),
     icon: icons[ids.iconHash] ?? String(ids.iconHash),
   }
 }
-export function presetMenu(p: LoadoutPresets) {
+export const presetMenu = (p: LoadoutPresets) => {
   const options = (values: number[], labels: Record<number, string>) =>
     values.filter((v) => v && v !== NO_UNIQUE_LABEL_HASH).map((hash) => ({ hash, label: labels[hash] ?? String(hash) }))
   return {
@@ -66,9 +66,9 @@ export function presetMenu(p: LoadoutPresets) {
     icons: options(p.loadoutIconHashes, icons),
   }
 }
-export function chooseStyle(p: LoadoutPresets, row: Loadout, used: number[], theme?: string, choice?: Appearance, preserve = true) {
+export const chooseStyle = (p: LoadoutPresets, row: Loadout, used: number[], theme?: string, choice?: Appearance, preserve = true) => {
   const menu = presetMenu(p)
-  function pick(list: typeof menu.names, value: number, requested?: string, preferred?: string, unique = false) {
+  const pick = (list: typeof menu.names, value: number, requested?: string, preferred?: string, unique = false) => {
     if (!list.length) throw new Error('No valid presets available. No change sent.')
     const match = (s?: string) => list.find((o) => o.label.toLowerCase() === s?.toLowerCase() || String(o.hash) === s)
     if (requested) {

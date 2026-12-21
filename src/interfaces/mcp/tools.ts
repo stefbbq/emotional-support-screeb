@@ -21,7 +21,7 @@ export type ToolContext = Wardrobe &
     proposals: { remember(inputs: Record<string, unknown>): string; resolve(id: string): Record<string, unknown> }
   }
 
-export function createDestinyMcp(
+export const createDestinyMcp = (
   client: BungieClient,
   canWrite: boolean,
   state: ToolContext,
@@ -29,18 +29,18 @@ export function createDestinyMcp(
   review = false,
   nativeTasks = false,
   browse = client,
-) {
+) => {
   return publishCatalog(handlers(client, canWrite, state, review, nativeTasks, browse), resource, canWrite, review)
 }
 
-export function handlers(
+export const handlers = (
   client: BungieClient,
   canWrite: boolean,
   state: ToolContext,
   review: boolean,
   nativeTasks: boolean,
   browse: BungieClient,
-) {
+) => {
   return {
     proposals: state.proposals,
     ...registerGuardian(client, state, browse),

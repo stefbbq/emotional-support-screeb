@@ -11,7 +11,7 @@ export const MAX_DETAIL_CHECKS = 3
 
 // One fresh loadout read covers all due slots. Never compare earlier slots
 // with what happens to be equipped for the current build.
-export async function recheckSlots(b: Batch, client: BungieClient, store: OperationStorage) {
+export const recheckSlots = async (b: Batch, client: BungieClient, store: OperationStorage) => {
   const pending = b.entries.filter((e) => e.status === 'confirmed' && e.unreportedPlugs && (e.detailChecks ?? 0) < MAX_DETAIL_CHECKS)
   const due = pending.filter((e) => (e.nextDetailCheck ?? 0) <= Date.now())
   if (due.length) {
@@ -68,7 +68,7 @@ export async function recheckSlots(b: Batch, client: BungieClient, store: Operat
 
 // The durable runner owns scheduling and terminal notification. A completed
 // mutation sequence can still have read-only checks left before its receipt.
-export async function advanceQueue(b: Batch, base: BungieClient, store: OperationStorage) {
+export const advanceQueue = async (b: Batch, base: BungieClient, store: OperationStorage) => {
   if (b.status !== 'running' || (await recheckSlots(b, base, store))) return
   const expires = b.expires
   await stepBatch(b, base, store)

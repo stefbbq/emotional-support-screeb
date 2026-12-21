@@ -12,7 +12,7 @@ const FIRST_TICK_DELAY_MS = 300
 // runner that stores it decides nothing about policy.
 
 // Refuses a decision made against an older revision, or one this action cannot take.
-export function admit(b: Batch, action: Action, expectedRun?: string, replacement?: unknown) {
+export const admit = (b: Batch, action: Action, expectedRun?: string, replacement?: unknown) => {
   if (expectedRun && b.run?.id !== expectedRun) throw new Refusal('STALE_REVISION', 'This decision has been superseded.')
   if (b.version === BATCH_VERSION && b.status === 'blocked' && !expectedRun && (action === 'resume' || action === 'cancel'))
     throw new Error('Supply decision.revision from the current blocked batch.')
@@ -25,7 +25,7 @@ export function admit(b: Batch, action: Action, expectedRun?: string, replacemen
 
 // Checks that a stopped collection may start or resume and records approval of its vault moves.
 // Returns whether this decision also approves the extra moves proposed for the current slot.
-export function approveRun(b: Batch, action: Action, expectedRun?: string, approveVaultMoves?: boolean) {
+export const approveRun = (b: Batch, action: Action, expectedRun?: string, approveVaultMoves?: boolean) => {
   if (action === 'start' ? b.status !== 'preview' : !['paused', 'blocked'].includes(b.status))
     throw new Error(`This collection cannot ${action} from ${b.status}.`)
   if (b.conflictSlot && action === 'resume') {
@@ -47,7 +47,7 @@ export function approveRun(b: Batch, action: Action, expectedRun?: string, appro
 }
 
 // Marks the collection as running under a new revision. Its hour starts at the first run, not at each resume.
-export function beginRun(b: Batch, run: string, now: number) {
+export const beginRun = (b: Batch, run: string, now: number) => {
   b.started ??= now
   b.metricBaseline = counters(b)
   b.run = { id: run, created: now, updated: now }
@@ -61,7 +61,7 @@ export function beginRun(b: Batch, run: string, now: number) {
 
 // Adds the approved extra vault moves to the current slot's plan. Refuses if the plan moved on after they were
 // proposed, so approval never covers a move the player did not see.
-export function acceptVaultMoves(b: Batch, current: BatchEntry, op: Operation | undefined) {
+export const acceptVaultMoves = (b: Batch, current: BatchEntry, op: Operation | undefined) => {
   const changes = current.proposedMoves!
   if (
     !op ||

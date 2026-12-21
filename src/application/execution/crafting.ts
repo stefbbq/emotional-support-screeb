@@ -21,7 +21,7 @@ const FINAL_READBACK_WAIT_MS = 1_100
 type Equipped = NonNullable<NonNullable<GearProfile['characterEquipment']>['data']>[string]['items']
 
 // A queued build whose gear was already submitted: confirm it is on, then go straight to sockets or the save.
-async function resumeAfterEquip(run: Run, slot: number): Promise<StepResult> {
+const resumeAfterEquip = async (run: Run, slot: number): Promise<StepResult> => {
   const { client, membership, equipComponents, characterId, journal, waiting, blocked, itemIds, sockets, save } = run
   const check = await client.profile<GearProfile>(membership, equipComponents)
   const slots = observation(check, characterId).slots
@@ -39,7 +39,7 @@ async function resumeAfterEquip(run: Run, slot: number): Promise<StepResult> {
   return finishSockets(run, prepared, check, true)
 }
 
-async function previewReply(
+const previewReply = async (
   run: Run,
   p: {
     equipment: Awaited<ReturnType<typeof equipBuild>>
@@ -50,7 +50,7 @@ async function previewReply(
     sourceChanges: NonNullable<Awaited<ReturnType<typeof simulateSwaps>>['changes']>
     presets?: Awaited<ReturnType<typeof saveStyle>>
   },
-): Promise<StepResult> {
+): Promise<StepResult> => {
   const { planning, journal, characterId, slot } = run
   const { equipment, prepared, profile, target, equippedBefore, sourceChanges, presets } = p
   if (planning && journal.data.batchId) journal.data.vaultMoves = equipment.vaultMoves
@@ -79,14 +79,14 @@ async function previewReply(
   }
 }
 
-export async function applyBuild(
+export const applyBuild = async (
   client: BungieClient,
   membership: Membership,
   args: Selection & { preview: boolean },
   journal: Journal,
   byId: boolean,
   planning?: SpacePreferences,
-): Promise<StepResult> {
+): Promise<StepResult> => {
   const run = openRun(client, membership, args, journal, byId, planning)
   const { characterId, sockets, slot, overwrite, preview, itemIds, writes, deadline } = run
   const { blocked, waiting, save, read, equipComponents } = run

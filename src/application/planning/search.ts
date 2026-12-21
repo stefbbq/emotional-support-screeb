@@ -40,7 +40,7 @@ export type Query = {
 }
 const kinds: Record<number, string> = { [ItemType.Armor]: 'armor', [ItemType.Weapon]: 'weapon', [ItemType.Subclass]: 'subclass' }
 const normalize = (s?: string) => s?.toLowerCase().replaceAll('’', "'").trim()
-export async function inventory(client: BungieClient, profile: GearProfile, q: Query) {
+export const inventory = async (client: BungieClient, profile: GearProfile, q: Query) => {
   const target = q.characterId ? requireCharacter(profile, q.characterId) : undefined
   const characters = Object.keys(profile.characters?.data ?? {})
   const missing = characters.flatMap((id) => [
@@ -227,12 +227,12 @@ export async function inventory(client: BungieClient, profile: GearProfile, q: Q
 }
 export type Candidate = Awaited<ReturnType<typeof inventory>>['rows'][number]
 
-export async function searchInventory(
+export const searchInventory = async (
   client: BungieClient,
   profile: GearProfile,
   args: Query & { limit: number; cursor?: string },
   membershipId: string,
-) {
+) => {
   const { limit, cursor, ...query } = args
   const { rows, coverage } = await inventory(client, profile, query)
   let offset = 0

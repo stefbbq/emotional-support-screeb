@@ -9,7 +9,7 @@ export type Owned = ReturnType<typeof listOwned>
 
 // A foreground save of the same items and style may have been sent while this queued build was stopped.
 // Adopt its intent so readback verifies it and no second snapshot is sent.
-export async function adoptDirectSave(journal: Journal, slot: number, itemIds: string[]) {
+export const adoptDirectSave = async (journal: Journal, slot: number, itemIds: string[]) => {
   const direct = (await journal.recent())
     .filter(
       (op) => !op.batchId && !op.customization && op.selection.slot === slot && (op.submittedAt ?? 0) >= (journal.data.lastWriteAt ?? 0),
@@ -35,7 +35,7 @@ export async function adoptDirectSave(journal: Journal, slot: number, itemIds: s
 
 // Compares where the destination, the equipped gear and each item are now with where the preview found them.
 // Movement this plan caused is expected. Anything else stops the plan before another write.
-export function drift(
+export const drift = (
   data: Operation,
   original: Record<string, string>,
   sources: Record<string, string>,
@@ -43,7 +43,7 @@ export function drift(
   owned: Owned,
   characterId: string,
   itemIds: string[],
-): Stop | undefined {
+): Stop | undefined => {
   const writes = data.writes
   if (original.slot !== sources.slot) return ['save', 'Destination changed since preview.']
   if (!started(data, characterId) && original.equipped !== sources.equipped)
@@ -73,7 +73,7 @@ export function drift(
 
 // An earlier equip or vault move whose result is not visible yet. The plan waits for it and repeats nothing.
 // Vault moves that have now arrived are recorded.
-export function unsettled(data: Operation, owned: Owned, characterId: string, itemIds: string[]): Stop | undefined {
+export const unsettled = (data: Operation, owned: Owned, characterId: string, itemIds: string[]): Stop | undefined => {
   const writes = data.writes
   if (started(data, characterId)) {
     const outstanding = itemIds.filter((id) => owned.get(id)?.location !== 'equipped')

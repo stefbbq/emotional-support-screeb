@@ -18,7 +18,7 @@ export const whenConfigured =
   (request, env, url) =>
     bungieReady(env) || reviewEnabled(env) ? run(request, env, url) : unavailable()
 
-async function reviewLogin(body: FormData, env: Env) {
+const reviewLogin = async (body: FormData, env: Env) => {
   const password = body.get('password')
   if (
     !reviewEnabled(env) ||
@@ -31,7 +31,7 @@ async function reviewLogin(body: FormData, env: Env) {
   return timingSafeEqual(new Uint8Array(digest), Buffer.from(env.REVIEW_PASSWORD_SHA256!, 'hex'))
 }
 
-export async function showConsent(request: Request, env: Env) {
+export const showConsent = async (request: Request, env: Env) => {
   const oauth = env.OAUTH_PROVIDER
   const original = await oauth.parseAuthRequest(request)
   const client = await oauth.lookupClient(original.clientId)
@@ -46,7 +46,7 @@ export async function showConsent(request: Request, env: Env) {
   )
 }
 
-export async function decideConsent(request: Request, env: Env, url: URL) {
+export const decideConsent = async (request: Request, env: Env, url: URL) => {
   const oauth = env.OAUTH_PROVIDER
   const body = await request.formData()
   const handle = body.get('handle')
@@ -84,7 +84,7 @@ export async function decideConsent(request: Request, env: Env, url: URL) {
   return redirect(bungieAuthorizeUrl(env, upstream.state), upstream.headers)
 }
 
-export async function finishConsent(request: Request, env: Env, url: URL) {
+export const finishConsent = async (request: Request, env: Env, url: URL) => {
   const oauth = env.OAUTH_PROVIDER
   const upstream = await oauth.finishUpstream<string[]>(request)
   const code = url.searchParams.get('code')

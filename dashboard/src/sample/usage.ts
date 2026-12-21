@@ -5,7 +5,7 @@ import type { Day } from '../model.ts'
 const zero = () => ({ calls: 0, players: 0, ms: 0, errors: 0 })
 
 // Made-up usage for the signed-out preview. Never merged with the live response.
-export function sampleUsage(days: Day[]): UsageReport {
+export const sampleUsage = (days: Day[]): UsageReport => {
   const clients = ['Claude', 'ChatGPT', 'Claude Code', 'Codex', 'Gemini', 'Unknown']
   const places = ['US', 'CA', 'GB', 'DE', 'AU', 'Unknown', 'JP']
   const names = [
@@ -37,7 +37,7 @@ export function sampleUsage(days: Day[]): UsageReport {
       const tool = j % 3 ? names[(i * 17 + j * 7) % names.length] : toolNames[(i + j * 13) % toolNames.length]
       const ms = 110 + ((id * 23 + j * 7) % 730) + (tool === 'get_build_queue' ? 8200 : 0)
       const failed = Number((i * 41 + j * 13) % 53 === 1)
-      function add(table: Bucket, name: string) {
+      const add = (table: Bucket, name: string) => {
         const row = table.get(name) ?? { name, ...zero(), ids: new Set<number>() }
         row.ids.add(id)
         row.players = row.ids.size

@@ -13,7 +13,7 @@ import { socketKey } from './socketChecks.ts'
 const RETRY_AFTER_MS = 2_000
 const WRITE_SPACING_MS = 550
 
-export async function setBuildSockets(
+export const setBuildSockets = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
@@ -21,7 +21,7 @@ export async function setBuildSockets(
   preview: boolean,
   journal?: Journal,
   expected?: Record<string, number>,
-) {
+) => {
   const profile = await client.profile<GearProfile>(membership, [
     ...inventoryComponents,
     Component.ProfileCurrencies,
@@ -48,7 +48,7 @@ export async function setBuildSockets(
   return result
 }
 
-export async function writeBuildSockets(
+export const writeBuildSockets = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
@@ -56,7 +56,7 @@ export async function writeBuildSockets(
   maxWrites = Infinity,
   deadline = Infinity,
   journal?: Journal,
-) {
+) => {
   // Avoid stranding the last mod of every item at a work-slice boundary.
   // The input already releases energy before spending it on each item.
   const pending = plan.filter((change) => !change.alreadyInstalled)

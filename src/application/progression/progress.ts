@@ -14,12 +14,12 @@ const questTypes: readonly number[] = [ItemType.QuestStep, ItemType.Quest, ItemT
 
 export * from '../../domain/progression/objectives.ts'
 
-export async function questPage(
+export const questPage = async (
   client: BungieClient,
   profile: Profile,
   args: { characterId: string; offset: number; limit: number },
   prioritize = false,
-) {
+) => {
   const { steps, progress } = activeSteps(profile, args, prioritize)
   const entries = [...steps].filter(([, step]) => !prioritize || step.objectives?.some((o) => o.visible !== false && !o.complete))
   if (prioritize) entries.sort(([, a], [, b]) => fraction(b.objectives) - fraction(a.objectives))
@@ -63,7 +63,7 @@ type RankTask = {
   fraction: number
 }
 
-export async function rankProgress(client: BungieClient, profile: Profile, characterId: string) {
+export const rankProgress = async (client: BungieClient, profile: Profile, characterId: string) => {
   const info = profile.profile?.data
   const current = info?.renewedGuardianRank || info?.currentGuardianRank
   const remaining: RankTask[] = []
@@ -134,7 +134,7 @@ type NextStepsInput = {
   focus: 'overview' | 'rank' | 'unlocks' | 'aspects'
 }
 
-export async function nextSteps(client: BungieClient, args: NextStepsInput) {
+export const nextSteps = async (client: BungieClient, args: NextStepsInput) => {
   const membership = await client.membership(args.membershipId)
   const includeRank = args.focus === 'overview' || args.focus === 'rank'
   const includeQuests = args.focus === 'overview' || args.focus === 'unlocks'

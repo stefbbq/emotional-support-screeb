@@ -20,28 +20,28 @@ export type OnboardingEnv = {
   ONBOARDING_SESSION_KEY: string
 } & BungieSecrets
 
-function encode(bytes: Uint8Array) {
+const encode = (bytes: Uint8Array) => {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')
     .replaceAll('/', '_')
     .replace(/=+$/, '')
 }
 
-function decode(value: string) {
+const decode = (value: string) => {
   return Uint8Array.from(atob(value.replaceAll('-', '+').replaceAll('_', '/')), (char) => char.charCodeAt(0))
 }
 
-async function sessionKey(env: OnboardingEnv) {
+const sessionKey = async (env: OnboardingEnv) => {
   return crypto.subtle.importKey('raw', decode(env.ONBOARDING_SESSION_KEY), 'AES-GCM', false, ['encrypt', 'decrypt'])
 }
 
-function cookieContext(env: OnboardingEnv, name: string) {
+const cookieContext = (env: OnboardingEnv, name: string) => {
   // Legacy setup cookies authenticated only a display name, never an account ID.
   const purpose = name === sessionCookie ? 'screeb-account-v2' : name
   return encoder.encode(`${purpose}:${new URL(env.MCP_RESOURCE).origin}`)
 }
 
-async function seal(env: OnboardingEnv, purpose: string, value: string, maxAge: number) {
+const seal = async (env: OnboardingEnv, purpose: string, value: string, maxAge: number) => {
   const iv = crypto.getRandomValues(new Uint8Array(AES_GCM_IV_BYTES))
   const payload = encoder.encode(JSON.stringify({ value, expiresAt: Date.now() + maxAge * SECOND_MS }))
   const ciphertext = await crypto.subtle.encrypt(
@@ -52,7 +52,7 @@ async function seal(env: OnboardingEnv, purpose: string, value: string, maxAge: 
   return `${encode(iv)}.${encode(new Uint8Array(ciphertext))}`
 }
 
-async function readCookie(request: Request, env: OnboardingEnv, name: string) {
+const readCookie = async (request: Request, env: OnboardingEnv, name: string) => {
   const entry = request.headers
     .get('Cookie')
     ?.split(';')
@@ -74,7 +74,7 @@ async function readCookie(request: Request, env: OnboardingEnv, name: string) {
   }
 }
 
-function cookie(name: string, value: string, maxAge: number) {
+const cookie = (name: string, value: string, maxAge: number) => {
   return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`
 }
 
@@ -86,7 +86,7 @@ export type SiteAccount = {
   signedInAt: number
 }
 
-export async function readSiteAccount(request: Request, env: OnboardingEnv): Promise<SiteAccount | undefined> {
+export const readSiteAccount = async (request: Request, env: OnboardingEnv): Promise<SiteAccount | undefined> => {
   const raw = await readCookie(request, env, sessionCookie)
   if (!raw) return undefined
   try {
@@ -103,7 +103,7 @@ export async function readSiteAccount(request: Request, env: OnboardingEnv): Pro
   }
 }
 
-export function bungieAuthorizeUrl(env: OnboardingEnv, state: string) {
+export const bungieAuthorizeUrl = (env: OnboardingEnv, state: string) => {
   const url = new URL('https://www.bungie.net/en/oauth/authorize')
   url.search = new URLSearchParams({
     client_id: env.BUNGIE_CLIENT_ID,
@@ -114,17 +114,17 @@ export function bungieAuthorizeUrl(env: OnboardingEnv, state: string) {
   return url.href
 }
 
-export async function beginSiteSignIn(env: OnboardingEnv, dashboard = false) {
+export const beginSiteSignIn = async (env: OnboardingEnv, dashboard = false) => {
   const state = statePrefix + (dashboard ? 'dashboard-' : '') + crypto.randomUUID()
   const sealed = await seal(env, stateCookie, state, stateSeconds)
   return { url: bungieAuthorizeUrl(env, state), headers: new Headers({ 'Set-Cookie': cookie(stateCookie, sealed, stateSeconds) }) }
 }
 
-export function isSiteSignIn(url: URL) {
+export const isSiteSignIn = (url: URL) => {
   return url.searchParams.get('state')?.startsWith(statePrefix) ?? false
 }
 
-export async function finishSiteSignIn(request: Request, url: URL, env: OnboardingEnv) {
+export const finishSiteSignIn = async (request: Request, url: URL, env: OnboardingEnv) => {
   const expected = await readCookie(request, env, stateCookie)
   if (!expected || expected !== url.searchParams.get('state')) return { status: 'expired' } as const
   const headers = new Headers({ 'Set-Cookie': cookie(stateCookie, '', 0) })
@@ -145,7 +145,7 @@ export async function finishSiteSignIn(request: Request, url: URL, env: Onboardi
   return { status: 'signed-in', dashboard: expected.startsWith(`${statePrefix}dashboard-`), headers } as const
 }
 
-export function clearSiteAccount() {
+export const clearSiteAccount = () => {
   const headers = new Headers()
   headers.append('Set-Cookie', cookie(sessionCookie, '', 0))
   headers.append('Set-Cookie', cookie(stateCookie, '', 0))

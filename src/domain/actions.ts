@@ -37,12 +37,12 @@ export type Write =
 const paths = new Set<string>(Object.values(actions))
 
 // Recognizes a write as it passes through a client wrapper. Anything else is not one of ours.
-export function asWrite(path: string, body: object): Write | undefined {
+export const asWrite = (path: string, body: object): Write | undefined => {
   return paths.has(path) ? ({ path, body } as Write) : undefined
 }
 
 // The part of a profile a write makes stale.
-export function changedBy(path: string) {
+export const changedBy = (path: string) => {
   return path === actions.transfer
     ? 'inventory'
     : path === actions.equip || path === actions.equipLoadout

@@ -76,7 +76,7 @@ const response = await req(
 assert.equal(response.status, 200)
 const token = await response.json()
 try {
-  async function rpc(method, params) {
+  const rpc = async (method, params) => {
     const res = await req(
       '/mcp',
       post(
@@ -88,7 +88,7 @@ try {
     const { result } = await res.json()
     return result
   }
-  async function call(name, args = {}) {
+  const call = async (name, args = {}) => {
     const result = await rpc('tools/call', { name, arguments: args })
     assert.equal(result.isError, undefined)
     assert.ok(result.content[1].text.includes('Sandbox simulation'))

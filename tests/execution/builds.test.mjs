@@ -10,11 +10,11 @@ import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import catalog from '../../src/domain/inventory/catalog.json' with { type: 'json' }
 
 const member = { membershipId: '1', membershipType: 3 }
-function storage() {
+const storage = () => {
   const map = new Map()
   return { getPlan: async (id) => structuredClone(map.get(id)), storePlan: async (id, v) => map.set(id, structuredClone(v)) }
 }
-function account() {
+const account = () => {
   const vault = [],
     equipped = [],
     carried = [],
@@ -30,7 +30,7 @@ function account() {
     itemComponents: { instances: { data: instances }, sockets: { data: sockets } },
   }
   let id = 1000
-  function add(hash, dest = vault, power = 475, active = []) {
+  const add = (hash, dest = vault, power = 475, active = []) => {
     const itemInstanceId = String(++id)
     const bucketHash = dest === vault ? 138197802 : catalog.gear[hash]?.[3]
     dest.push({ itemInstanceId, itemHash: hash, bucketHash })

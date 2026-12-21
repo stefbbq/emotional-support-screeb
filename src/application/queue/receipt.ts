@@ -7,7 +7,7 @@ export const P95 = 0.95
 
 // Retain only the outcome for a task after another preview replaces the queue.
 // A paused attempt and a later resume have distinct immutable task IDs.
-export function receipt(b: Batch) {
+export const receipt = (b: Batch) => {
   const saved = b.entries.filter((e) => e.status === 'confirmed')
   const confirmedSlots = [...(b.previousConfirmed ?? []), ...saved.map((e) => e.slot)]
   const outstandingSlots = b.entries.filter((e) => e.status !== 'confirmed').map((e) => e.slot)
@@ -116,7 +116,7 @@ export function receipt(b: Batch) {
   }
 }
 
-export function summary(b: Batch) {
+export const summary = (b: Batch) => {
   const elapsed = b.entries
     .flatMap((e) => (e.started !== undefined && e.ended !== undefined ? [e.ended - e.started] : []))
     .sort((a, b) => a - b)

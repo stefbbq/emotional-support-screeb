@@ -11,7 +11,7 @@ export type LootState = {
   firstSeen: Record<string, number>
 }
 
-export function checkpoint(owned: ReadonlyMap<string, unknown>, old: LootState | undefined, now: number, refresh: boolean) {
+export const checkpoint = (owned: ReadonlyMap<string, unknown>, old: LootState | undefined, now: number, refresh: boolean) => {
   const previous = old && old.expiresAt > now ? old : undefined
   const seen = new Set(previous?.seen ?? [])
   const firstSeen = Object.fromEntries(

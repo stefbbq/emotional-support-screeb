@@ -25,7 +25,7 @@ import { auditLoadouts, evaluateLoot } from '../../application/planning/assessme
 import { optimizeArmor } from '../../application/planning/optimizer.ts'
 import { toolResult } from './result.ts'
 
-export function registerInventory(client: BungieClient, state: ToolContext, browse: BungieClient) {
+export const registerInventory = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const searchInventoryHandler = handler(
     {

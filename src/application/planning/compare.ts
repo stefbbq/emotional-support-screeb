@@ -22,7 +22,7 @@ import { weaponKits } from './weaponKits.ts'
 const MAX_ALTERNATIVES = 10
 const MAX_REJECTED = 12
 const CANDIDATES_PER_SLOT = 4
-export async function compareBuilds(client: BungieClient, membership: Membership, args: Request) {
+export const compareBuilds = async (client: BungieClient, membership: Membership, args: Request) => {
   const { characterId, goal, activity, equippedOnly } = args
   const aim = `${goal} ${activity ?? ''}`.toLowerCase()
   const allowArtifact = args.artifactMods !== false && !disabledArtifact(aim)

@@ -24,7 +24,7 @@ export type QueueContext = {
 
 // A short-lived encrypted reference to the original MCP access grant. Never persist
 // a Bungie token or refresh token. Revalidate the grant on every alarm.
-export async function cipher(secret: string, batch: Batch, value: string, encrypt: boolean) {
+export const cipher = async (secret: string, batch: Batch, value: string, encrypt: boolean) => {
   const raw = Buffer.from(secret, 'base64url')
   if (raw.length !== AES_KEY_BYTES) throw new Error('Queue encryption is unavailable.')
   const aes = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt'])
@@ -38,7 +38,7 @@ export async function cipher(secret: string, batch: Batch, value: string, encryp
 
 // Only a newer, fully verified token from the original authorization can
 // replace the running credential. Never renew a paused or superseded run.
-export async function renewAccess(ctx: QueueContext, b: Batch) {
+export const renewAccess = async (ctx: QueueContext, b: Batch) => {
   const { self, since, token, canWrite } = ctx
   if (!token || !canWrite || b.status !== 'running' || !b.run) return
   const old = await self.storage.get<string | StoredAccess>(accessKey)

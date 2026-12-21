@@ -16,7 +16,7 @@ const sets = Object.values(setIndex)
 type Mod = NonNullable<ReturnType<typeof armorMod>>
 
 // Fit each requested mod into a distinct verified socket, keeping all other mods in the budget.
-async function fit(
+const fit = async (
   client: BungieClient,
   characterId: string,
   profile: GearProfile,
@@ -24,7 +24,7 @@ async function fit(
   def: Definition,
   mods: Mod[],
   energy = item.instance?.data?.energy,
-) {
+) => {
   if (!energy || !mods.length || mods.length > MAX_MOD_SLOTS) return
   const sockets = item.sockets?.data?.sockets ?? []
   const choices = await Promise.all(
@@ -36,7 +36,7 @@ async function fit(
     }),
   )
   const picked = new Map<number, { socketIndex: number; plugHash: number; replaces: string; delta: number }>()
-  function place(n: number, used: number): boolean {
+  const place = (n: number, used: number): boolean => {
     if (n === mods.length) return used >= 0 && used <= energy!.energyCapacity
     const mod = mods[n]
     for (const c of choices) {
@@ -51,7 +51,7 @@ async function fit(
   if (place(0, energy.energyUsed)) return [...picked.values()].sort((a, b) => a.delta - b.delta)
 }
 
-export async function assessPiece(
+export const assessPiece = async (
   client: BungieClient,
   member: Membership,
   characterId: string,
@@ -62,7 +62,7 @@ export async function assessPiece(
   requested: SocketChange[],
   planned: string[],
   explain: boolean,
-) {
+) => {
   const sockets = item.sockets?.data?.sockets ?? []
   const energy = item.instance?.data?.energy ?? profile.itemComponents?.instances?.data?.[itemId]?.energy
   const changes = requested.flatMap((s) => {

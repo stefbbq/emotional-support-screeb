@@ -11,7 +11,7 @@ const DATE_LABELS = 6
 const latency = (calls: number, ms: number) =>
   !calls ? '—' : ms / calls >= SECOND_MS ? `${(ms / calls / SECOND_MS).toFixed(1)}s` : `${Math.round(ms / calls)}ms`
 
-function Ranking(p: { title: string; description: string; rows: Group[]; location?: boolean }) {
+const Ranking = (p: { title: string; description: string; rows: Group[]; location?: boolean }) => {
   return (
     <article class="ranking">
       <h2>{p.title}</h2>
@@ -33,7 +33,7 @@ function Ranking(p: { title: string; description: string; rows: Group[]; locatio
   )
 }
 
-function Tools(p: { report: UsageReport }) {
+const Tools = (p: { report: UsageReport }) => {
   const [search, setSearch] = createSignal('')
   const [order, setOrder] = createSignal('calls')
   const value = (row: Group) =>
@@ -114,7 +114,7 @@ function Tools(p: { report: UsageReport }) {
   )
 }
 
-function Summary(p: { report: UsageReport; days: Day[] }) {
+const Summary = (p: { report: UsageReport; days: Day[] }) => {
   const t = () => p.report.totals
   const [metric, setMetric] = createSignal<'players' | 'calls'>('players')
   const values = createMemo(() =>
@@ -226,7 +226,7 @@ function Summary(p: { report: UsageReport; days: Day[] }) {
   )
 }
 
-export function Usage(p: { days: Day[]; sample: boolean; onDenied: (access: Access) => void; preview: () => void }) {
+export const Usage = (p: { days: Day[]; sample: boolean; onDenied: (access: Access) => void; preview: () => void }) => {
   const [report, setReport] = createSignal<UsageReport>()
   const [error, setError] = createSignal(false)
   let lastRange = 0

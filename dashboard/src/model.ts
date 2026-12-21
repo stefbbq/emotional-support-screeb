@@ -25,7 +25,7 @@ export const reasons: Record<keyof QueueMetrics['interruptions'], string> = {
   other: 'Other',
 }
 
-export function aggregate(days: Day[]) {
+export const aggregate = (days: Day[]) => {
   const rows = days.flatMap((day) => (day.metrics ? [day.metrics] : []))
   const counts = rows.reduce<QueueMetrics>((total, row) => mergeMetrics(total, row), emptyMetrics())
   return { ...report(counts), reported: rows.length }
@@ -37,7 +37,7 @@ export const percent = (rate: number | null) => (rate === null ? '—' : `${(rat
 export const dateLabel = (date: string) => new Date(date).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 export const duration = (s: number) => (s < SECONDS_PER_MINUTE ? `${s}s` : `${s / SECONDS_PER_MINUTE}m`)
 
-export function percentile(values: number[], bounds: number[], p: number) {
+export const percentile = (values: number[], bounds: number[], p: number) => {
   const n = sum(values)
   if (!n) return '—'
   let target = Math.ceil(n * p)

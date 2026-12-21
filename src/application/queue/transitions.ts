@@ -14,7 +14,7 @@ const CHECKS_PER_DOUBLING = 3
 // Extend observation for an older timestamp or a recognized prior socket.
 // A missing acknowledgement or a genuine conflict keeps the usual
 // no-progress budget. The next tick still runs all normal guards.
-export function staleReadBudget(entry: BatchEntry, op: Operation) {
+export const staleReadBudget = (entry: BatchEntry, op: Operation) => {
   const observed = Date.parse(entry.freshness?.observed ?? '')
   const prior = Date.parse(entry.freshness?.latest ?? '')
   const write = entry.freshness?.lastWrite ?? op.submittedAt ?? op.lastWriteAt ?? 0
@@ -28,7 +28,7 @@ export function staleReadBudget(entry: BatchEntry, op: Operation) {
 }
 
 // Transitions are deterministic for a given observation and clock reading.
-export function waiting(entry: BatchEntry, op: Operation, reason: string, ms: number, now: number) {
+export const waiting = (entry: BatchEntry, op: Operation, reason: string, ms: number, now: number) => {
   entry = { ...entry, reason, timing: structuredClone(entry.timing) }
   const key = JSON.stringify([entry.changed, op.equips?.length, Object.keys(op.writes).length, !!op.verifyOnly])
   const remaining = entry.pendingSockets
@@ -55,7 +55,7 @@ export function waiting(entry: BatchEntry, op: Operation, reason: string, ms: nu
   return { entry, paused: false as const, next: now + ms }
 }
 
-export function phase(key: string) {
+export const phase = (key: string) => {
   if (key.startsWith('transfer:') || key.startsWith('vault:')) return 'transfer'
   if (key.startsWith('equip:')) return 'equipment'
   if (key.startsWith('socket:')) return 'sockets'

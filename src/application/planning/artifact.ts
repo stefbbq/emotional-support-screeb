@@ -22,13 +22,13 @@ type Weapon = { type?: string; damage?: string }
 const elements = ['Solar', 'Void', 'Arc', 'Stasis', 'Strand']
 
 // Resolve once per comparison. An initial plug alone is not an unlock.
-export async function availableArtifact(
+export const availableArtifact = async (
   client: BungieClient,
   member: Membership,
   profile: GearProfile,
   characterId: string,
   artifact: Item,
-): Promise<Available | undefined> {
+): Promise<Available | undefined> => {
   const itemId = artifact.itemInstanceId!
   const [def, item, version] = await Promise.all([
     client.definition(itemDefinition, artifact.itemHash),
@@ -80,7 +80,7 @@ export async function availableArtifact(
 
 const families =
   /\b(linear fusion rifle|fusion rifle|auto rifle|pulse rifle|scout rifle|sniper rifle|trace rifle|machine gun|submachine gun|rocket launcher|grenade launcher|hand cannon|sidearm|shotgun|sword|glaive|bow)s?\b/gi
-function conditions(perk: Perk) {
+const conditions = (perk: Perk) => {
   const text = `${perk.name} ${perk.effect}`.toLowerCase()
   const types = [...text.matchAll(families)].map((m) => m[1])
   const matches = elements.filter((e) => new RegExp(`\\b${e}\\b`, 'i').test(text))
@@ -89,7 +89,7 @@ function conditions(perk: Perk) {
 // A collection evaluates the same public perk text many times. Cache only the
 // parsed conditions and evaluate each actual weapon and ability set separately.
 const parsed = new WeakMap<Perk, ReturnType<typeof conditions>>()
-function assess(perk: Perk, element: string | undefined, weapons: Weapon[], pvp: boolean, effects = '') {
+const assess = (perk: Perk, element: string | undefined, weapons: Weapon[], pvp: boolean, effects = '') => {
   if (!parsed.has(perk)) parsed.set(perk, conditions(perk))
   const { text, types, matches } = parsed.get(perk)!
   const type = weapons.find((w) => w.type && types.includes(w.type.toLowerCase()))?.type
@@ -122,14 +122,14 @@ function assess(perk: Perk, element: string | undefined, weapons: Weapon[], pvp:
   return { mismatch, score, unsuitable, match: type || weapon?.damage || element }
 }
 
-export function matchArtifact(
+export const matchArtifact = (
   available: Available,
   element: string | undefined,
   weapons: Weapon[],
   pvp: boolean,
   effects = '',
   preferred: string[] = [],
-) {
+) => {
   const used = new Set(available.installed)
   const selected = []
   const fit = (p: Perk) => {
@@ -168,7 +168,7 @@ export const localArtifacts = (profile: GearProfile, id: string) =>
     (r) => r.bucketHash === artifactBucket && r.itemInstanceId,
   )
 
-export async function artifactPool(client: BungieClient, member: Membership, profile: GearProfile, id: string) {
+export const artifactPool = async (client: BungieClient, member: Membership, profile: GearProfile, id: string) => {
   const items = localArtifacts(profile, id)
   const pool: ArtifactOption[] = []
   for (let i = 0; i < items.length; i += READ_BATCH) {
@@ -192,7 +192,7 @@ export async function artifactPool(client: BungieClient, member: Membership, pro
   return pool.sort((a, b) => Number(b.equipped) - Number(a.equipped) || a.itemId.localeCompare(b.itemId))
 }
 
-export function chooseArtifact(
+export const chooseArtifact = (
   pool: ArtifactOption[],
   element: string | undefined,
   weapons: Weapon[],
@@ -200,7 +200,7 @@ export function chooseArtifact(
   effects: string,
   preferred: string[] = [],
   required: string[] = [],
-) {
+) => {
   const wanted = [...required, ...preferred].map((n) => n.toLowerCase())
   return pool
     .flatMap((a) => {

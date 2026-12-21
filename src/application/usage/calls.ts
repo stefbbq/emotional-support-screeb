@@ -62,7 +62,7 @@ export const historicalTools = [
 ] as const
 export type Tool = (typeof toolNames)[number]
 
-export function platform(...sources: unknown[]) {
+export const platform = (...sources: unknown[]) => {
   for (const v of sources) {
     if (typeof v !== 'string') continue
     const name = v.slice(0, MAX_CLIENT_NAME).toLowerCase()
@@ -79,12 +79,12 @@ export function platform(...sources: unknown[]) {
   return 'Unknown'
 }
 
-export function country(value: unknown) {
+export const country = (value: unknown) => {
   return typeof value === 'string' && /^[A-Z]{2}$/.test(value) && !['XX', 'ZZ'].includes(value) ? value : 'Unknown'
 }
 
 export type UsageCall = { tool: Tool; platform: string; country: string; ms: number; failed: boolean }
 
-export function toolName(name: unknown) {
+export const toolName = (name: unknown) => {
   return typeof name === 'string' && toolNames.includes(name as Tool) ? (name as Tool) : undefined
 }

@@ -17,7 +17,7 @@ import { isCrucible } from './armor.ts'
 import type { Selection } from '../execution/operations.ts'
 
 // Scoped to one player and one read. Never reuse these promises for execution.
-export async function snapshot(
+export const snapshot = async (
   base: BungieClient,
   member: Membership,
   characterId: string,
@@ -31,7 +31,7 @@ export async function snapshot(
     Component.ItemReusablePlugs,
   ]),
   artifacts = true,
-) {
+) => {
   const data = await profile
   const definitions = new Map<string, Promise<Definition | undefined>>()
   const items = new Map<string, Promise<ItemDetails>>()
@@ -48,7 +48,7 @@ export async function snapshot(
   // Synthetic clients have no manifest and use their own fixture definitions.
   const detailBudget = 34
   const room = () => !version || usage.items + usage.definitions < detailBudget
-  async function definition(type: string, h: number) {
+  const definition = async (type: string, h: number) => {
     if (current && type === itemDefinition) {
       const local = planningDefinition(h)
       if (local) return local
@@ -67,7 +67,7 @@ export async function snapshot(
     usage.definitions++
     return base.definition(type, h)
   }
-  async function details(id: string): Promise<ItemDetails> {
+  const details = async (id: string): Promise<ItemDetails> => {
     const item = owned.get(id)
     const components = data.itemComponents
     const sockets = components?.sockets?.data?.[id]
@@ -115,13 +115,13 @@ export async function snapshot(
 
 type Input = Pick<Selection, 'itemIds' | 'sockets' | 'activity' | 'artifact'>
 export const skipArtifact = (b: Input) => b.artifact === 'keep' || disabledArtifact(b.activity)
-export async function resolveArtifacts<T extends Input>(
+export const resolveArtifacts = async <T extends Input>(
   client: BungieClient,
   member: Membership,
   profile: GearProfile,
   characterId: string,
   builds: T[],
-) {
+) => {
   const local = new Set(localArtifacts(profile, characterId).map((a) => a.itemInstanceId!))
   const explicit = (b: T) => b.itemIds.some((id) => local.has(id)) || b.sockets.some((s) => local.has(s.itemId))
   if (!local.size) return builds
@@ -161,6 +161,6 @@ export async function resolveArtifacts<T extends Input>(
     return { ...b, itemIds: [...b.itemIds, choice.itemId], sockets: [...b.sockets, ...sockets] }
   })
 }
-export function currentArtifact(profile: GearProfile, id: string) {
+export const currentArtifact = (profile: GearProfile, id: string) => {
   return profile.characterEquipment?.data?.[id]?.items.find((i) => i.bucketHash === artifactBucket)?.itemInstanceId
 }

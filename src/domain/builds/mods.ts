@@ -5,7 +5,7 @@ export const MAX_MOD_SLOTS = 5
 const CHOICES_PER_SLOT = 5
 
 const rows: Record<number, (string | number)[]> = costs
-export function armorMod(hash?: number | null) {
+export const armorMod = (hash?: number | null) => {
   const row = hash && rows[hash]
   if (row) return { hash: hash!, name: String(row[0]), cost: Number(row[1]), group: String(row[2]) }
 }
@@ -24,10 +24,10 @@ export type Change = {
   delta: number
 }
 type Energy = { energyCapacity: number; energyUsed: number }
-export function isCrucible(goal: string) {
+export const isCrucible = (goal: string) => {
   return /\b(?:p[ -]?v[ -]?p|crucible|trials|glory|iron banner|competitive|quickplay|clash|rumble)\b/i.test(goal)
 }
-export function preferences(goal: string, damage?: string, heavy?: string, special?: string, pvp = isCrucible(goal)) {
+export const preferences = (goal: string, damage?: string, heavy?: string, special?: string, pvp = isCrucible(goal)) => {
   if (pvp) {
     const elements = [...new Set([damage, special])].filter((e): e is string => !!e && e !== 'None')
     const stat = /grenade|duskfield/i.test(goal) ? 'Grenade' : /dodge|class ability/i.test(goal) ? 'Class' : 'Health'
@@ -82,7 +82,7 @@ export function preferences(goal: string, damage?: string, heavy?: string, speci
 
 // Search a piece's standard sockets jointly. The reported energy already includes
 // every untouched plug, including seasonal and artifice sockets we never modify.
-export function optimizeMods(itemId: string, slots: Slot[], energy: Energy, priority: string[]) {
+export const optimizeMods = (itemId: string, slots: Slot[], energy: Energy, priority: string[]) => {
   const picked = new Set<string>()
   let best: Change[] = [],
     score = -Infinity
@@ -98,7 +98,7 @@ export function optimizeMods(itemId: string, slots: Slot[], energy: Energy, prio
       ...[...byName.values()].sort((a, b) => priority.indexOf(a.name) - priority.indexOf(b.name)).slice(0, CHOICES_PER_SLOT),
     ]
   })
-  function visit(index: number, used: number, value: number) {
+  const visit = (index: number, used: number, value: number) => {
     if (index === slots.length) {
       if (used >= 0 && used <= energy.energyCapacity && value > score) {
         score = value

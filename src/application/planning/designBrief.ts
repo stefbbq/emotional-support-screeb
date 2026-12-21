@@ -47,14 +47,14 @@ export const failed = (reason: string) => ({ failed: reason })
 export type Workspace = Awaited<ReturnType<typeof openWorkspace>>
 
 // Everything read once for a design call and shared by each request in it.
-export async function openWorkspace(
+export const openWorkspace = async (
   base: BungieClient,
   m: Membership,
   characterId: string,
   briefs: Brief[],
   mode: Mode,
   saved: Preferences,
-) {
+) => {
   const ctx = await snapshot(
     base,
     m,
@@ -96,7 +96,7 @@ export async function openWorkspace(
 
 export type Plan = Extract<Awaited<ReturnType<typeof readBrief>>, { failed: undefined }>
 
-export async function readBrief(ws: Workspace, b: Brief) {
+export const readBrief = async (ws: Workspace, b: Brief) => {
   const { mode, saved, byId, rows, quality, local, client, m, characterId, profile } = ws
   const locked = mode === 'fill' || mode === 'validate'
   const prefs = { ...saved, ...b.preferences }

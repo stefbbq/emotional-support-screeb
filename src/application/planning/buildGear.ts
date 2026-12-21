@@ -2,7 +2,7 @@ import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type OwnedItem, gearSummary, itemDefinition } from '../../domain/inventory/inventory.ts'
 import { inventory } from './search.ts'
 
-export async function describeOwned(client: BungieClient, profile: GearProfile, item: OwnedItem, definition?: Definition) {
+export const describeOwned = async (client: BungieClient, profile: GearProfile, item: OwnedItem, definition?: Definition) => {
   const def = definition ?? (await client.definition(itemDefinition, item.itemHash))
   return {
     ...gearSummary(
@@ -16,7 +16,7 @@ export async function describeOwned(client: BungieClient, profile: GearProfile, 
   }
 }
 
-export async function findBuildGear(
+export const findBuildGear = async (
   client: BungieClient,
   profile: GearProfile,
   args: {
@@ -29,7 +29,7 @@ export async function findBuildGear(
     offset: number
     limit: number
   },
-) {
+) => {
   const { rows, owned, coverage } = await inventory(client, profile, args)
   const groups = new Map<number, typeof rows>()
   for (const row of rows) {

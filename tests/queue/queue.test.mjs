@@ -8,7 +8,7 @@ import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 import { BungieClient, BungieThrottle } from '../../src/infrastructure/bungie/bungie.ts'
 
 const member = { membershipId: '123', membershipType: 3 }
-function fixture() {
+const fixture = () => {
   const db = new Map()
   const store = {
     storePlan: async (id, value) => db.set(id, structuredClone(value)),

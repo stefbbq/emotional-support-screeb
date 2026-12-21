@@ -26,7 +26,7 @@ const glyphs = {
   info: 'M12 10v6M12 7h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0',
   lock: 'M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3',
 }
-export function Icon(p: { name: keyof typeof glyphs }) {
+export const Icon = (p: { name: keyof typeof glyphs }) => {
   return (
     <svg
       width="18"
@@ -44,7 +44,7 @@ export function Icon(p: { name: keyof typeof glyphs }) {
   )
 }
 
-export function Totals(p: { stats: DailyReport; days: Day[] }) {
+export const Totals = (p: { stats: DailyReport; days: Day[] }) => {
   const cards = [
     ['runs', 'Queue runs', 'attempts'],
     ['slots', 'Slots saved', 'confirmed'],
@@ -80,7 +80,7 @@ export function Totals(p: { stats: DailyReport; days: Day[] }) {
   )
 }
 
-export function Activity(p: { days: Day[] }) {
+export const Activity = (p: { days: Day[] }) => {
   const [hover, setHover] = createSignal<number>()
   const step = () => Math.max(1, Math.ceil(Math.max(...p.days.map((d) => d.metrics?.attempts ?? 0)) / GRID_STEPS))
   const selected = () => p.days[hover() ?? -1]
@@ -159,7 +159,7 @@ export function Activity(p: { days: Day[] }) {
   )
 }
 
-export function Outcomes(p: { stats: DailyReport }) {
+export const Outcomes = (p: { stats: DailyReport }) => {
   const ring = createMemo(() => {
     let angle = 0
     return `conic-gradient(${outcomes
@@ -197,7 +197,7 @@ export function Outcomes(p: { stats: DailyReport }) {
   )
 }
 
-export function Interruptions(p: { stats: DailyReport }) {
+export const Interruptions = (p: { stats: DailyReport }) => {
   const entries = () =>
     Object.entries(p.stats.interruptions)
       .filter(([, n]) => n > 0)
@@ -229,7 +229,7 @@ export function Interruptions(p: { stats: DailyReport }) {
   )
 }
 
-export function Timing(p: { stats: DailyReport }) {
+export const Timing = (p: { stats: DailyReport }) => {
   const [view, setView] = createSignal<'slotSeconds' | 'saveConfirmationSeconds'>('slotSeconds')
   const values = () => p.stats[view()]
   const bounds = () => p.stats.upperBoundsSeconds

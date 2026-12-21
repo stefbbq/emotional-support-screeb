@@ -20,7 +20,7 @@ export const PROFILE_RETRY_MS = 2_000
 
 // Only a definitive refusal allows a new insert. A fallback must still pass
 // the normal compatibility, source and free-insertion checks on the next tick.
-export function useApprovedShader(op: Operation, failed: { itemId: string; socketIndex: number; plugHash: number; error: string }) {
+export const useApprovedShader = (op: Operation, failed: { itemId: string; socketIndex: number; plugHash: number; error: string }) => {
   if (op.writes.save || op.writes[`socket:${failed.itemId}:${failed.socketIndex}`]) return false
   const change = op.selection.sockets.find(
     (s) => s.itemId === failed.itemId && s.socketIndex === failed.socketIndex && s.plugHash === failed.plugHash,
@@ -33,7 +33,7 @@ export function useApprovedShader(op: Operation, failed: { itemId: string; socke
   return true
 }
 
-export async function stepBatch(b: Batch, base: BungieClient, store: OperationStorage) {
+export const stepBatch = async (b: Batch, base: BungieClient, store: OperationStorage) => {
   if (b.status !== 'running' || b.index >= b.entries.length) return
   const entry = b.entries[b.index]
   const op = await store.getPlan(entry.id)

@@ -15,14 +15,14 @@ export type { Catalog }
 
 export type Page = { characterId?: string; className?: string; query?: string; offset: number; limit: number }
 export const matches = (s: string, q?: string) => !q || s.toLowerCase().replaceAll('’', "'").includes(q.toLowerCase().replaceAll('’', "'"))
-export function page<T>(rows: T[], p: Page) {
+export const page = <T>(rows: T[], p: Page) => {
   return {
     total: rows.length,
     items: rows.slice(p.offset, p.offset + p.limit),
     nextOffset: p.offset + p.limit < rows.length ? p.offset + p.limit : null,
   }
 }
-export function character(profile: Profile, args: Page) {
+export const character = (profile: Profile, args: Page) => {
   const selected = args.characterId
     ? requireCharacter(profile, args.characterId)
     : Object.values(profile.characters?.data ?? {})
@@ -34,7 +34,7 @@ export function character(profile: Profile, args: Page) {
 
 type Kind = 'title' | 'triumph' | 'seasonal' | 'catalyst' | 'pattern' | 'collection'
 type Filter = Page & { kind: Kind; includeCompleted?: boolean; expiringOnly?: boolean; rarity?: string; type?: string }
-export function journal(profile: Profile, args: Filter, data = catalog) {
+export const journal = (profile: Profile, args: Filter, data = catalog) => {
   const characterId = character(profile, args)
   const account = profile.profileRecords?.data?.records
   const personal = profile.characterRecords?.data?.[characterId]?.records
@@ -190,7 +190,7 @@ export function journal(profile: Profile, args: Filter, data = catalog) {
   }
 }
 
-export async function readJournal(client: BungieClient, member: Membership, args: Filter, sample?: Catalog) {
+export const readJournal = async (client: BungieClient, member: Membership, args: Filter, sample?: Catalog) => {
   const [profile, version] = await Promise.all([
     client.profile<Profile>(
       member,

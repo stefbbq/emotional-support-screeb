@@ -9,14 +9,14 @@ const TIMESTAMP_DIGITS = 14
 const SWEEP_LIMIT = 32
 const indexKey = (key: string, at: number) => `${prefix + String(at).padStart(TIMESTAMP_DIGITS, '0')}:${key}`
 
-export async function indexExpiry(tx: DurableObjectTransaction, key: string, row: Row, old?: Row) {
+export const indexExpiry = async (tx: DurableObjectTransaction, key: string, row: Row, old?: Row) => {
   if (old?.expiresAt === row.expiresAt) return
   if (old) await tx.delete(indexKey(key, old.expiresAt))
   await tx.put(indexKey(key, row.expiresAt), key)
   await wake(tx, row.expiresAt)
 }
 
-export async function ensureIndex(storage: DurableObjectStorage) {
+export const ensureIndex = async (storage: DurableObjectStorage) => {
   if ((await storage.get('expiryVersion')) === 1) return
   await storage.transaction(async (tx) => {
     if ((await tx.get('expiryVersion')) === 1) return
@@ -30,7 +30,7 @@ export async function ensureIndex(storage: DurableObjectStorage) {
   })
 }
 
-export async function collectExpired(storage: DurableObjectStorage, now: number) {
+export const collectExpired = async (storage: DurableObjectStorage, now: number) => {
   await ensureIndex(storage)
   const due = await storage.list<string>({ prefix, limit: SWEEP_LIMIT })
   if (!due.size) return Infinity

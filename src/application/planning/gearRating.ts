@@ -8,7 +8,7 @@ import type { SocketChange } from './sockets.ts'
 
 const { item: worth, armor: armorWorth } = scoring
 
-export function rateGear(scene: Scene, pinned: (r: Candidate) => boolean, savedGuns: Set<number>): Rated[] {
+export const rateGear = (scene: Scene, pinned: (r: Candidate) => boolean, savedGuns: Set<number>): Rated[] => {
   const { args, aim, mode, explosions, preferNew, profile, rows, coverage, element, effect, active, on } = scene
   const { equippedOnly } = args
   const survival = /surviv|safe|solo|grandmaster|endgame|heal/.test(aim)

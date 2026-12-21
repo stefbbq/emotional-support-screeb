@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { characterId, membershipId, textFilter } from './schemas.ts'
 import { type Add, type Handlers, optionalTarget, outfitShapes } from './toolEntries.ts'
 
-export function registerPlanning(add: Add, h: Handlers) {
+export const registerPlanning = (add: Add, h: Handlers) => {
   const { outfitInput } = outfitShapes(h)
   const { mode: _mode, ...brief } = h.evaluateBuild.shape
   const { requests, grid } = h.designCollection.shape
@@ -107,7 +107,7 @@ export function registerPlanning(add: Add, h: Handlers) {
   )
 }
 
-export function registerExecution(add: Add, h: Handlers) {
+export const registerExecution = (add: Add, h: Handlers) => {
   const { planId } = h.applyBuild.shape
   const { batchId, waitSeconds } = h.getBuildQueue.shape
   add(

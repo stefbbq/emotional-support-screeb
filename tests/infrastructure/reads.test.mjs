@@ -10,7 +10,7 @@ import { PendingProfile } from '../../src/domain/game.ts'
 import { requiredDefinitions } from '../../src/application/queue/simulation.ts'
 
 const member = { membershipType: 3, membershipId: '19' }
-function readerFixture() {
+const readerFixture = () => {
   let now = 100000
   const cache = playerReads(() => now)
   const records = new Map()

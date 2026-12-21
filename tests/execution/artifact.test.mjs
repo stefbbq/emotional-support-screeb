@@ -9,7 +9,7 @@ import { inventory } from '../../src/application/planning/search.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 
-function setup(t) {
+const setup = (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })
   const accountData = account()
   const { state, definitions, details } = accountData

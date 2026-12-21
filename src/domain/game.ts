@@ -86,7 +86,7 @@ export type BungieClient = {
   definition(type: string, hash: number): Promise<Definition | undefined>
 }
 
-export function composeClient(base: BungieClient, overrides: Partial<BungieClient>): BungieClient {
+export const composeClient = (base: BungieClient, overrides: Partial<BungieClient>): BungieClient => {
   return {
     request: (path, body, auth) => base.request(path, body, auth),
     catalogVersion: () => base.catalogVersion(),

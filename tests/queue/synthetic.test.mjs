@@ -7,7 +7,7 @@ import { account, buckets, gridAccount, member } from '../support/account.mjs'
 import { energyReport } from '../../src/application/planning/energy.ts'
 import { simulator } from '../support/bungie.mjs'
 
-function fakeTime(t) {
+const fakeTime = (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })
   const tick = (ms) => t.mock.timers.tick(ms)
   t.mock.method(globalThis, 'setTimeout', (fn, ms) => {
@@ -17,7 +17,7 @@ function fakeTime(t) {
   return tick
 }
 
-function scenario(tick, data, seed, options) {
+const scenario = (tick, data, seed, options) => {
   const sim = simulator(data, seed, tick, options)
   const db = new Map()
   let serial = 0
@@ -26,7 +26,7 @@ function scenario(tick, data, seed, options) {
     storePlan: async (id, v) => db.set(id, structuredClone(v)),
     recentPlans: async () => structuredClone([...db.values()]),
   }
-  async function run(first, count, afterApproval) {
+  const run = async (first, count, afterApproval) => {
     const builds = Array.from({ length: count }, (_, i) => data.build(i + first))
     let { batch } = await previewBatch(
       sim.connect(),

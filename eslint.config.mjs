@@ -64,6 +64,7 @@ const rules = {
   'no-undef': 'warn',
   'no-unsafe-finally': 'warn',
   'no-useless-escape': 'warn',
+  'func-style': ['warn', 'expression'],
   'prefer-arrow-callback': ['error', { allowNamedFunctions: false, allowUnboundThis: true }],
   'sort-imports': ['warn', { ignoreCase: false, ignoreDeclarationSort: true, ignoreMemberSort: false }],
   'import-x/no-anonymous-default-export': 'off',

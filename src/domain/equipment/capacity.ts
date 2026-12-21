@@ -4,13 +4,13 @@ import type { Item } from '../inventory/inventory.ts'
 export const GEAR_BUCKET_SIZE = 10
 const VAULT_HOP = 2
 
-export function destinationSpace(
+export const destinationSpace = (
   carried: readonly Item[],
   bucket: number,
   total: number | undefined,
   fromVault: boolean,
   equipped: readonly Item[],
-) {
+) => {
   // The bucket limit includes the worn item. A pull must fit before
   // the displaced item can be exchanged with it.
   const worn = equipped.filter((i) => i.bucketHash === bucket)
@@ -24,6 +24,6 @@ export function destinationSpace(
   return { bucket, used, capacity, full, order }
 }
 
-export function vaultSpace(occupied: number, deposit: boolean, fromVault: boolean) {
+export const vaultSpace = (occupied: number, deposit: boolean, fromVault: boolean) => {
   return { peak: occupied + Number(deposit) + Number(!fromVault), after: occupied + Number(deposit) - Number(fromVault) }
 }

@@ -33,7 +33,7 @@ const group = z
   .min(1)
   .max(MAX_PREVIEW_BUILDS)
 
-export function registerQueue(client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) {
+export const registerQueue = (client: Pick<BungieClient, 'membership'>, batch: BatchTools, nativeTasks: boolean) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const previewBuildQueue = handler(
     {

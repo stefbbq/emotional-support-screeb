@@ -5,13 +5,13 @@ import { energyReport } from './energy.ts'
 
 const cost = scoring.readiness
 
-export function reachable(row: Candidate) {
+export const reachable = (row: Candidate) => {
   return row.action === 'replace_on_source' ? !!row.automaticReplacement : !['blocked', 'retrieve'].includes(row.action)
 }
 
 // Compare like slots on this account. Unreachable items and unknown Power cannot
 // establish a baseline. A large gap is an upgrade warning, never a ban on a pin.
-export function readiness(rows: Candidate[], profile: GearProfile) {
+export const readiness = (rows: Candidate[], profile: GearProfile) => {
   const highest = new Map<string, number>()
   for (const r of rows) if (reachable(r) && r.power) highest.set(r.slot, Math.max(highest.get(r.slot) ?? 0, r.power))
   const result = new Map<Candidate, { gap: number; upgrade: boolean; legacy: boolean; penalty: number }>()

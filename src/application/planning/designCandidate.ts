@@ -15,7 +15,7 @@ const worth = scoring.design
 
 export type CandidateMaker = ReturnType<typeof candidateMaker>
 
-export function candidateMaker(ws: Workspace, plan: Plan) {
+export const candidateMaker = (ws: Workspace, plan: Plan) => {
   const { mode, byId, rows, quality, characterId, profile, pool, slots, coverage } = ws
   const { b, locked, pvp, required, preferred, artifact, skip, input, equipped, fallback } = plan
   const namesFor = (gear: Candidate[], sockets: SocketChange[]) => {
@@ -41,20 +41,20 @@ export function candidateMaker(ws: Workspace, plan: Plan) {
   const need = required.filter((n) => artifactNames.has(normalize(n)))
   const eligibleArtifacts = pool.filter((a) => !artifact || a.itemId === key(artifact))
   const artifactFits = new Map<string, ReturnType<typeof chooseArtifact>>()
-  function artifactFor(school: string | undefined, weapons: Candidate[], effects: string) {
+  const artifactFor = (school: string | undefined, weapons: Candidate[], effects: string) => {
     const signature = JSON.stringify([school, weapons.map(key), effects])
     if (!artifactFits.has(signature))
       artifactFits.set(signature, chooseArtifact(eligibleArtifacts, school, weapons, pvp, effects, preferred, need))
     return artifactFits.get(signature)
   }
-  async function candidate(
+  const candidate = async (
     kit: Candidate[],
     sockets: SocketChange[],
     score: number,
     strategy?: Strategy,
     warnings: string[] = [],
     abilities: string[] = [],
-  ) {
+  ) => {
     const effective = [...kit, ...equipped.filter((r) => !kit.some((k) => k.slot === r.slot) && r.kind !== 'artifact')]
     const school = elementOf(effective.find((r) => r.kind === 'subclass')?.name)
     const weapons = effective.filter((r) => r.kind === 'weapon')

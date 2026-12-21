@@ -12,13 +12,13 @@ import { checkChange, socketKey } from './socketChecks.ts'
 // A single post-equip profile can contain every input for a piece. Use it
 // only when the exact instance, old plugs, previous writes and eligibility
 // agree. Otherwise leave the ordinary item lookup and conflict checks intact.
-function equippedDetails(
+const equippedDetails = (
   profile: GearProfile,
   characterId: string,
   id: string,
   changes: SocketChange[],
   journal?: Journal,
-): ItemDetails | undefined {
+): ItemDetails | undefined => {
   const op = journal?.data
   if (!op?.batchId || !op.lastWriteAt || !(Date.parse(profile.responseMintedTimestamp ?? '') > op.lastWriteAt)) return
   const row = profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.itemInstanceId === id)
@@ -40,7 +40,7 @@ function equippedDetails(
   return { item: { data: row }, sockets: { data: sockets }, instance: { data: instance }, reusablePlugs: { data: reusable } }
 }
 
-export async function planBuildSockets(
+export const planBuildSockets = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
@@ -48,7 +48,7 @@ export async function planBuildSockets(
   profile: GearProfile,
   plannedItems: string[] = [],
   journal?: Journal,
-) {
+) => {
   const target = requireCharacter(profile, characterId)
   // Use journaled acknowledgements only to prune scheduling work. Keep all
   // sockets on a partially finished item together for energy and eligibility.

@@ -63,7 +63,7 @@ const operations: Handler = (request, env) =>
     (days) => env.PLAYER_STATE.getByName(usageName).getUsage(days),
   )
 
-function interrupted(error: unknown, url: URL) {
+const interrupted = (error: unknown, url: URL) => {
   if (error instanceof AuthorizationError && error.redirectTo) return redirect(error.redirectTo)
   const known = error instanceof AuthorizationError || error instanceof BungieGrantExpired
   const siteSignIn = url.pathname === '/signin' || isSiteSignIn(url)
@@ -117,7 +117,7 @@ const routes: Record<string, Route> = {
   },
 }
 
-export async function browse(request: Request, env: Env) {
+export const browse = async (request: Request, env: Env) => {
   const url = new URL(request.url)
   const route = Object.hasOwn(routes, url.pathname) ? routes[url.pathname] : undefined
   if (!route || (route.when && !route.when(env))) return new Response('Not found', { status: HTTP_NOT_FOUND })

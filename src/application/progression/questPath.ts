@@ -8,7 +8,7 @@ import { type Page, character, matches, page } from './journey.ts'
 
 export const QUEST_SEARCH_LIMIT = 15
 
-export async function questPath(client: BungieClient, member: Membership, args: Page & { hash?: number }) {
+export const questPath = async (client: BungieClient, member: Membership, args: Page & { hash?: number }) => {
   const profile = await client.profile<Profile>(member, [
     Component.Characters,
     Component.CharacterInventories,

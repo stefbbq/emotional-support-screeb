@@ -56,7 +56,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
       }),
     )
   ).json()
-  async function login(options = {}) {
+  const login = async (options = {}) => {
     const verifier = randomBytes(32).toString('base64url')
     const params = new URLSearchParams({
       client_id,
@@ -107,7 +107,7 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
     return token
   }
 
-  async function rpc(token, method, params) {
+  const rpc = async (token, method, params) => {
     const res = await request(
       '/mcp',
       json(

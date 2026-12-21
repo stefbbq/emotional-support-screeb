@@ -14,7 +14,7 @@ type Totals = { calls: number; errors: number; players: number; ms: number }
 type Group = Totals & { name: string }
 
 const ready = new WeakSet<DurableObjectStorage>()
-function database(storage: DurableObjectStorage) {
+const database = (storage: DurableObjectStorage) => {
   const sql = storage.sql
   if (ready.has(storage)) return sql
   sql.exec(`CREATE TABLE IF NOT EXISTS usage (
@@ -26,7 +26,7 @@ function database(storage: DurableObjectStorage) {
   return sql
 }
 
-export async function recordCall(storage: DurableObjectStorage, actor: string, call: UsageCall, now: number) {
+export const recordCall = async (storage: DurableObjectStorage, actor: string, call: UsageCall, now: number) => {
   const sql = database(storage)
   const alarm = await storage.getAlarm()
   if (alarm === null) await storage.setAlarm((Math.floor(now / day) + 1) * day)
@@ -43,22 +43,22 @@ export async function recordCall(storage: DurableObjectStorage, actor: string, c
   )
 }
 
-export function forgetPlayer(storage: DurableObjectStorage, actor: string) {
+export const forgetPlayer = (storage: DurableObjectStorage, actor: string) => {
   database(storage).exec('DELETE FROM usage WHERE actor=?', actor)
 }
 
-export async function expireUsage(storage: DurableObjectStorage, now: number) {
+export const expireUsage = async (storage: DurableObjectStorage, now: number) => {
   const sql = database(storage)
   sql.exec('DELETE FROM usage WHERE day<?', utc(now - RETAINED_PAST_DAYS * day))
   if (sql.exec('SELECT 1 FROM usage LIMIT 1').toArray().length) await storage.setAlarm((Math.floor(now / day) + 1) * day)
 }
 
-export function usageReport(
+export const usageReport = (
   storage: DurableObjectStorage,
   secret: string,
   days: number,
   now: number,
-): UsageReport & { from: string; asOf: string } {
+): UsageReport & { from: string; asOf: string } => {
   const sql = database(storage)
   const from = utc(now - (days - 1) * day)
   const fields = 'coalesce(sum(calls),0) calls, coalesce(sum(errors),0) errors, count(distinct actor) players, coalesce(sum(ms),0) ms'

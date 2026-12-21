@@ -24,14 +24,14 @@ export type BuildSelection = {
   itemIds?: string[]
   sockets?: SocketChange[]
 }
-export async function checkEquipped(
+export const checkEquipped = async (
   client: BungieClient,
   membership: Membership,
   profile: GearProfile,
   characterId: string,
   expected: BuildSelection,
   afterWrite?: number,
-) {
+) => {
   requireCharacter(profile, characterId)
   const items = profile.characterEquipment?.data?.[characterId]?.items
   if (!items) throw new Error('Bungie did not report the equipped gear.')
@@ -75,7 +75,7 @@ export async function checkEquipped(
   }
 }
 
-export async function saveBuild(
+export const saveBuild = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
@@ -84,7 +84,7 @@ export async function saveBuild(
   expected: BuildSelection | undefined,
   journal: Journal,
   initial?: GearProfile,
-) {
+) => {
   if (journal.data.writes.save) return { ...(await verifyLoadout(client, membership, journal)), verification: undefined }
   // For a build already active, use the same component set for the
   // final guard. A separately cached, older response cannot authorize a save.

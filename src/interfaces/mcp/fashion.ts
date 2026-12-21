@@ -11,7 +11,7 @@ import type { ToolContext } from './tools.ts'
 import { toolResult } from './result.ts'
 import { characterId, hash, id, membershipId, page, textFilter } from './schemas.ts'
 
-export function registerFashion(client: BungieClient, state: ToolContext, canWrite: boolean) {
+export const registerFashion = (client: BungieClient, state: ToolContext, canWrite: boolean) => {
   const name = z.string().trim().min(1).max(limits.outfitName).optional()
   const piece = z.object({ shader: hash.optional(), ornament: hash.optional() }).strict()
   const fashionLoadout = handler(

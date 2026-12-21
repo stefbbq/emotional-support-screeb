@@ -19,7 +19,7 @@ test('the index includes all requirements of every supported title, including me
   assert.ok(titles.length)
   for (const [name, , children] of titles) for (const hash of children) assert.ok(data.records[hash], `${name} missing requirement ${hash}`)
 })
-function demo() {
+const demo = () => {
   const profile = {
     characters: { data: { 1: character } },
     characterEquipment: { data: { 1: { items: [] } } },

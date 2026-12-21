@@ -16,7 +16,7 @@ import { toolResult } from './result.ts'
 
 const MILESTONE_ACTIVITIES = 2
 
-export function registerProgress(client: BungieClient, review: boolean) {
+export const registerProgress = (client: BungieClient, review: boolean) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const sample = review ? demoJournal : undefined
   const getNextSteps = handler(

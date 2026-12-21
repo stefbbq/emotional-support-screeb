@@ -13,7 +13,7 @@ export const MIN_OVERLAP_NAME = 5
 
 export const urgency = ['claim', 'incomplete', 'unknown']
 
-export async function weekly(client: BungieClient, member: Membership, args: Page, sample?: Catalog) {
+export const weekly = async (client: BungieClient, member: Membership, args: Page, sample?: Catalog) => {
   const [profile, rotation, version] = await Promise.all([
     client.profile<Profile>(member, [
       Component.Profiles,

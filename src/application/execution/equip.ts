@@ -30,14 +30,14 @@ type EquipmentResult = {
 }
 // One preflight for the entire approved sequence. The planner accounts for
 // peak vault occupancy and the temporary hop between two characters.
-async function preflight(
+const preflight = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
   selected: Incoming[],
   steps: Step[],
   journal: Journal,
-) {
+) => {
   const op = journal.data
   if (
     (!op.batchId && !op.makeRoom) ||
@@ -72,7 +72,7 @@ async function preflight(
     return 'Inventory changed before vaulting. Review the new moves.'
 }
 
-export async function equipBuild(
+export const equipBuild = async (
   client: BungieClient,
   membership: Membership,
   characterId: string,
@@ -82,7 +82,7 @@ export async function equipBuild(
   journal?: Journal,
   planning?: SpacePreferences,
   transferOnly = false,
-): Promise<EquipmentResult> {
+): Promise<EquipmentResult> => {
   const profile =
     snapshot ??
     (await client.profile<GearProfile>(
@@ -228,14 +228,14 @@ export async function equipBuild(
   }
 }
 
-export function transfer(
+export const transfer = (
   client: BungieClient,
   membership: Membership,
   item: Pick<OwnedItem, 'itemHash' | 'itemInstanceId'>,
   characterId: string,
   toVault: boolean,
   journal?: Journal,
-) {
+) => {
   return dispatch(client, journal, (toVault ? 'vault:' : 'transfer:') + item.itemInstanceId, {
     path: actions.transfer,
     body: {

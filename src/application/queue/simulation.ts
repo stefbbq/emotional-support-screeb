@@ -26,7 +26,7 @@ const RETRY_GROWTH = 3
 
 const MAX_INLINE_RETRY_MS = 3_000
 
-export async function measure<T>(timing: Timings, stage: string, run: () => Promise<T>) {
+export const measure = async <T>(timing: Timings, stage: string, run: () => Promise<T>) => {
   const start = Date.now()
   const metric: Timings[string] = (timing[stage] ??= { calls: 0, ms: 0, errors: 0 })
   metric.calls++
@@ -42,12 +42,12 @@ export async function measure<T>(timing: Timings, stage: string, run: () => Prom
 }
 
 // Time actual requests without recording credentials, paths, item IDs or payloads.
-export function timedClient(
+export const timedClient = (
   base: BungieClient,
   timing: Timings,
   success?: (key: string, mintedAt?: string, stale?: boolean) => void,
   staleAttempt = 0,
-) {
+) => {
   // Each execution slice uses one definition per hash. A failed or absent
   // response cannot poison the next lookup, even in the same slice.
   const definitions = new Map<string, Promise<Definition | undefined>>()
@@ -128,13 +128,13 @@ export function timedClient(
   })
 }
 
-export async function requiredDefinitions(client: BungieClient, hashes: number[], full = new Set<number>()) {
+export const requiredDefinitions = async (client: BungieClient, hashes: number[], full = new Set<number>()) => {
   // Compact gear rows prove slot, class and equip limit only. Never use a
   // compact row to infer socket choices, unlocks or transfer eligibility.
   const bundled = (await client.catalogVersion?.()) === catalogVersion
   const pending = [...new Set(hashes)]
   const definitions = new Map<number, Definition>()
-  async function worker() {
+  const worker = async () => {
     while (pending.length) {
       const hash = pending.pop()!
       const local = bundled && !full.has(hash) && catalogDefinition(hash)
@@ -167,7 +167,7 @@ export async function requiredDefinitions(client: BungieClient, hashes: number[]
 }
 
 // Only this preview owns the mutable simulation. Never expose the source snapshot.
-export function simulation(base: BungieClient, snapshot: GearProfile, definitions: Map<number, Definition>) {
+export const simulation = (base: BungieClient, snapshot: GearProfile, definitions: Map<number, Definition>) => {
   const items = new Map<string, Promise<ItemDetails>>()
   const client = composeClient(base, {
     transferDefinition: (hash) => base.definition(itemDefinition, hash),
@@ -195,7 +195,7 @@ export function simulation(base: BungieClient, snapshot: GearProfile, definition
       return base.request<T>(path, body, auth)
     },
   })
-  async function advance(member: Membership, op: Operation) {
+  const advance = async (member: Membership, op: Operation) => {
     const { characterId, itemIds, sockets, slot } = op.selection
     const profile = snapshot
     const inventory = profile.characterInventories!.data![characterId].items

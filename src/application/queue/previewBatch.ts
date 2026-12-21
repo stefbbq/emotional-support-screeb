@@ -24,7 +24,7 @@ import { BATCH_TTL_MS, BATCH_VERSION, type Batch, type BatchInput, PreviewBlocke
 
 export const MAX_ERROR_DETAIL = 900
 
-export async function previewBatch(
+export const previewBatch = async (
   base: BungieClient,
   member: Membership,
   characterId: string,
@@ -34,7 +34,7 @@ export async function previewBatch(
   keep: string[] = [],
   runtime = { now: Date.now, id: () => crypto.randomUUID() },
   nextBuilds: BatchInput[] = [],
-) {
+) => {
   const explicit = validateDestinations(builds)
   const boundary = builds.length
   if (nextBuilds.length) {

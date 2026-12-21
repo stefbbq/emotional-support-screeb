@@ -5,7 +5,7 @@ import { type Character, type GearProfile, type Plug, itemDefinition } from '../
 // Subclasses and each adventure's rewards are listed in classType order (Titan, Hunter, Warlock).
 const { subclasses, adventures } = prismatic
 
-async function unlockStatus(client: BungieClient, plug?: Plug) {
+const unlockStatus = async (client: BungieClient, plug?: Plug) => {
   if (plug?.canInsert === true) return 'unlocked'
   if (plug?.canInsert !== false || !plug.insertFailIndexes?.length) return 'unknown'
   // A socket can be blocked by the current build. Only an explicit unlock rule counts.
@@ -13,7 +13,7 @@ async function unlockStatus(client: BungieClient, plug?: Plug) {
   return plug.insertFailIndexes.some((i) => /not yet unlocked/i.test(rules?.[i]?.failureMessage ?? '')) ? 'locked' : 'unknown'
 }
 
-export async function prismaticProgress(client: BungieClient, profile: GearProfile, character: Character, aspectsOnly: boolean) {
+export const prismaticProgress = async (client: BungieClient, profile: GearProfile, character: Character, aspectsOnly: boolean) => {
   const { characterId, classType } = character
   const equipped = profile.characterEquipment?.data?.[characterId]?.items
   const inventory = profile.characterInventories?.data?.[characterId]?.items

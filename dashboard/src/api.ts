@@ -12,7 +12,7 @@ export class AccessDenied extends Error {
   }
 }
 
-async function read<T>(path: string, cancel?: AbortSignal) {
+const read = async <T>(path: string, cancel?: AbortSignal) => {
   const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   const response = await fetch(path, { cache: 'no-store', signal: cancel ? AbortSignal.any([cancel, timeout]) : timeout })
   if (response.status === HTTP_UNAUTHORIZED || response.status === HTTP_FORBIDDEN)
@@ -21,7 +21,7 @@ async function read<T>(path: string, cancel?: AbortSignal) {
   return (await response.json()) as T
 }
 
-export async function queueFeed() {
+export const queueFeed = async () => {
   const feed = await read<QueueFeed>(opsPaths.queue)
   if (!feed.days?.length) throw Error('Reports unavailable')
   return feed

@@ -13,7 +13,7 @@ export type GearPlan = { itemIds: string[]; replacements: Swap[]; substitutions:
 
 // Every choice is pinned to an instance before the first mutation. Never
 // substitute an explicitly selected piece, even for another roll of that item.
-export async function completeGear(
+export const completeGear = async (
   client: BungieClient,
   profile: GearProfile,
   target: string,
@@ -21,7 +21,7 @@ export async function completeGear(
   inherited: string[] = [],
   exclude = new Set<string>(),
   explicit: Swap[] = [],
-): Promise<GearPlan> {
+): Promise<GearPlan> => {
   const owned = listOwned(profile)
   const excluded = new Set([...exclude, ...requested, ...inherited, ...explicit.map((s) => s.replacementId)])
   const bundled = (await client.catalogVersion?.()) === catalogVersion
@@ -32,7 +32,7 @@ export async function completeGear(
   }
   const definition = (id: string) => (owned.has(id) ? resolve(owned.get(id)!.itemHash) : undefined)
   const power = (id: string) => profile.itemComponents?.instances?.data?.[id]?.primaryStat?.value ?? 0
-  async function alternative(owner: string, bucket: number, destination: boolean) {
+  const alternative = async (owner: string, bucket: number, destination: boolean) => {
     const cls = requireCharacter(profile, owner).classType
     const candidates = [...owned.values()].filter((i) => {
       if (excluded.has(i.itemInstanceId)) return false

@@ -13,7 +13,7 @@ const stages = [
   'InsertSocketPlugFree',
   'SnapshotLoadout',
 ] as const
-function operations() {
+const operations = () => {
   return Object.fromEntries(stages.map((k) => [k, { calls: 0, ms: 0, errors: 0 }])) as Record<
     (typeof stages)[number],
     { calls: number; ms: number; errors: number }
@@ -21,7 +21,7 @@ function operations() {
 }
 const fields = ['calls', 'ms', 'errors'] as const
 // One attempt per start/resume. Capture a baseline because entries survive resumes.
-export function counters(b: Batch) {
+export const counters = (b: Batch) => {
   const timing = operations()
   for (const e of b.entries) for (const k of stages) for (const field of fields) timing[k][field] += e.timing[k]?.[field] ?? 0
   return {
@@ -37,7 +37,7 @@ export function counters(b: Batch) {
   }
 }
 
-function category(e: BatchEntry | undefined, reason = '') {
+const category = (e: BatchEntry | undefined, reason = '') => {
   if (e?.proposedMoves?.length || /1642|no room|inventory is full|capacity/i.test(reason)) return 'capacity'
   if (e?.profileFailure) return 'profile'
   if (e?.freshness || /stale|older copy|conflicting|converged/i.test(reason)) return 'freshness'
@@ -52,7 +52,7 @@ function category(e: BatchEntry | undefined, reason = '') {
 // Upper bound of each histogram bucket, in seconds.
 const bounds = tuning.histogramSeconds
 const bucket = (ms: number) => bounds.findIndex((n) => ms <= n * SECOND_MS)
-export function emptyMetrics() {
+export const emptyMetrics = () => {
   return {
     timing: operations(),
     runs: { completed: 0, paused: 0, cancelled: 0, blocked: 0 },
@@ -66,7 +66,7 @@ export function emptyMetrics() {
 }
 export type QueueMetrics = ReturnType<typeof emptyMetrics>
 
-export function attemptMetrics(b: Batch) {
+export const attemptMetrics = (b: Batch) => {
   const row = emptyMetrics()
   if (b.status === 'running' || b.status === 'preview') return row
   row.runs[b.status]++
@@ -93,11 +93,11 @@ export function attemptMetrics(b: Batch) {
 }
 
 // Merge only known numeric fields, never payloads, reasons or identifiers.
-export function mergeMetrics(a: QueueMetrics, b: QueueMetrics) {
+export const mergeMetrics = (a: QueueMetrics, b: QueueMetrics) => {
   const out = emptyMetrics()
   const sum = (x: number, y: number) => [x, y].reduce((n, v) => n + (Number.isSafeInteger(v) && v >= 0 ? v : 0), 0)
   for (const key of ['confirmed', 'retries', 'stale'] as const) out[key] = sum(a[key], b[key])
-  function merge<T extends Record<string, number> | number[]>(result: T, left: T, right: T) {
+  const merge = <T extends Record<string, number> | number[]>(result: T, left: T, right: T) => {
     for (const key of Object.keys(result)) {
       const values = result as Record<string, number>
       values[key] = sum((left as Record<string, number>)[key], (right as Record<string, number>)[key])
@@ -111,7 +111,7 @@ export function mergeMetrics(a: QueueMetrics, b: QueueMetrics) {
   return out
 }
 
-export function report(row: QueueMetrics) {
+export const report = (row: QueueMetrics) => {
   const attempts = Object.values(row.runs).reduce((a, b) => a + b, 0)
   return { attempts, completionRate: attempts ? row.runs.completed / attempts : null, upperBoundsSeconds: bounds, ...row }
 }

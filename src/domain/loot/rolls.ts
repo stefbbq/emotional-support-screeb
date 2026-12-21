@@ -10,7 +10,7 @@ const MIN_MATCHED_SOCKETS = 2
 
 const byItem: Record<string, string[]> = wishlist.rows
 export const wishlistSource = `https://github.com/48klocs/dim-wish-list-sources/blob/${wishlist.revision}/voltron.txt`
-export function ownedPlugs(profile: GearProfile, id: string) {
+export const ownedPlugs = (profile: GearProfile, id: string) => {
   const slots = profile.itemComponents?.sockets?.data?.[id]?.sockets
   const reusable = profile.itemComponents?.reusablePlugs?.data?.[id]?.plugs
   const result: { index: number; hash: number; active: boolean }[] = []
@@ -25,7 +25,7 @@ export function ownedPlugs(profile: GearProfile, id: string) {
   return { plugs: result, hasSockets: !!slots?.length, hasAlternates: !!reusable }
 }
 
-export function wishlistMatch(itemHash: number, plugs: ReturnType<typeof ownedPlugs>['plugs'], mode?: string) {
+export const wishlistMatch = (itemHash: number, plugs: ReturnType<typeof ownedPlugs>['plugs'], mode?: string) => {
   const row = byItem[itemHash]
   if (!row) return
   const [dictionary, combinations] = row
@@ -55,7 +55,7 @@ export function wishlistMatch(itemHash: number, plugs: ReturnType<typeof ownedPl
   return best ?? null
 }
 
-export function savedSlots(profile: GearProfile) {
+export const savedSlots = (profile: GearProfile) => {
   const uses = new Map<string, { characterId: string; slot: number }[]>()
   const loadouts = profile.characterLoadouts?.data
   for (const [characterId, entries] of Object.entries(loadouts ?? {})) {

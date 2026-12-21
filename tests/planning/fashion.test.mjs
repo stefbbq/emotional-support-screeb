@@ -8,7 +8,7 @@ const shader = 2653012761,
   leather = 1335424935,
   ornament = 2014814167,
   empty = 702981643
-function fixture() {
+const fixture = () => {
   const piece = { itemInstanceId: '100', itemHash: 500, bucketHash: 3448274439 }
   const vault = { ...piece, itemInstanceId: '101', bucketHash: 138197802 }
   const socket = { plugHash: leather, isEnabled: true, isVisible: true }

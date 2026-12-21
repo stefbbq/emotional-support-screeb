@@ -8,7 +8,7 @@ import { receipt } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
 import { equipCarried, equipSelection } from '../../src/application/execution/direct.ts'
 
-function fixture(t) {
+const fixture = (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })
   const data = account({ veteran: true })
   const { state, definitions, add } = data

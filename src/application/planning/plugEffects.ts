@@ -10,13 +10,13 @@ const MAX_PLUG_LOOKUPS = 20
 
 export type PlugChoices = Awaited<ReturnType<typeof plugChoices>>
 
-export async function plugChoices(
+export const plugChoices = async (
   client: BungieClient,
   def: Parameters<typeof socketChoices>[1] | undefined,
   item: ItemDetails,
   profile: GearProfile,
   characterId: string,
-) {
+) => {
   const subSockets = item.sockets?.data?.sockets ?? []
   const available = await Promise.all(
     subSockets.map(async (s, index) => {
@@ -30,14 +30,14 @@ export async function plugChoices(
   return { subSockets, available }
 }
 
-export async function plugEffects(
+export const plugEffects = async (
   client: BungieClient,
   args: Request,
   rows: Candidate[],
   coverage: Scene['coverage'],
   profile: GearProfile,
   available: PlugChoices['available'],
-) {
+) => {
   const profileSockets = profile.itemComponents?.sockets?.data ?? {}
   const fallback = new Map<number, Effect>()
   const effect = (hash: number) => catalogPlug(hash) ?? fallback.get(hash)
@@ -71,9 +71,9 @@ export async function plugEffects(
   return effect
 }
 
-export function activeEffects(rows: Candidate[], profile: GearProfile, effect: Scene['effect']) {
+export const activeEffects = (rows: Candidate[], profile: GearProfile, effect: Scene['effect']) => {
   const profileSockets = profile.itemComponents?.sockets?.data ?? {}
-  function effects(r: Candidate) {
+  const effects = (r: Candidate) => {
     const list = profileSockets[r.itemId!]?.sockets ?? []
     const hashes = list.flatMap((s) => (s.isEnabled !== false && s.plugHash ? [s.plugHash] : []))
     if (r.intrinsicHash && exotic(r)) hashes.push(r.intrinsicHash)

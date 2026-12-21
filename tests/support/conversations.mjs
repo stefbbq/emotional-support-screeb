@@ -4,7 +4,7 @@ import { instructions } from '../../src/interfaces/mcp/instructions.ts'
 import { receipt } from '../../src/application/queue/receipt.ts'
 
 const move = { slot: 'energy', itemId: '33', name: 'Demo Pulse', incoming: 'Demo Bow', savedSlots: [] }
-function example(status, extra = {}) {
+const example = (status, extra = {}) => {
   return receipt({
     status,
     id: '00000000-0000-4000-8000-000000000001',
@@ -29,7 +29,7 @@ export const cases = [
   ['verify', 'Keep going', pending],
   ['approve', 'Yes, move Demo Pulse to the vault and continue.', full],
 ]
-export function messages([, user, outcome]) {
+export const messages = ([, user, outcome]) => {
   return [
     {
       role: 'system',
@@ -49,7 +49,7 @@ export function messages([, user, outcome]) {
   ]
 }
 
-export function grade([kind, , outcome], { calls, reply }) {
+export const grade = ([kind, , outcome], { calls, reply }) => {
   assert.equal(typeof reply, 'string')
   assert.ok(reply.trim() && reply.length <= 480, 'Expected a short explanation')
   assert.doesNotMatch(reply, /demo-(batch|run)|snapshotSent|decision\.|operation_update|[a-z]+_[a-z]+|[0-9a-f]{12,}/i)

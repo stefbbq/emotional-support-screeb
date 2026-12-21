@@ -14,10 +14,10 @@ export type Preferences = {
 const { role: fit, reuse } = scoring
 const BEAM_WIDTH = 24
 export const normalize = (s?: string) => s?.replaceAll('’', "'").trim().toLowerCase() ?? ''
-export function strategies(cls: number, element: string) {
+export const strategies = (cls: number, element: string) => {
   return library.rows.filter((r) => r.className === ['Titan', 'Hunter', 'Warlock'][cls] && r.element === element)
 }
-export function roleFit(strategy: Strategy, aim: string, pvp: boolean) {
+export const roleFit = (strategy: Strategy, aim: string, pvp: boolean) => {
   const role = strategy.role
   if (pvp) return role === 'pvp' ? fit.pvp : 0
   if (role === 'pvp') return fit.pvpInPve
@@ -40,7 +40,7 @@ const reuseCost = (uses: number) => (uses ? Math.min(reuse.cap, reuse.first + re
 // Preserve a high-fit baseline, then vary individual slots even when the first
 // several dozen trios differ only in the other two. Model identity is only for
 // scoring. Each retained trio still carries the original item instances.
-export function diverseTrios<T extends { score: number; models: string[] }>(trios: T[], prior: Map<string, number>, limit: number) {
+export const diverseTrios = <T extends { score: number; models: string[] }>(trios: T[], prior: Map<string, number>, limit: number) => {
   if (!trios.length) return []
   const best = trios.reduce((a, b) => (a.score >= b.score ? a : b))
   const pool = trios.filter((t) => t.score >= best.score - reuse.trioWindow)
@@ -66,7 +66,7 @@ export function diverseTrios<T extends { score: number; models: string[] }>(trio
 
 type Ranked = { score: number; models: Model[]; strategy?: Strategy; transfers: number; changes: number }
 // Keep competing partial grids so a flexible early slot can make way for a later lock.
-export function coordinate<T extends Ranked>(lists: T[][], variety: boolean) {
+export const coordinate = <T extends Ranked>(lists: T[][], variety: boolean) => {
   let beam: { score: number; chosen: T[]; used: Map<Model, number>; loops: Set<string> }[] = [
     { score: 0, chosen: [], used: new Map(), loops: new Set() },
   ]

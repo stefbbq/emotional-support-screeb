@@ -12,12 +12,12 @@ import type { Args, Entry, Handlers, Shape } from './toolEntries.ts'
 import { output, reply } from './toolReplies.ts'
 
 // Application handlers own validation of their specific projections, defaults and limits.
-export function handler<S extends Shape>(shape: S, run: (input: z.output<z.ZodObject<S>>) => Promise<Result>) {
+export const handler = <S extends Shape>(shape: S, run: (input: z.output<z.ZodObject<S>>) => Promise<Result>) => {
   const schema = z.object(shape)
   return { shape, run: (input: Args) => run(schema.parse(input)) }
 }
 
-export function publishCatalog(h: Handlers, resource: string, canWrite: boolean, review: boolean) {
+export const publishCatalog = (h: Handlers, resource: string, canWrite: boolean, review: boolean) => {
   const server = new McpServer(
     {
       name: 'emotional-support-screeb',
@@ -30,14 +30,14 @@ export function publishCatalog(h: Handlers, resource: string, canWrite: boolean,
     { instructions: (review ? 'Reviewer sandbox. Label sample data and changes as simulated. ' : '') + instructions },
   )
   const entries = new Map<Tool, Entry>()
-  function add<S extends Shape>(
+  const add = <S extends Shape>(
     name: Tool,
     title: string,
     description: string,
     effect: Entry['effect'],
     shape: S,
     run: (input: z.output<z.ZodObject<S>>) => Promise<Result>,
-  ) {
+  ) => {
     if (!canWrite && (effect === 'gear' || effect === 'queue')) return
     const schema = z.strictObject(shape)
     entries.set(name, { title, description, effect, schema, run: (args) => run(schema.parse(args)) })

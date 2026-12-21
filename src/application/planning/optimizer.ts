@@ -41,7 +41,7 @@ const named = (points: number[]) => Object.fromEntries(stats.map((s, i) => [s, p
 
 // Compare the proposed piece against the actual equipped roll for the same
 // slot. Count a legacy piece as an opportunity only if the goal improves.
-export function armorTradeoffs(profile: GearProfile, characterId: string, picks: Candidate[], priorities: string[], sample = false) {
+export const armorTradeoffs = (profile: GearProfile, characterId: string, picks: Candidate[], priorities: string[], sample = false) => {
   const worn = profile.characterEquipment?.data?.[characterId]?.items ?? []
   const describe = (id: string) =>
     energyReport(profile.itemComponents?.instances?.data?.[id]?.energy, profile.itemComponents?.sockets?.data?.[id]?.sockets, [])
@@ -78,14 +78,14 @@ export function armorTradeoffs(profile: GearProfile, characterId: string, picks:
 
 type Pick = { row: Candidate; points: number[]; set?: string; change?: SocketChange; energyAfter?: number }
 type State = { picks: Pick[]; points: number[]; exotic: boolean; penalty: number; score: number; count: number }
-export function solveArmor(
+export const solveArmor = (
   rows: Candidate[],
   profile: GearProfile,
   args: Goals,
   fragmentHashes: number[],
   sample = false,
   characterId?: string,
-) {
+) => {
   const pin = new Set(args.retain),
     omit = new Set(args.exclude)
   const armor = rows.filter(
@@ -276,7 +276,7 @@ export function solveArmor(
   }
 }
 
-export async function optimizeArmor(client: BungieClient, member: Membership, args: Goals & { characterId: string }) {
+export const optimizeArmor = async (client: BungieClient, member: Membership, args: Goals & { characterId: string }) => {
   const profile = await client.profile<GearProfile>(member, [
     ...inventoryComponents,
     Component.ItemInstances,

@@ -8,7 +8,7 @@ const LEGENDARY_TIER_TYPE = 5
 const ARMOR_ITEM_TYPE = 2
 const UNKNOWN_CLASS_TYPE = 3
 
-export function equipLimit(definition?: Definition) {
+export const equipLimit = (definition?: Definition) => {
   const block = definition?.equippingBlock
   if (block?.uniqueLabelHash && block.uniqueLabelHash !== NO_UNIQUE_LABEL_HASH) return String(block.uniqueLabelHash)
   if (block?.uniqueLabel) return block.uniqueLabel
@@ -16,7 +16,7 @@ export function equipLimit(definition?: Definition) {
     return definition.itemType === ARMOR_ITEM_TYPE ? '761097285' : '4017842899'
 }
 
-export function isSpare(definition: Definition | undefined, cls: number) {
+export const isSpare = (definition: Definition | undefined, cls: number) => {
   const tier = definition?.inventory
   return (
     !!definition &&
@@ -26,10 +26,10 @@ export function isSpare(definition: Definition | undefined, cls: number) {
   )
 }
 
-export function releaseOrder(
+export const releaseOrder = (
   current: { item: Item; definition?: Definition }[],
   selection: { item: OwnedItem; slot: string; definition: Definition }[],
-) {
+) => {
   return current.flatMap(({ item, definition }) => {
     const slot = gearSlots[item.bucketHash]
     const replacement = selection.find((p) => p.slot === slot)

@@ -4,12 +4,12 @@ export const buckets = [1498876634, 2465295065, 953998645, 3448274439, 355191858
 export const vault = 138197802
 export const empty = () => ({ nameHash: 0, colorHash: 0, iconHash: 0, items: [] })
 
-export function account({ veteran = false, full = false, occupied = [] } = {}) {
+export const account = ({ veteran = false, full = false, occupied = [] } = {}) => {
   const definitions = new Map(),
     details = {}
   const state = { characters: {}, worn: {}, carried: {}, vault: [], slots: {}, plugs: {} }
   let serial = 1000
-  function add(slot, list, hash = 10000 + slot, cls = 3) {
+  const add = (slot, list, hash = 10000 + slot, cls = 3) => {
     const id = String(++serial),
       armor = slot >= 3 && slot < 8
     const item = { itemInstanceId: id, itemHash: hash, bucketHash: list === state.vault ? vault : buckets[slot] }
@@ -80,7 +80,7 @@ export function account({ veteran = false, full = false, occupied = [] } = {}) {
 
 // All twenty slots share five armor pieces. Each alternation rewrites 20 mods.
 // Each weapon has the same hash but a distinct instance.
-export function gridAccount() {
+export const gridAccount = () => {
   const a = account({ occupied: [16] })
   while (a.targets.length < 20) a.targets.push(a.add(0, a.state.vault))
   const armor = a.state.worn['1'].slice(3, 8).map((i) => i.itemInstanceId)

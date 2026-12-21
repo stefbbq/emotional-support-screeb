@@ -16,7 +16,7 @@ type Inventory = {
 }
 const postmaster = '1014'
 const snapshot = (state: Inventory): Snapshot => Object.fromEntries(state.equipped.map((id) => [id, [...state.sockets[id]]]))
-function initialState(fullSlots: boolean): Inventory {
+const initialState = (fullSlots: boolean): Inventory => {
   const state: Inventory = {
     equipped: ['1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009'],
     carried: ['1010'],
@@ -28,7 +28,7 @@ function initialState(fullSlots: boolean): Inventory {
   return state
 }
 
-function details(state: Inventory, id: string): ItemDetails {
+const details = (state: Inventory, id: string): ItemDetails => {
   const row = gear[id]
   if (!row) throw new Error('Item not found in this sample inventory.')
   const armor = !row.damage && row.power > 0
@@ -53,7 +53,7 @@ function details(state: Inventory, id: string): ItemDetails {
   }
 }
 
-function profile(state: Inventory, started: number): Profile {
+const profile = (state: Inventory, started: number): Profile => {
   const rows = Object.keys(gear).map((id) => ({ id, item: details(state, id) }))
   const items = (ids: string[]) => ({ items: ids.map((id) => details(state, id).item!.data!) })
   const goal = (objectiveHash: number, progress: number, completionValue: number) => ({
@@ -115,14 +115,14 @@ function profile(state: Inventory, started: number): Profile {
   }
 }
 
-function move(from: string[], to: string[], id: string) {
+const move = (from: string[], to: string[], id: string) => {
   const index = from.indexOf(id)
   if (index < 0) throw new Error('Item unavailable in that demo location.')
   from.splice(index, 1)
   to.push(id)
 }
 
-function equip(state: Inventory, ids: string[]) {
+const equip = (state: Inventory, ids: string[]) => {
   const slots = new Set<number>()
   for (const id of ids) {
     const bucket = gear[id]?.bucket
@@ -136,7 +136,7 @@ function equip(state: Inventory, ids: string[]) {
   return { equipResults: ids.map((itemInstanceId) => ({ itemInstanceId, equipStatus: 1 })) }
 }
 
-function apply(state: Inventory, path: string, body: { characterId?: string }) {
+const apply = (state: Inventory, path: string, body: { characterId?: string }) => {
   if (body.characterId !== warlock) throw new Error('Unknown demo character.')
   const write = asWrite(path, body)
   switch (write?.path) {

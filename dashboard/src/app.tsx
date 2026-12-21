@@ -13,7 +13,7 @@ import { Usage } from './pages/Usage'
 
 const REFRESH_INTERVAL_MS = 120_000
 
-export default function App() {
+const App = () => {
   const [place, go] = createPlace()
   const [feed, setFeed] = createSignal<Feed>()
   const [status, setStatus] = createSignal<'loading' | 'ready' | 'error' | Access>('loading')
@@ -29,7 +29,7 @@ export default function App() {
     setFeed(undefined)
     setStatus(access)
   }
-  async function refresh() {
+  const refresh = async () => {
     if (busy() || sampling()) return
     setBusy(true)
     try {
@@ -173,3 +173,5 @@ export default function App() {
     </>
   )
 }
+
+export default App

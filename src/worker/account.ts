@@ -4,7 +4,7 @@ import { accountPage, noticePage, redirect } from '../interfaces/http/site.ts'
 import type { Env } from './env.ts'
 
 // The router only sends GET and POST here.
-export async function manageData(request: Request, env: Env) {
+export const manageData = async (request: Request, env: Env) => {
   const account = await readSiteAccount(request, env)
   if (!account) return redirect('/')
   const player = env.PLAYER_STATE.getByName(account.userId)
@@ -40,7 +40,7 @@ export async function manageData(request: Request, env: Env) {
   )
 }
 
-export function deletionUnconfirmed() {
+export const deletionUnconfirmed = () => {
   return noticePage(
     'Couldn’t confirm deletion',
     'Some changes may have completed. Sign in again, open Manage Screeb data and retry.',

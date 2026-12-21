@@ -81,6 +81,6 @@ export type Ended = {
 
 export type StepResult = Preview | Waiting | Advanced | Ended
 
-export function isWaiting(result: StepResult): result is Waiting {
+export const isWaiting = (result: StepResult): result is Waiting => {
   return result.status === 'continue' && result.waitingForReadback === true
 }

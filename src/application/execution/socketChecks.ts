@@ -17,7 +17,7 @@ import type { Journal } from './operations.ts'
 const MAX_ALTERNATIVES = 4
 const configurable: readonly number[] = [ItemType.Armor, ItemType.Weapon, ItemType.Subclass]
 
-export function socketKey(change: SocketChange) {
+export const socketKey = (change: SocketChange) => {
   return `socket:${change.itemId}:${change.socketIndex}`
 }
 
@@ -40,7 +40,7 @@ type Plug = SocketCheck & { change: SocketChange; item: ItemDetails; definition:
 
 const refuse = <T extends object>(problem: T) => ({ kind: 'problem' as const, problem })
 
-async function subclassProblem(p: Plug) {
+const subclassProblem = async (p: Plug) => {
   const { client, profile, characterId, changes, change, item, definition, name, socket, choice } = p
   const row = { item, definition }
   const plug = catalogPlug(change.plugHash)
@@ -97,7 +97,7 @@ async function subclassProblem(p: Plug) {
   return undefined
 }
 
-async function artifactProblem(p: Plug) {
+const artifactProblem = async (p: Plug) => {
   const { client, profile, characterId, changes, plannedItems, change, item, definition, name, socket, choice } = p
   const row = { item, definition }
   const plug = await client.definition(itemDefinition, change.plugHash)
@@ -128,7 +128,7 @@ async function artifactProblem(p: Plug) {
   return undefined
 }
 
-export async function checkChange(p: SocketCheck, change: SocketChange) {
+export const checkChange = async (p: SocketCheck, change: SocketChange) => {
   const { client, profile, characterId, history, target, loaded } = p
   const row = loaded.get(change.itemId)
   const name = row?.definition?.displayProperties?.name

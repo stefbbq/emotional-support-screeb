@@ -11,7 +11,7 @@ const manifest = JSON.parse(read('plugins/chatgpt/plugin.json'))
 const connection = JSON.parse(read('plugins/chatgpt/mcp.json')).mcpServers.screeb
 const listing = manifest.extensions['com.openai']
 
-function unzip(archive) {
+const unzip = (archive) => {
   const end = archive.length - 22,
     files = {}
   assert.equal(archive.readUInt32LE(end), 0x06054b50)

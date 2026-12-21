@@ -16,7 +16,7 @@ const DIRECT_SOCKET_WRITES = 20
 const QUEUED_SOCKET_WRITES = 3
 
 // Names the first socket that cannot be changed and why, for the player.
-export function socketProblem(prepared: Awaited<ReturnType<typeof planBuildSockets>>) {
+export const socketProblem = (prepared: Awaited<ReturnType<typeof planBuildSockets>>) => {
   const p = prepared.problems[0]
   const denied = prepared.plan.find((c) => !c.alreadyInstalled && c.canInsert === false)
   const issue = p ?? denied
@@ -27,11 +27,11 @@ export function socketProblem(prepared: Awaited<ReturnType<typeof planBuildSocke
   return `${name + position + (plug ? ` (${plug})` : '')}. ${p?.reason ?? 'Bungie reports this option is blocked.'}`
 }
 
-export function checkSocketSources(
+export const checkSocketSources = (
   run: Run,
   prepared: Awaited<ReturnType<typeof planBuildSockets>>,
   live: GearProfile,
-): StepResult | undefined {
+): StepResult | undefined => {
   const { journal, writes, waiting, blocked } = run
   const previous = journal.data.previousPlugs
   if (!previous) return
@@ -54,12 +54,12 @@ export function checkSocketSources(
   }
 }
 
-export async function finishSockets(
+export const finishSockets = async (
   run: Run,
   prepared: Awaited<ReturnType<typeof planBuildSockets>>,
   profile: GearProfile,
   needsEquip: boolean,
-): Promise<StepResult> {
+): Promise<StepResult> => {
   const { client, membership, characterId, journal, byId, deadline, writes, slot, sockets, expected } = run
   const { blocked, waiting, waitingOnSockets, save, read } = run
   if (prepared.lagging) return waiting('sockets', 0, prepared.lagging, true)

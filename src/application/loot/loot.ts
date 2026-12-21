@@ -11,12 +11,12 @@ export type LootStore = {
   storeLoot(key: string, value: LootState): Promise<void>
 }
 
-export async function recentLoot(
+export const recentLoot = async (
   client: BungieClient,
   state: LootStore,
   membership: Membership,
   args: { offset: number; limit: number; refresh: boolean },
-) {
+) => {
   const key = `loot:${membership.membershipType}:${membership.membershipId}`
   const scanned = await state.serialize(async () => {
     const profile = await client.profile<GearProfile>(membership, [...inventoryComponents, Component.ItemInstances, Component.ItemStats])

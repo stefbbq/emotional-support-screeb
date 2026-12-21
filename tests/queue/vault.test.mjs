@@ -14,7 +14,7 @@ const kinetic = 1498876634,
   energy = 2465295065
 const member = { membershipType: 3, membershipId: '99' }
 const build = (slot, ...ids) => ({ slot, itemIds: ids.map(String), sockets: [], overwrite: false })
-function fixture(capacity = 2, maxVault = 20) {
+const fixture = (capacity = 2, maxVault = 20) => {
   const db = new Map()
   const store = { getPlan: async (id) => structuredClone(db.get(id)), storePlan: async (id, value) => db.set(id, structuredClone(value)) }
   const item = (id, bucketHash = kinetic) => ({ itemInstanceId: String(id), itemHash: id, bucketHash })
@@ -264,7 +264,7 @@ test('a destination filled between execution and deposit cancels the move', asyn
   assert.deepEqual(actions, [])
 })
 
-function simulateRunner(f, batch, resolve = async () => f.client) {
+const simulateRunner = (f, batch, resolve = async () => f.client) => {
   const rows = new Map([['buildQueue', structuredClone(batch)]])
   for (const [id, value] of f.db) rows.set(`plan:1:${id}`, value)
   let alarm = null
@@ -457,7 +457,7 @@ test('ten total slots means one equipped and nine carried, before pulling Ace of
   }
 })
 
-function duplicateCopies() {
+const duplicateCopies = () => {
   const f = fixture(2)
   const hash = 2461640837
   const a = '6917530000000000101',
@@ -597,7 +597,7 @@ test('six moves with duplicate copies share a single replication wait across a r
   t.diagnostic('6 acknowledged transfers, 1 stale verification, 0 repeated transfers, 1 confirmed save')
 })
 
-async function fullEnergyAfterPreview() {
+const fullEnergyAfterPreview = async () => {
   const f = fixture(2)
   const def = f.client.definition.bind(f.client)
   f.client.definition = async (type, hash) => {
@@ -765,7 +765,7 @@ test('only a newer token for the running grant survives a restart, never a diffe
   assert.equal(access(), undefined)
 })
 
-function safeFixture() {
+const safeFixture = () => {
   const f = fixture()
   const request = f.client.request.bind(f.client)
   f.client.request = async (path, body) => {

@@ -6,7 +6,7 @@ import { type Day, aggregate, count, dateLabel, outcomes } from '../model.ts'
 
 const REVOKE_DELAY_MS = 500
 
-function Operations(p: { stats: ReturnType<typeof aggregate> }) {
+const Operations = (p: { stats: ReturnType<typeof aggregate> }) => {
   const labels = {
     profile: 'Inventory & gear',
     item: 'Item details',
@@ -66,8 +66,8 @@ function Operations(p: { stats: ReturnType<typeof aggregate> }) {
   )
 }
 
-function DailyTable(p: { days: Day[]; sample: boolean }) {
-  function download() {
+const DailyTable = (p: { days: Day[]; sample: boolean }) => {
+  const download = () => {
     const csv = [
       'UTC date,Completed,Paused,Blocked,Cancelled,Confirmed slots,Retries,Stale reads',
       ...p.days.map(({ date, metrics: m }) => [date, ...outcomes.map((k) => m?.runs[k]), m?.confirmed, m?.retries, m?.stale].join(',')),
@@ -134,7 +134,7 @@ function DailyTable(p: { days: Day[]; sample: boolean }) {
   )
 }
 
-export function Queue(p: { days: Day[]; stats: ReturnType<typeof aggregate>; sample: boolean; preview: () => void }) {
+export const Queue = (p: { days: Day[]; stats: ReturnType<typeof aggregate>; sample: boolean; preview: () => void }) => {
   return (
     <Show
       when={p.stats.reported}

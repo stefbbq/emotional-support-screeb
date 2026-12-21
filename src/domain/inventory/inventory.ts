@@ -95,24 +95,24 @@ export const classes = ['Titan', 'Hunter', 'Warlock']
 const damageTypes = ['None', 'Kinetic', 'Arc', 'Solar', 'Void', 'Raid', 'Stasis', 'Strand']
 const ammoTypes = ['None', 'Primary', 'Special', 'Heavy']
 
-export function usableId(value?: string): value is string {
+export const usableId = (value?: string): value is string => {
   return !!value && value !== '0'
 }
 
-export function requireCharacter(profile: GearProfile, id: string) {
+export const requireCharacter = (profile: GearProfile, id: string) => {
   const character = profile.characters?.data?.[id]
   if (!character) throw new Error('That character is not on the selected Destiny membership.')
   return character
 }
 
-export function requireLoadout(profile: GearProfile, id: string, slot: number) {
+export const requireLoadout = (profile: GearProfile, id: string, slot: number) => {
   requireCharacter(profile, id)
   const loadout = profile.characterLoadouts?.data?.[id]?.loadouts[slot - 1]
   if (!loadout || !Array.isArray(loadout.items)) throw new Error('That loadout slot is unavailable.')
   return loadout
 }
 
-export function occupied(loadout: Loadout) {
+export const occupied = (loadout: Loadout) => {
   return loadout.items.some((item) => usableId(item.itemInstanceId))
 }
 
@@ -122,7 +122,7 @@ export type OwnedItem = {
   characterId?: string
 } & Item
 
-export function listOwned(profile: GearProfile) {
+export const listOwned = (profile: GearProfile) => {
   if (!profile.profileInventory?.data || !profile.characterInventories?.data || !profile.characterEquipment?.data) {
     throw new Error('Bungie did not return all inventory locations. Try checking inventory again.')
   }
@@ -148,7 +148,7 @@ export function listOwned(profile: GearProfile) {
   return items
 }
 
-export function gearSummary(item: Item, definition?: Definition, instance?: ItemInstance, stats?: ItemStats) {
+export const gearSummary = (item: Item, definition?: Definition, instance?: ItemInstance, stats?: ItemStats) => {
   return {
     itemId: item.itemInstanceId,
     itemHash: item.itemHash,

@@ -23,7 +23,7 @@ const EXCEPTIONAL_MATCHES = 4
 // Two saved loadouts sharing this many items are reported as overlapping.
 const OVERLAP_ITEMS = 5
 
-export async function evaluateLoot(
+export const evaluateLoot = async (
   client: BungieClient,
   member: Membership,
   args: {
@@ -33,7 +33,7 @@ export async function evaluateLoot(
     limit: number
     offset: number
   },
-) {
+) => {
   const profile = await client.profile<GearProfile>(member, [
     ...inventoryComponents,
     Component.CharacterLoadouts,
@@ -165,7 +165,7 @@ export async function evaluateLoot(
   }
 }
 
-export async function auditLoadouts(client: BungieClient, member: Membership, characterId: string) {
+export const auditLoadouts = async (client: BungieClient, member: Membership, characterId: string) => {
   const profile = await client.profile<GearProfile>(member, [
     ...inventoryComponents,
     Component.CharacterLoadouts,

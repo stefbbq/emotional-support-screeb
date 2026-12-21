@@ -4,7 +4,7 @@ import { type BungieClient, BungieRejection, BungieThrottle, type Membership } f
 import { type GearProfile, gearSlots } from '../../domain/inventory/inventory.ts'
 import type { EquipAttempt, Journal, Operation } from './operations.ts'
 
-export function observation(profile: GearProfile, characterId: string) {
+export const observation = (profile: GearProfile, characterId: string) => {
   const items = profile.characterEquipment?.data?.[characterId]?.items
   if (!items) throw new Error('Bungie did not report the equipped gear.')
   const slots: Record<string, string> = {}
@@ -14,7 +14,7 @@ export function observation(profile: GearProfile, characterId: string) {
 
 // Older snapshots never replace newer evidence. For timestamps that cannot
 // establish ordering, require a second consistent observation after a conflict.
-export function observeGear(op: Operation, profile: GearProfile) {
+export const observeGear = (op: Operation, profile: GearProfile) => {
   const current = observation(profile, op.selection.characterId)
   const previous = op.latestGear
   const time = Date.parse(current.mintedAt ?? '')
@@ -32,7 +32,7 @@ export function observeGear(op: Operation, profile: GearProfile) {
   return true
 }
 
-export function started(op: Operation, characterId: string) {
+export const started = (op: Operation, characterId: string) => {
   return !!op.writes[`equip:${characterId}`] || !!op.equips?.some((a) => a.characterId === characterId)
 }
 
@@ -53,14 +53,14 @@ const messages: Record<number, string> = {
   [ErrorCode.MustEquipInGame]: 'must equip in game',
   [ErrorCode.GameServerThrottle]: 'game server throttle',
 }
-export async function sendEquipment(
+export const sendEquipment = async (
   client: BungieClient,
   member: Membership,
   characterId: string,
   plan: Target[],
   release: string[],
   journal: Journal,
-): Promise<EquipOutcome> {
+): Promise<EquipOutcome> => {
   const { data } = journal
   const prior = (data.equips ?? []).filter((a) => a.characterId === characterId).flatMap((a) => a.items)
   const phase = release.length ? 'release' : 'equip'
@@ -117,10 +117,10 @@ export async function sendEquipment(
 }
 
 type Result = EquipAttempt['items'][number]
-function retryable(i: Result) {
+const retryable = (i: Result) => {
   return i.code === ErrorCode.UniqueEquipLimit || i.code === ErrorCode.ItemNotFound || i.code === ErrorCode.GameServerThrottle
 }
-function refusal(item: Result, results: Result[]): EquipOutcome {
+const refusal = (item: Result, results: Result[]): EquipOutcome => {
   const pending = retryable(item) && item.attempt < MAX_EQUIP_ATTEMPTS
   return {
     complete: false,

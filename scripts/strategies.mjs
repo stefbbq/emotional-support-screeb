@@ -8,7 +8,7 @@ const digest = (v) => createHash('sha256').update(JSON.stringify(v)).digest('hex
 const classes = ['Titan', 'Hunter', 'Warlock']
 const elements = ['Solar', 'Arc', 'Void', 'Stasis', 'Strand', 'Prismatic']
 const file = 'src/domain/builds/library.json'
-export function compile(feeds, previous = [], manifest = catalog, approve = false) {
+export const compile = (feeds, previous = [], manifest = catalog, approve = false) => {
   if (!feeds.length || previous.some((r) => !feeds.flat().some((f) => [f.className, f.element, f.exotic].join('/') === r.key)))
     throw Error('Incomplete feed. Keeping prior library.')
   const review = [],

@@ -7,7 +7,7 @@ import { armorTradeoffs } from './optimizer.ts'
 import type { Candidate } from './search.ts'
 import type { SocketChange } from './sockets.ts'
 
-export async function kitOptions(
+export const kitOptions = async (
   scene: Scene,
   plan: AnchorPlan,
   p: {
@@ -19,7 +19,7 @@ export async function kitOptions(
     allowArtifact: boolean
     planMods: ReturnType<typeof armorPlanner>
   },
-) {
+) => {
   const { args, aim, mode, preferExotic, profile, coverage, element, active } = scene
   const { anchor, name, desired, selected, abilities, intrinsic, required, offElement, optimization, armor } = plan
   const { kits, keep, sub, artifact, artifactChoices, allowArtifact, planMods } = p

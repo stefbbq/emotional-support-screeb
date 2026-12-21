@@ -37,7 +37,7 @@ type Rpc = {
   }
 }
 
-function taskResult(outcome: Receipt, review: boolean, initial = false, forms = false) {
+const taskResult = (outcome: Receipt, review: boolean, initial = false, forms = false) => {
   const run = outcome.run!
   const statusMessage = (review ? 'Sandbox simulation. ' : '') + outcome.message
   const fields = {
@@ -94,7 +94,7 @@ function taskResult(outcome: Receipt, review: boolean, initial = false, forms = 
   return { ...fields, status: 'completed', result: { content, isError: false } }
 }
 
-function decodeName(name: string | null) {
+const decodeName = (name: string | null) => {
   if (!name?.startsWith(ENCODED_PREFIX) || !name.endsWith(ENCODED_SUFFIX)) return name
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(
@@ -105,13 +105,13 @@ function decodeName(name: string | null) {
   }
 }
 
-export async function handleMcp(
+export const handleMcp = async (
   request: Request,
   batch: BatchTools,
   canWrite: boolean,
   review: boolean,
   dispatch: (request: Request, native: boolean, source?: Rpc | null) => Promise<Response>,
-) {
+) => {
   const headers = request.headers
   const version = headers.get('mcp-protocol-version')
   const legacy = !version || versions.slice(1).includes(version)

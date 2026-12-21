@@ -9,10 +9,10 @@ import { type Change, type Slot, armorMod, optimizeMods } from '../../domain/bui
 
 export * from '../../domain/builds/mods.ts'
 
-export function armorPlanner(client: BungieClient, membership: Membership, profile: GearProfile, characterId: string) {
+export const armorPlanner = (client: BungieClient, membership: Membership, profile: GearProfile, characterId: string) => {
   const cache = new Map<string, Promise<Slot[]>>()
   const restrictions = new Map<string, number>()
-  async function load(r: Candidate) {
+  const load = async (r: Candidate) => {
     const id = r.itemId!
     const [def, instance] = await Promise.all([
       client.definition(itemDefinition, r.itemHash),

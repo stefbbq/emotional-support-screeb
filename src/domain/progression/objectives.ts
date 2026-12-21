@@ -51,13 +51,13 @@ export type Profile = {
   itemComponents?: GearComponents & { objectives?: Component<Record<string, { objectives: Objective[] }>> }
 } & GearProfile
 
-export function fraction(objectives: Objective[]) {
+export const fraction = (objectives: Objective[]) => {
   if (!objectives.length) return 0
   const values = objectives.map((o) => (o.complete ? 1 : o.completionValue > 0 ? Math.min(1, (o.progress ?? 0) / o.completionValue) : 0))
   return values.reduce((sum, value) => sum + value, 0) / values.length
 }
 
-export function counts(objectives: Objective[]) {
+export const counts = (objectives: Objective[]) => {
   return objectives
     .filter((o) => o.visible !== false)
     .map((o) => ({
@@ -68,7 +68,7 @@ export function counts(objectives: Objective[]) {
     }))
 }
 
-export function activeSteps(profile: Profile, args: { characterId: string }, prioritize = false) {
+export const activeSteps = (profile: Profile, args: { characterId: string }, prioritize = false) => {
   const progress = profile.characterProgressions?.data?.[args.characterId]
   const steps = new Map<number, { objectives: Objective[]; questHash?: number }>()
   for (const quest of progress?.quests ?? []) {

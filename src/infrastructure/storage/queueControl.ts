@@ -10,7 +10,7 @@ import { wake } from './alarm.ts'
 import { type QueueContext, type StoredAccess, accessKey, cipher, key, signalKey } from './queueAccess.ts'
 
 // Skipping or revising ends the stopped queue and previews the builds that remain as a new one.
-async function reviseQueue(ctx: QueueContext, b: Batch, id: string, action: 'skip' | 'revise', replacement?: BatchInput) {
+const reviseQueue = async (ctx: QueueContext, b: Batch, id: string, action: 'skip' | 'revise', replacement?: BatchInput) => {
   const { self, since, client } = ctx
   const remaining = b.entries.slice(b.index)
   const store = self.plans(since)
@@ -73,7 +73,7 @@ async function reviseQueue(ctx: QueueContext, b: Batch, id: string, action: 'ski
   }
 }
 
-export async function controlQueue(ctx: QueueContext, ...args: Parameters<BatchTools['control']>) {
+export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchTools['control']>) => {
   const { self, since, token, get, check } = ctx
   const [id, action, expectedRun, approveVaultMoves, replacement] = args
   await check()

@@ -57,7 +57,7 @@ type Request = {
   approval?: string
 }
 
-async function readPieces(client: BungieClient, args: Request, characterId: string) {
+const readPieces = async (client: BungieClient, args: Request, characterId: string) => {
   const membership = await client.membership(args.membershipId)
   const [profile, version] = await Promise.all([
     client.profile<GearProfile>(membership, [...inventoryComponents, Component.ItemSockets, Component.ItemReusablePlugs], 'approval'),
@@ -69,7 +69,7 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
   const bySlot = new Map<Slot, string>()
   const incomplete = (reason: string) => new PendingProfile(reason, { observed: profile.responseMintedTimestamp })
   const definitions = new Map<number, Promise<NonNullable<ReturnType<typeof planningDefinition>>>>()
-  function definition(hash: number) {
+  const definition = (hash: number) => {
     if (!definitions.has(hash))
       definitions.set(
         hash,
@@ -176,7 +176,7 @@ async function readPieces(client: BungieClient, args: Request, characterId: stri
   return pieces
 }
 
-function browse(pieces: Piece[], args: Request) {
+const browse = (pieces: Piece[], args: Request) => {
   const matches = new Map<number, { hash: number; kind: Kind; name: string; slots: Slot[] }>()
   const query = normalize(args.query ?? '')
   for (const piece of pieces)
@@ -194,12 +194,12 @@ function browse(pieces: Piece[], args: Request) {
   return { total: options.length, options: options.slice(args.offset, end), nextOffset: end < options.length ? end : null }
 }
 
-export async function fashion(
+export const fashion = async (
   client: BungieClient,
   store: Wardrobe,
   args: Request,
   apply?: (changes: SocketChange[], expected: Record<string, number>) => Promise<unknown>,
-) {
+) => {
   const saved = (await store.readLooks()) ?? []
   const find = (name: string) => saved.find((p) => normalize(p.name) === normalize(name))
   if (args.action === 'list') return { presets: saved.map((p) => p.name) }
@@ -289,7 +289,11 @@ export async function fashion(
 
 // Adds an outfit's cosmetic sockets to a build. A cosmetic never replaces a socket the build already requires.
 // Where the outfit allows a second-choice shader, the build keeps it so the queue can fall back.
-export function dressBuild(build: { itemIds: string[]; sockets: SocketChange[] }, cosmetics: SocketChange[], alternatives: SocketChange[]) {
+export const dressBuild = (
+  build: { itemIds: string[]; sockets: SocketChange[] },
+  cosmetics: SocketChange[],
+  alternatives: SocketChange[],
+) => {
   for (const change of cosmetics) {
     const same = (s: SocketChange) => s.itemId === change.itemId && s.socketIndex === change.socketIndex
     const prior = build.sockets.find(same)

@@ -7,7 +7,7 @@ const grids = Number(process.argv[2] ?? 2000)
 assert.ok(Number.isSafeInteger(grids) && grids > 0)
 const workers = Math.min(grids, 12, availableParallelism())
 const size = Math.ceil(grids / workers)
-async function shard(start) {
+const shard = async (start) => {
   const count = Math.min(size, grids - start + 1)
   const child = spawn(
     process.execPath,

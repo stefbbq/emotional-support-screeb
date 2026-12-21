@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 
 // Compact public definitions only. The client never has to fetch a definition per record.
-export async function buildIndexes(read, manifest, items, perks) {
+export const buildIndexes = async (read, manifest, items, perks) => {
   const paths = manifest.jsonWorldComponentContentPaths.en
   const get = (type) => read(`Destiny${type}Definition`, paths[`Destiny${type}Definition`])
   const [nodes, records, collectibles, objectives, sets, seasons] = await Promise.all(
@@ -22,7 +22,7 @@ export async function buildIndexes(read, manifest, items, perks) {
   }
   const seasonal = new Set()
   const walked = new Set()
-  function walk(hash) {
+  const walk = (hash) => {
     const node = nodes[hash]
     if (!node || walked.has(hash)) return
     walked.add(hash)
@@ -124,7 +124,7 @@ export async function buildIndexes(read, manifest, items, perks) {
 }
 
 const revision = '517a2050d7c385ad41e99bcd285ea09059bbba13'
-async function wishlist() {
+const wishlist = async () => {
   const url = `https://raw.githubusercontent.com/48klocs/dim-wish-list-sources/${revision}/voltron.txt`
   let text
   if (process.argv.includes('--offline')) text = await readFile('.local/voltron.txt', 'utf8')

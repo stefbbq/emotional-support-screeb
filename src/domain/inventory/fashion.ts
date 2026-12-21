@@ -13,7 +13,7 @@ export type Piece = { slot: Slot; itemId: string; name: string; equipped: boolea
 const MIN_WORD_LENGTH = 3
 
 const labels: Record<number, string[]> = catalog
-export function cosmetic(hash: number): Option | undefined {
+export const cosmetic = (hash: number): Option | undefined => {
   const row = labels[hash]
   return row && { hash, kind: row[0] as Kind, name: row[1] }
 }
@@ -60,7 +60,7 @@ const themes: [RegExp, string, string][] = [
 ]
 
 export const normalize = (s: string) => s.toLowerCase().trim().replaceAll('’', "'")
-function score(option: Option, goal: string) {
+const score = (option: Option, goal: string) => {
   const name = normalize(option.name)
   if (name.startsWith('default ')) return 0
   if (goal.includes(name)) return scoring.fashion.exactName
@@ -83,7 +83,7 @@ function score(option: Option, goal: string) {
   return points
 }
 
-export function designLook(pieces: Piece[], brief: string) {
+export const designLook = (pieces: Piece[], brief: string) => {
   const look: Look = {},
     goal = normalize(brief)
   // Prefer one shader that works across the outfit, then per-piece alternatives.
@@ -100,7 +100,7 @@ export function designLook(pieces: Piece[], brief: string) {
   return look
 }
 
-export function planLook(pieces: Piece[], wanted: Look) {
+export const planLook = (pieces: Piece[], wanted: Look) => {
   const issues: string[] = [],
     changes = [],
     sockets = [],

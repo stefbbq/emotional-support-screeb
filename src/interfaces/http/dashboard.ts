@@ -22,12 +22,12 @@ const headers = {
 }
 const error = (status: number) => new Response(null, { status, headers })
 
-export async function dashboardData(
+export const dashboardData = async (
   request: Request,
   env: OnboardingEnv & { OAUTH_KV: KVNamespace },
   authorized: (account: SiteAccount) => Promise<boolean>,
   usage: (days: number) => Promise<unknown>,
-) {
+) => {
   if (request.method !== 'GET') return error(HTTP_METHOD_NOT_ALLOWED)
   const origin = request.headers.get('Origin')
   if (origin && origin !== new URL(env.MCP_RESOURCE).origin) return error(HTTP_FORBIDDEN)

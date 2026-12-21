@@ -3,7 +3,7 @@ import type { SiteAccount } from './onboarding.ts'
 
 const appName = 'Emotional Support Screeb'
 
-export function escapeHtml(value: string) {
+export const escapeHtml = (value: string) => {
   const escapes: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
   return value.replace(/[&<>"']/g, (character) => escapes[character])
 }
@@ -17,7 +17,7 @@ type PageOptions = {
   landing?: boolean
 }
 
-function frame(body: string, options: PageOptions = {}) {
+const frame = (body: string, options: PageOptions = {}) => {
   const headers = new Headers(options.headers)
   headers.set('Content-Type', 'text/html; charset=utf-8')
   headers.set('Cache-Control', 'no-store')
@@ -55,7 +55,7 @@ function frame(body: string, options: PageOptions = {}) {
   )
 }
 
-export function landingPage(signedIn: boolean, configured: boolean) {
+export const landingPage = (signedIn: boolean, configured: boolean) => {
   const action = signedIn
     ? '<a class="button primary" href="/setup">Open MCP setup <span aria-hidden="true">↗</span></a>'
     : configured
@@ -77,7 +77,7 @@ export function landingPage(signedIn: boolean, configured: boolean) {
   )
 }
 
-export function setupPage(account: string, resource: string) {
+export const setupPage = (account: string, resource: string) => {
   const stdioConfig = JSON.stringify(
     {
       mcpServers: {
@@ -122,7 +122,7 @@ export function setupPage(account: string, resource: string) {
   )
 }
 
-export function accountPage(account: SiteAccount, hasLoot: boolean) {
+export const accountPage = (account: SiteAccount, hasLoot: boolean) => {
   const confirmation = (action: 'all' | 'loot', label: string, button: string) => `
     <form method="post" action="/account" class="consent-form">
       <input type="hidden" name="nonce" value="${escapeHtml(account.nonce)}">
@@ -150,7 +150,7 @@ export function accountPage(account: SiteAccount, hasLoot: boolean) {
   )
 }
 
-export function reviewPage(resource: string) {
+export const reviewPage = (resource: string) => {
   return frame(
     `<article class="panel narrow prose">
     <h1>Screeb reviewer sandbox</h1>
@@ -167,7 +167,7 @@ export function reviewPage(resource: string) {
   )
 }
 
-export function consentPage(client: string, handle: string, headers: Headers, callback: URL, review: boolean, live: boolean) {
+export const consentPage = (client: string, handle: string, headers: Headers, callback: URL, review: boolean, live: boolean) => {
   return frame(
     `<section class="panel narrow">
     <h1>Approve MCP access</h1>
@@ -204,7 +204,7 @@ export function consentPage(client: string, handle: string, headers: Headers, ca
   )
 }
 
-export function supportPage(resource: string) {
+export const supportPage = (resource: string) => {
   return frame(
     `<article class="panel narrow prose">
     <h1>Screeb support</h1>
@@ -226,7 +226,7 @@ export function supportPage(resource: string) {
   )
 }
 
-export function termsPage() {
+export const termsPage = () => {
   return frame(
     `<article class="panel narrow prose">
     <h1>Terms of use</h1>
@@ -243,7 +243,7 @@ export function termsPage() {
   )
 }
 
-export function privacyPage() {
+export const privacyPage = () => {
   return frame(
     `<article class="panel narrow prose">
     <h1>Account access and privacy</h1>
@@ -272,7 +272,7 @@ export function privacyPage() {
   )
 }
 
-export function noticePage(title: string, message: string, status: number, options: { headers?: Headers; siteSignIn?: boolean } = {}) {
+export const noticePage = (title: string, message: string, status: number, options: { headers?: Headers; siteSignIn?: boolean } = {}) => {
   return frame(
     `<section class="panel narrow"><h1>${escapeHtml(title)}</h1><p class="lede">${escapeHtml(message)}</p>
     <div class="actions"><a class="button ${options.siteSignIn ? 'primary' : 'secondary'}" href="${options.siteSignIn ? '/signin' : '/'}">${options.siteSignIn ? 'Sign in with Bungie' : 'Back to Screeb'}</a></div>
@@ -281,7 +281,7 @@ export function noticePage(title: string, message: string, status: number, optio
   )
 }
 
-export function redirect(location: string, headers = new Headers()) {
+export const redirect = (location: string, headers = new Headers()) => {
   headers.set('Location', location)
   headers.set('Cache-Control', 'no-store')
   headers.set('Referrer-Policy', 'no-referrer')

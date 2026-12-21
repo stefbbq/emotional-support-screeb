@@ -35,7 +35,7 @@ export type BuildRequest = {
 } & Target
 
 // Previews a build, or runs one that was previewed. Running takes only the plan ID, so what runs is what was shown.
-export async function runBuild(client: BungieClient, state: BuildStore, args: BuildRequest) {
+export const runBuild = async (client: BungieClient, state: BuildStore, args: BuildRequest) => {
   const member = await client.membership(args.membershipId)
   const { characterId, planId, preview, itemIds, sockets, replacements, overwrite, firstEmpty } = args
   if (
@@ -117,7 +117,11 @@ export async function runBuild(client: BungieClient, state: BuildStore, args: Bu
 }
 
 // Reads back what an earlier operation asked for. Never writes, and never extends the plan.
-export async function verifyOperation(client: BungieClient, state: OperationStorage, args: { membershipId?: string; operationId: string }) {
+export const verifyOperation = async (
+  client: BungieClient,
+  state: OperationStorage,
+  args: { membershipId?: string; operationId: string },
+) => {
   const member = await client.membership(args.membershipId)
   const journal = await operation({ ...state, storePlan: async () => {} }, member, undefined, args.operationId)
   const { writes, selection } = journal.data
@@ -141,11 +145,11 @@ export async function verifyOperation(client: BungieClient, state: OperationStor
 }
 
 // Saves what the character is wearing into a slot.
-export async function saveSlot(
+export const saveSlot = async (
   client: BungieClient,
   state: BuildStore,
   args: Target & { slot: number; overwrite: boolean; appearance?: Appearance; expectedSubclass?: string; expected?: BuildSelection },
-) {
+) => {
   const member = await client.membership(args.membershipId)
   await state.batch.checkIdle({ membershipId: member.membershipId, characterId: args.characterId, slot: args.slot })
   const journal = await operation(
@@ -167,11 +171,11 @@ export async function saveSlot(
 }
 
 // Renames or restyles a saved slot without touching its gear.
-export async function customizeSlot(
+export const customizeSlot = async (
   client: BungieClient,
   state: BuildStore,
   args: Target & { slot: number; appearance: Appearance; preview: boolean },
-) {
+) => {
   const member = await client.membership(args.membershipId)
   await state.batch.checkIdle({ membershipId: member.membershipId, characterId: args.characterId, slot: args.slot })
   const journal = await operation(

@@ -15,14 +15,14 @@ const SHORT_DEADLINE_MS = 12_000
 
 export type Run = ReturnType<typeof openRun>
 
-export function openRun(
+export const openRun = (
   client: BungieClient,
   membership: Membership,
   args: Selection & { preview: boolean },
   journal: Journal,
   byId: boolean,
   planning?: SpacePreferences,
-) {
+) => {
   // Background slices are independent of the MCP request timeout. Keep
   // checking cancellation and approval at each journaled mutation.
   const deadline = Date.now() + (journal.data.batchId && !args.preview ? LONG_DEADLINE_MS : SHORT_DEADLINE_MS)

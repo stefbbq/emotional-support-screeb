@@ -18,7 +18,7 @@ export const demoJournal: import('../../application/progression/journey.ts').Cat
   collections: { 88: ['Sample reward', 599, 'Sample Nightfall', 0, 'Helmet', 'Legendary', 'Vanguard'] },
 }
 export const definitions = new Map<string, Definition>()
-function define(type: string, hash: number, name: string, extra: Definition = {}, description?: string) {
+const define = (type: string, hash: number, name: string, extra: Definition = {}, description?: string) => {
   definitions.set(`${type}/${hash}`, { displayProperties: { name, description }, ...extra })
 }
 
@@ -123,7 +123,7 @@ type Gear = {
   choices: number[][]
 }
 export const gear: Record<string, Gear> = {}
-function add(
+const add = (
   id: string,
   hash: number,
   bucket: number,
@@ -134,7 +134,7 @@ function add(
   damage?: number,
   ammoType?: number,
   exotic = false,
-) {
+) => {
   const subclass = bucket === 3284755031
   if (!damage && !subclass) {
     choices.push([2325217837, 1335424935, 2653012761], [702981643, ...(bucket === 3448274439 ? [2014814167] : [])])
@@ -226,6 +226,6 @@ add(
 add('1013', 513, 1498876634, 'The Supremacy', 'Sniper Rifle', 450, [[112], [113]], 1, 2)
 add('1014', 501, 1498876634, 'Hung Jury SR4', 'Scout Rifle', 446, [[105], [104]], 1, 1)
 
-export function plug(plugItemHash: number) {
+export const plug = (plugItemHash: number) => {
   return plugItemHash === lockedAspect ? { plugItemHash, canInsert: false, insertFailIndexes: [0] } : { plugItemHash, canInsert: true }
 }

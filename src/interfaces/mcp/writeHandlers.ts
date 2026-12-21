@@ -21,7 +21,7 @@ import {
 } from './schemas.ts'
 import { toolResult } from './result.ts'
 
-export function registerWrites(client: BungieClient, state: ToolContext) {
+export const registerWrites = (client: BungieClient, state: ToolContext) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const mutate = <T>(run: () => Promise<T>) =>
     respond(() =>

@@ -77,7 +77,7 @@ export type OperationStorage = {
   getPlan(id: string): Promise<Operation | undefined>
   storePlan(id: string, value: Operation): Promise<void>
 }
-export async function fingerprint(value: unknown) {
+export const fingerprint = async (value: unknown) => {
   return Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)))).toString('base64url')
 }
 
@@ -143,18 +143,18 @@ export class Journal {
   }
 }
 
-export function dispatch<T>(client: BungieClient, journal: Journal | undefined, key: string, write: Write) {
+export const dispatch = <T>(client: BungieClient, journal: Journal | undefined, key: string, write: Write) => {
   return journal ? journal.send<T>(client, key, write) : client.request<T>(write.path, write.body)
 }
 
-export async function operation(
+export const operation = async (
   storage: OperationStorage,
   membership: Membership,
   selection?: Selection,
   planId?: string,
   direct: boolean | 'customize' | 'equip' | 'deposit' | 'withdraw' | 'sockets' | 'loadout' = false,
   newPreview = false,
-) {
+) => {
   const id = planId ?? (newPreview ? crypto.randomUUID() : await fingerprint([membership.membershipId, direct, selection]))
   const saved = await storage.getPlan(id)
   if (saved && saved.expiresAt > Date.now() && saved.membershipId === membership.membershipId) {

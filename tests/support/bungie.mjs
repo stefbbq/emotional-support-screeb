@@ -5,7 +5,7 @@ import { BungieRejection, BungieThrottle } from '../../src/domain/game.ts'
 import { playerReads, profileReaders } from '../../src/infrastructure/cache/playerReads.ts'
 import { vault } from './account.mjs'
 
-function random(seed) {
+const random = (seed) => {
   // xorshift32. Keep the generator and fault order stable for replay.
   let x = (seed ^ 0x9e3779b9) >>> 0
   return (max) => {
@@ -16,12 +16,12 @@ function random(seed) {
   }
 }
 
-export function simulator(
+export const simulator = (
   account,
   seed,
   tick,
   { faults = [], maxLag = 6000, socketMs, historyLimit = 16, splitItems = false, returnItem = false } = {},
-) {
+) => {
   const { state, definitions, details } = account
   const pick = random(seed),
     pending = new Set(faults)
@@ -33,7 +33,7 @@ export function simulator(
   const iso = (ms) => new Date(ms).toISOString()
   let evidence
   const table = (rows, key) => ({ data: Object.fromEntries(Object.entries(rows).map(([id, value]) => [id, { [key]: value }])) })
-  function publish(kind) {
+  const publish = (kind) => {
     history.push({ at: Date.now(), state: clone(state), kind })
     if (history.length > historyLimit) history.shift()
   }
@@ -45,7 +45,7 @@ export function simulator(
   }
   // Separate views may disagree about which committed version is visible.
   // A returning request can even be older than the preceding observation.
-  function view(key) {
+  const view = (key) => {
     tick(15 + pick(80))
     if (commits.length && fire('read-error')) throw Error('Transient profile error')
     if (!replicas.has(key)) replicas.set(key, pick(maxLag + 1))
@@ -58,7 +58,7 @@ export function simulator(
     const latest = history.at(-1)
     return { data: snapshot.state, mint: iso(snapshot === latest ? Date.now() : snapshot.at) }
   }
-  function itemDetails(s, id) {
+  const itemDetails = (s, id) => {
     const item = [...s.vault, ...Object.values(s.carried).flat(), ...Object.values(s.worn).flat()].find((i) => i.itemInstanceId === id)
     const row = clone({
       ...details[id],

@@ -8,7 +8,7 @@ import { diverseTrios } from '../../src/domain/builds/ranking.ts'
 import { snapshot } from '../../src/application/planning/snapshot.ts'
 import { buckets, member } from '../support/account.mjs'
 
-function fixture() {
+const fixture = () => {
   const equipped = [],
     bag = [],
     vault = [],
@@ -19,7 +19,7 @@ function fixture() {
   const items = (name) => Number(gear.find(([, g]) => g[0] === name)?.[0])
   const plug = (name) => Number(Object.keys(catalog.plugs).find((h) => catalog.plugs[h][0] === name))
   let serial = 0
-  function add(name, dest = vault, power = 475, active = []) {
+  const add = (name, dest = vault, power = 475, active = []) => {
     const hash = typeof name === 'number' ? name : items(name)
     const def = planningDefinition(hash)
     assert.ok(def, `fixture item ${name}`)

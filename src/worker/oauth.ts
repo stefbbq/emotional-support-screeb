@@ -22,7 +22,7 @@ const REFRESH_MARGIN_MS = 120_000
 const EXPIRY_MARGIN_SECONDS = 60
 const MIN_TOKEN_SECONDS = 60
 
-async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
+const refreshGrant = async (options: TokenExchangeCallbackOptions<Env>) => {
   const props = options.props as AccessProps
   if (props.review) {
     if (!validReviewGrant(options.env, options.userId, props))
@@ -62,7 +62,7 @@ async function refreshGrant(options: TokenExchangeCallbackOptions<Env>) {
   }
 }
 
-async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
+const serveMcp = async (request: Request, env: Env, ctx: ExecutionContext) => {
   const context = ctx as OAuthResourceContext<AccessProps>
   const scopes = context.auth.scope
   if (!scopes.includes(read)) return insufficientScope(context.auth, [read])
@@ -95,7 +95,7 @@ async function serveMcp(request: Request, env: Env, ctx: ExecutionContext) {
   return env.PLAYER_STATE.getByName(context.auth.userId).serveMcp(new Request(request, { headers }), grant)
 }
 
-export function providerOptions(env: Env): OAuthProviderOptions<Env> {
+export const providerOptions = (env: Env): OAuthProviderOptions<Env> => {
   return {
     apiRoute: env.MCP_RESOURCE,
     apiHandler: { fetch: serveMcp },
@@ -112,6 +112,6 @@ export function providerOptions(env: Env): OAuthProviderOptions<Env> {
   }
 }
 
-export function provider(env: Env) {
+export const provider = (env: Env) => {
   return new OAuthProvider<Env>(providerOptions(env))
 }

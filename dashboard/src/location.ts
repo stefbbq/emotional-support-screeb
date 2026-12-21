@@ -5,7 +5,7 @@ import { defaultRange, reportRanges } from '../../src/application/ops/contracts.
 export type Place = { view: 'queue' | 'usage'; days: number; sample: boolean }
 const start: Place = { view: 'queue', days: defaultRange, sample: false }
 
-export function parsePlace(search: string): Place {
+export const parsePlace = (search: string): Place => {
   const query = new URLSearchParams(search),
     days = Number(query.get('days'))
   return {
@@ -15,7 +15,7 @@ export function parsePlace(search: string): Place {
   }
 }
 
-export function formatPlace(place: Place) {
+export const formatPlace = (place: Place) => {
   const query = new URLSearchParams()
   if (place.view !== start.view) query.set('view', place.view)
   if (place.days !== start.days) query.set('days', String(place.days))
@@ -25,7 +25,7 @@ export function formatPlace(place: Place) {
 
 // The report, range and sample mode live in the address, so a view can be linked, reloaded and left with Back.
 // The prerendered page has no address yet. It starts from the defaults and reads the address once mounted.
-export function createPlace() {
+export const createPlace = () => {
   const [place, setPlace] = createSignal(start)
   onMount(() => {
     const read = () => setPlace(parsePlace(location.search))
@@ -33,7 +33,7 @@ export function createPlace() {
     addEventListener('popstate', read)
     onCleanup(() => removeEventListener('popstate', read))
   })
-  function go(change: Partial<Place>) {
+  const go = (change: Partial<Place>) => {
     const next = { ...place(), ...change },
       search = formatPlace(next)
     if (search !== location.search) history.pushState(null, '', location.pathname + search)

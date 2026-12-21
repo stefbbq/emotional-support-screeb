@@ -48,16 +48,16 @@ const submission = {
   sockets: z.array(socketChange).max(MAX_SOCKET_CHANGES).optional(),
 }
 const target = { membershipId, characterId }
-export function registerDesign(client: BungieClient, state: PreferenceStore) {
-  const respond = <T>(run: () => Promise<T>) => toolResult(run)
-  const read = async () => (await state.readPreferences()) ?? {}
-  function run(args: { characterId: string; membershipId?: string }, briefs: Brief[], mode: Mode) {
+export const registerDesign = (client: BungieClient, state: PreferenceStore) => {
+  const run = (args: { characterId: string; membershipId?: string }, briefs: Brief[], mode: Mode) => {
     return respond(async () => {
       const slots = briefs.flatMap((b) => (b.slot ? [b.slot] : []))
       if (new Set(slots).size !== slots.length) throw Error('Use distinct loadout slots.')
       return design(client, await client.membership(args.membershipId), args.characterId, briefs, mode, await read())
     })
   }
+  const respond = <T>(run: () => Promise<T>) => toolResult(run)
+  const read = async () => (await state.readPreferences()) ?? {}
   const designBuild = handler({ ...target, ...base }, (args) => run(args, [args], 'design'))
   const evaluateBuild = handler({ ...target, ...base, ...submission, mode: z.enum(['validate', 'fill', 'optimize']) }, (args) =>
     run(args, [args], args.mode),

@@ -10,7 +10,7 @@ export type { Brief, Mode }
 
 const MAX_REJECT_REASONS = 3
 
-export async function design(base: BungieClient, m: Membership, characterId: string, briefs: Brief[], mode: Mode, saved: Preferences) {
+export const design = async (base: BungieClient, m: Membership, characterId: string, briefs: Brief[], mode: Mode, saved: Preferences) => {
   const ws = await openWorkspace(base, m, characterId, briefs, mode, saved)
   const { ctx, coverage, priorUses, local, pool } = ws
   const gaps: { slot?: number; reason: string }[] = []

@@ -27,7 +27,7 @@ import { describeStyle, elementPosition, presetMenu } from '../../application/ex
 import { type Profile } from '../../application/progression/progress.ts'
 import { toolResult } from './result.ts'
 
-async function describeItem(client: BungieClient, item: Item, location: string) {
+const describeItem = async (client: BungieClient, item: Item, location: string) => {
   const definition = await client.definition(itemDefinition, item.itemHash)
   return {
     name: definition?.displayProperties?.name,
@@ -39,7 +39,7 @@ async function describeItem(client: BungieClient, item: Item, location: string) 
   }
 }
 
-export function registerGuardian(client: BungieClient, state: ToolContext, browse: BungieClient) {
+export const registerGuardian = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
   const respond = <T>(run: () => Promise<T>) => toolResult(run)
   const getAccount = handler({}, () =>
     respond(async () => {

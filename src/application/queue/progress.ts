@@ -2,7 +2,7 @@ import type { Batch, BatchEntry } from './batch.ts'
 import type { summary } from './receipt.ts'
 import type { VaultMove } from '../planning/vault.ts'
 
-export function vaultQuestion(moves: VaultMove[]) {
+export const vaultQuestion = (moves: VaultMove[]) => {
   const names = moves.map((m) => {
     const notes = [m.locked ? 'locked' : '', m.savedSlots.length ? `used in slots ${m.savedSlots.join(', ')}` : ''].filter(Boolean)
     return m.name + (notes.length ? ` (${notes.join(', ')})` : '')
@@ -10,14 +10,14 @@ export function vaultQuestion(moves: VaultMove[]) {
   return `Move ${names.join(' and ')} to the vault for ${moves.map((m) => m.incoming).join(' and ')}?`
 }
 
-function savedSlots(slots: number[]) {
+const savedSlots = (slots: number[]) => {
   if (!slots.length) return 'No slots saved yet.'
   if (slots.length === 1) return `Saved slot ${slots[0]}.`
   const consecutive = slots.every((s, i) => s === slots[0] + i)
   return `Saved slots ${consecutive ? `${slots[0]} through ${slots.at(-1)}` : slots.join(', ')}.`
 }
 
-function explanation(entry: BatchEntry, reason?: string) {
+const explanation = (entry: BatchEntry, reason?: string) => {
   if (entry.freshness || /stale or conflicting|older copy|has not converged/.test(reason ?? ''))
     return 'Bungie is still showing older gear, so I can’t verify the changes yet.'
   if (entry.profileFailure) return 'Bungie couldn’t return your gear after several tries.'
@@ -25,7 +25,7 @@ function explanation(entry: BatchEntry, reason?: string) {
   return reason?.split(' No further progress.')[0] ?? ''
 }
 
-export function progressMessage(b: Batch, confirmed: number[], current?: BatchEntry, moves?: VaultMove[]) {
+export const progressMessage = (b: Batch, confirmed: number[], current?: BatchEntry, moves?: VaultMove[]) => {
   const saved = savedSlots(confirmed)
   if (b.status === 'completed' || !current) return saved
   if (moves?.length) {
@@ -47,7 +47,7 @@ export function progressMessage(b: Batch, confirmed: number[], current?: BatchEn
 
 // Leave the full diagnostic receipt available on demand. Repeated progress
 // checks should cost roughly the same for one slot as for a collection of ten.
-export function progressView(run: ReturnType<typeof summary>, full = false) {
+export const progressView = (run: ReturnType<typeof summary>, full = false) => {
   const { outcome, monitoring, nextStep, status, confirmed, total, batchId, nextCheck } = run
   if (full || !outcome) return run
   if (status !== 'running')

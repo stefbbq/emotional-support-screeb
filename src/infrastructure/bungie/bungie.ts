@@ -41,7 +41,7 @@ export type BungieGrant = {
 
 export class BungieGrantExpired extends Error {}
 
-export async function exchangeBungieToken(env: BungieSecrets, fields: Record<string, string>): Promise<BungieGrant> {
+export const exchangeBungieToken = async (env: BungieSecrets, fields: Record<string, string>): Promise<BungieGrant> => {
   const response = await fetch(`${BUNGIE_ORIGIN}/Platform/App/OAuth/token/`, {
     method: 'POST',
     redirect: 'error',
@@ -70,6 +70,16 @@ export async function exchangeBungieToken(env: BungieSecrets, fields: Record<str
     accessExpiresAt: Date.now() + data.expires_in * SECOND_MS,
     refreshToken: data.refresh_token,
   }
+}
+
+export const selectMembership = (account: BungieAccount, id?: string): Membership => {
+  const memberships = account.destinyMemberships
+  if (!memberships.length) throw new Error('This Bungie account has no Destiny membership.')
+  const selected = id ?? account.primaryMembershipId ?? (memberships.length === 1 ? memberships[0].membershipId : undefined)
+  if (!selected) throw new Error('Multiple Destiny memberships are available. A membership ID is required.')
+  const membership = memberships.find((candidate) => candidate.membershipId === selected)
+  if (!membership) throw new Error('That membership does not belong to the connected Bungie account.')
+  return membership
 }
 
 export abstract class BungieClient {
@@ -247,14 +257,4 @@ export class LiveBungieClient extends BungieClient {
     if (this.shared.manifest === manifest) this.shared.presets = presets
     return presets
   }
-}
-
-export function selectMembership(account: BungieAccount, id?: string): Membership {
-  const memberships = account.destinyMemberships
-  if (!memberships.length) throw new Error('This Bungie account has no Destiny membership.')
-  const selected = id ?? account.primaryMembershipId ?? (memberships.length === 1 ? memberships[0].membershipId : undefined)
-  if (!selected) throw new Error('Multiple Destiny memberships are available. A membership ID is required.')
-  const membership = memberships.find((candidate) => candidate.membershipId === selected)
-  if (!membership) throw new Error('That membership does not belong to the connected Bungie account.')
-  return membership
 }

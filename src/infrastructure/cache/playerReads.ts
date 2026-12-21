@@ -29,7 +29,7 @@ export type EvidenceStore = {
 
 // This instance belongs to one player object. Completed values only are shared
 // across requests. Cloudflare cannot share pending I/O across request contexts.
-export function playerReads(now = Date.now) {
+export const playerReads = (now = Date.now) => {
   const values = new Map<string, { expires: number; value: unknown }>()
   let generation = 0
   let writing = 0
@@ -38,7 +38,7 @@ export function playerReads(now = Date.now) {
     values.clear()
   }
   const pending = new Map<string, Promise<void>>()
-  function scope(identity: string) {
+  const scope = (identity: string) => {
     return async function read<T>(key: string, fetch: () => Promise<T>, complete: (value: T) => boolean): Promise<T> {
       const epoch = generation
       const id = JSON.stringify([identity, epoch, key])
@@ -87,7 +87,7 @@ export function playerReads(now = Date.now) {
   }
 }
 
-function complete(profile: GearProfile, components: number[]) {
+const complete = (profile: GearProfile, components: number[]) => {
   const data: Record<number, unknown> = {
     [Component.ProfileInventories]: profile.profileInventory?.data,
     [Component.ProfileCurrencies]: profile.profileCurrencies?.data,
@@ -103,7 +103,7 @@ function complete(profile: GearProfile, components: number[]) {
   return components.every((c) => data[c] != null)
 }
 
-function equipped(profile: GearProfile) {
+const equipped = (profile: GearProfile) => {
   const data = profile.characterEquipment?.data
   return (
     data &&
@@ -118,7 +118,7 @@ function equipped(profile: GearProfile) {
 // Keep an intent across request boundaries even if a POST response is lost.
 // The operation journal owns retry safety. These short-lived expectations
 // guard fresh previews through a separate MCP connection or after eviction.
-function predict(write: Write | undefined, until: number): Record<string, ExpectedLocation> {
+const predict = (write: Write | undefined, until: number): Record<string, ExpectedLocation> => {
   if (write?.path === actions.transfer && write.body.itemId)
     return { [write.body.itemId]: { character: write.body.transferToVault ? undefined : write.body.characterId, until } }
   if (write?.path === actions.equip && write.body.itemIds) {
@@ -128,7 +128,7 @@ function predict(write: Write | undefined, until: number): Record<string, Expect
   return {}
 }
 
-function reconcile(expected: Evidence['expected'], profile: GearProfile, now: number) {
+const reconcile = (expected: Evidence['expected'], profile: GearProfile, now: number) => {
   if (!expected) return
   const owned = listOwned(profile)
   const pending = Object.entries(expected).filter(([id, want]) => {
@@ -141,20 +141,20 @@ function reconcile(expected: Evidence['expected'], profile: GearProfile, now: nu
   return pending.length ? Object.fromEntries(pending) : undefined
 }
 
-export function profileReaders(
+export const profileReaders = (
   base: BungieClient,
   cache: ReturnType<typeof playerReads>,
   store: EvidenceStore,
   identity: string,
   now = Date.now,
-) {
+) => {
   const cached = cache.scope(identity)
   let member: Membership | undefined
   const key = (m: Membership) => `evidence:${m.membershipType}:${m.membershipId}`
   const update = (m: Membership, reduce: (old: Evidence) => Evidence) =>
     store.update(key(m), (old) => reduce(old && old.expiresAt > now() ? old : { expiresAt: now() + HOUR_MS }))
 
-  async function profile<T>(m: Membership, components: number[], intent?: 'approval' | 'observe'): Promise<T> {
+  const profile = async <T>(m: Membership, components: number[], intent?: 'approval' | 'observe'): Promise<T> => {
     member = m
     const [read, probe] = await Promise.all([
       base.profile<GearProfile>(m, components),

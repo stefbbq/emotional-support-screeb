@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises'
 
 // Index the installed masterwork plug, since a single Exotic can have multiple generations.
-export async function writeArmorEnergy(db) {
+export const writeArmorEnergy = async (db) => {
   const rows = {}
   for (const [hash, { plug }] of Object.entries(db)) {
     const category = plug?.plugCategoryIdentifier

@@ -29,7 +29,7 @@ export const requirements: Record<string, RegExp> = {
 }
 
 // Exotics that are not an upgrade risk come first, then a build with no exotic, then the rest.
-export function exoticAnchors(ranked: Rated[], args: Request, savedAnchors: Set<string | undefined>) {
+export const exoticAnchors = (ranked: Rated[], args: Request, savedAnchors: Set<string | undefined>) => {
   const { equippedOnly } = args
   const anchors = ranked
     .filter(
@@ -47,7 +47,7 @@ export function exoticAnchors(ranked: Rated[], args: Request, savedAnchors: Set<
   return [...anchors.filter((x) => !x.upgrade), undefined, ...anchors.filter((x) => x.upgrade)]
 }
 
-function desiredAbilities(name: string, sub: Candidate, aim: string, args: Request): string[] {
+const desiredAbilities = (name: string, sub: Candidate, aim: string, args: Request): string[] => {
   const { equippedOnly } = args
   const desired =
     args.design?.desired.get(name) ??
@@ -74,7 +74,7 @@ function desiredAbilities(name: string, sub: Candidate, aim: string, args: Reque
   return desired
 }
 
-function chooseAbilities(p: {
+const chooseAbilities = (p: {
   available: PlugChoices['available']
   subSockets: PlugChoices['subSockets']
   desired: string[]
@@ -82,7 +82,7 @@ function chooseAbilities(p: {
   effect: Scene['effect']
   sub: Candidate
   args: Request
-}) {
+}) => {
   const { available, subSockets, desired, rules, effect, sub, args } = p
   const { equippedOnly } = args
   const selected: Effect[] = []
@@ -132,7 +132,7 @@ function chooseAbilities(p: {
 
 export type AnchorPlan = Extract<ReturnType<typeof planAnchor>, { rejected: undefined }>
 
-export function planAnchor(
+export const planAnchor = (
   scene: Scene,
   p: {
     anchor?: Rated
@@ -143,7 +143,7 @@ export function planAnchor(
     ranked: Rated[]
     keep: (Candidate | undefined)[]
   },
-) {
+) => {
   const { args, aim, profile, coverage, element, effect, active } = scene
   const { anchor, name, sub, subSockets, available, ranked, keep } = p
   const { characterId, equippedOnly } = args

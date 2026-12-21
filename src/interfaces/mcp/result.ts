@@ -6,7 +6,7 @@ const RETRY_AFTER_MS = 2_000
 export type Result = { value: unknown } | { error: string; code: string }
 
 // Keep application values intact. Only the public MCP boundary serializes JSON.
-export async function toolResult<T>(run: () => Promise<T>): Promise<Result> {
+export const toolResult = async <T>(run: () => Promise<T>): Promise<Result> => {
   try {
     return { value: await run() }
   } catch (error) {

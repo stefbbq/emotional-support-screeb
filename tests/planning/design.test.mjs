@@ -15,7 +15,7 @@ import curated from '../../strategies/curated.json' with { type: 'json' }
 const hashOf = (name) => Number(Object.keys(catalog.gear).find((h) => catalog.gear[h][0] === name))
 const plug = (name) => Number(Object.keys(catalog.plugs).find((h) => catalog.plugs[h][0] === name))
 const request = { subclass: 'Solar', goal: 'support', required: ['Phoenix Cradle'], preferred: ['Sunshot'], slot: 1 }
-function titan(t, withGun = true) {
+const titan = (t, withGun = true) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })
   const a = account({ full: true })
   const { state, sub, definitions } = a

@@ -11,14 +11,14 @@ const READBACK_RETRY_SECONDS = 15
 
 export * from '../../domain/loadouts/style.ts'
 
-export async function saveStyle(
+export const saveStyle = async (
   client: BungieClient,
   profile: GearProfile,
   characterId: string,
   slot: number,
   journal?: Journal,
   selected: string[] = [],
-) {
+) => {
   const row = requireLoadout(profile, characterId, slot)
   const recent = (await journal?.recent()) ?? []
   if (recent.some((op) => op.selection.slot === slot && (!occupied(row) || !op.completed)))
@@ -64,7 +64,7 @@ export async function saveStyle(
   return result
 }
 
-export function freshness(profile: GearProfile, op: Operation) {
+export const freshness = (profile: GearProfile, op: Operation) => {
   const time = Date.parse(profile.responseMintedTimestamp ?? '')
   const before = Date.parse(op.beforeMint ?? '')
   return {
@@ -76,7 +76,7 @@ export function freshness(profile: GearProfile, op: Operation) {
 
 // Saved plugs are an unordered list. Match duplicates by multiplicity and
 // never count a plug reported on a different copy of the same weapon.
-export function savedEvidence(op: Operation, profile: GearProfile) {
+export const savedEvidence = (op: Operation, profile: GearProfile) => {
   const { slot, characterId, sockets } = op.selection
   const row = requireLoadout(profile, characterId, slot!)
   if (!op.savedItems?.length || !op.savedItems.every((id) => row.items.some((i) => i.itemInstanceId === id)))
@@ -101,7 +101,7 @@ export function savedEvidence(op: Operation, profile: GearProfile) {
   return { readback: { itemIds: op.savedItems, confirmedPlugs, unreportedPlugs: sockets.length - confirmedPlugs } }
 }
 
-export async function verifyLoadout(client: BungieClient, member: Membership, journal: Journal, poll = false) {
+export const verifyLoadout = async (client: BungieClient, member: Membership, journal: Journal, poll = false) => {
   const op = journal.data
   const { characterId, slot } = op.selection
   if (!slot || !op.writes.save || !op.savedItems?.length) throw new Error('No submitted loadout change for this plan.')
@@ -162,7 +162,7 @@ export async function verifyLoadout(client: BungieClient, member: Membership, jo
   }
 }
 
-export async function customize(client: BungieClient, member: Membership, journal: Journal, preview: boolean) {
+export const customize = async (client: BungieClient, member: Membership, journal: Journal, preview: boolean) => {
   const op = journal.data
   const { characterId, slot, appearance } = op.selection
   if (!slot || !appearance || ![appearance.name, appearance.color, appearance.icon].some(Boolean))

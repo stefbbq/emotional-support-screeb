@@ -37,11 +37,11 @@ type SpacePlan = {
   waiting?: string
 }
 
-export function vaultCount(profile: GearProfile) {
+export const vaultCount = (profile: GearProfile) => {
   return profile.profileInventory?.data?.items.filter((i) => i.bucketHash === vaultBucket).length ?? 0
 }
 
-async function candidate(
+const candidate = async (
   client: BungieClient,
   profile: GearProfile,
   characterId: string,
@@ -49,7 +49,7 @@ async function candidate(
   incoming: Incoming,
   exclude: Set<string>,
   preferences?: SpacePreferences,
-): Promise<VaultMove | undefined> {
+): Promise<VaultMove | undefined> => {
   const uses = savedUses(profile)
   const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts ?? []
   const choices = [...listOwned(profile).values()]
@@ -96,14 +96,14 @@ async function candidate(
 // Simulate peak vault occupancy in actual transfer order. A withdrawal with a
 // free destination can create the space needed for the next swap. A transfer
 // from another character temporarily uses an additional vault slot.
-export async function planTransfers(
+export const planTransfers = async (
   client: BungieClient,
   profile: GearProfile,
   characterId: string,
   selected: Incoming[],
   op?: Operation,
   planning?: SpacePreferences,
-): Promise<SpacePlan> {
+): Promise<SpacePlan> => {
   const moving = selected.filter((s) => s.moving)
   const steps: Step[] = []
   const proposed: VaultMove[] = []

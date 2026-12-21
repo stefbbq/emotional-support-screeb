@@ -11,7 +11,7 @@ const rows: Record<number, number[]> = masterworks
 type Energy = { energyCapacity: number; energyUsed: number }
 type Change = { cost: number; delta: number }
 
-export function energyReport(energy: Energy | undefined, sockets: Socket[] | undefined, changes: Change[]) {
+export const energyReport = (energy: Energy | undefined, sockets: Socket[] | undefined, changes: Change[]) => {
   const removed = changes.reduce((sum, c) => sum + c.cost - c.delta, 0)
   const added = changes.reduce((sum, c) => sum + c.cost, 0)
   const known =
@@ -51,7 +51,12 @@ export function energyReport(energy: Energy | undefined, sockets: Socket[] | und
   }
 }
 
-export async function upgradeQuote(client: BungieClient, profile: GearProfile, def: Definition, report: ReturnType<typeof energyReport>) {
+export const upgradeQuote = async (
+  client: BungieClient,
+  profile: GearProfile,
+  def: Definition,
+  report: ReturnType<typeof energyReport>,
+) => {
   if (report.generation !== 'Armor 2.0' || !report.active || !report.shortBy || !report.after || report.after > MAX_ENERGY) return
   const { index, hash } = report.active
   const choices = def.sockets?.socketEntries?.[index]?.reusablePlugItems ?? []

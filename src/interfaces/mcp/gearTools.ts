@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { membershipId } from './schemas.ts'
 import { type Add, type Handlers, outfitShapes, target } from './toolEntries.ts'
 
-export function registerGear(add: Add, h: Handlers) {
+export const registerGear = (add: Add, h: Handlers) => {
   const { wardrobe, outfitInput } = outfitShapes(h)
   add(
     'loot_checkpoint',

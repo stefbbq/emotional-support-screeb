@@ -8,7 +8,7 @@ import type { Journal } from './operations.ts'
 import { started } from './equipment.ts'
 
 export type SourceChange = Swap & { characterId: string; name?: string }
-export async function simulateSwaps(
+export const simulateSwaps = async (
   client: BungieClient,
   member: Membership,
   profile: GearProfile,
@@ -16,7 +16,7 @@ export async function simulateSwaps(
   ids: string[],
   swaps: Swap[],
   journal: Journal,
-) {
+) => {
   const changes: SourceChange[] = []
   const owned = listOwned(profile)
   for (const { equippedId, replacementId, vaultSource } of swaps) {
@@ -71,13 +71,13 @@ export async function simulateSwaps(
 
 // Validate the whole destination before touching a donor. Group multiple
 // replacements on one character into one journaled, per-item equip request.
-export async function releaseSources(
+export const releaseSources = async (
   client: BungieClient,
   member: Membership,
   changes: SourceChange[],
   journal: Journal,
   read: () => Promise<GearProfile>,
-) {
+) => {
   for (const source of new Set(changes.map((c) => c.characterId))) {
     const swaps = changes.filter((c) => c.characterId === source)
     const live = await read(),

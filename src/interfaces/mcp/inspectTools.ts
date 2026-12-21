@@ -9,7 +9,7 @@ import { type Add, type Entry, type Handlers, describe, optionalTarget, terms } 
 // A search word found in a tool's name counts this much. One found in its description counts 1.
 const NAME_WORD_SCORE = 4
 
-export function registerInspection(add: Add, h: Handlers, entries: Map<Tool, Entry>) {
+export const registerInspection = (add: Add, h: Handlers, entries: Map<Tool, Entry>) => {
   add(
     'screeb_discover',
     'Find a Screeb capability',

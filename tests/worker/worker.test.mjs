@@ -398,7 +398,7 @@ test('players can review loot and safely build and save gear with their own Bung
     const { client_id: firstClient } = await clientResponse.json()
 
     const refreshTokens = new Map()
-    async function signIn(member, write, clientId = firstClient) {
+    const signIn = async (member, write, clientId = firstClient) => {
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: callback,
@@ -453,7 +453,7 @@ test('players can review loot and safely build and save gear with their own Bung
       return result.access_token
     }
 
-    async function mcp(token, method, params) {
+    const mcp = async (token, method, params) => {
       const response = await request(
         '/mcp',
         jsonPost(
@@ -530,7 +530,7 @@ test('players can review loot and safely build and save gear with their own Bung
     assert.equal((await usage('', 14)).status, 401)
     assert.equal((await usage(cookies(other), 14)).status, 403)
     assert.equal((await usage(siteSession, 60)).status, 400)
-    async function calls(expected) {
+    const calls = async (expected) => {
       for (let i = 0; i < 40; i++) {
         const res = await usage()
         assert.equal(res.status, 200)

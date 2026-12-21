@@ -23,7 +23,7 @@ export const output = z.object({
     .optional(),
   simulated: z.boolean().optional(),
 })
-function success(payload: z.input<typeof output>, review: boolean) {
+const success = (payload: z.input<typeof output>, review: boolean) => {
   const structuredContent = output.parse({ ...payload, simulated: review || undefined })
   return {
     structuredContent,
@@ -34,7 +34,7 @@ function success(payload: z.input<typeof output>, review: boolean) {
   }
 }
 
-function failure(message: string, code = 'INVALID_REQUEST') {
+const failure = (message: string, code = 'INVALID_REQUEST') => {
   const recovery = /permission/i.test(message)
     ? 'Check the connection permissions.'
     : /expired|superseded|stale/i.test(message)
@@ -42,7 +42,7 @@ function failure(message: string, code = 'INVALID_REQUEST') {
       : 'Check the supplied fields and current state before retrying.'
   return { isError: true, content: [{ type: 'text' as const, text: JSON.stringify({ code, message, recovery }) }] }
 }
-export async function reply(p: { h: Handlers; entries: Map<Tool, Entry>; review: boolean }, name: Tool, entry: Entry, input: Args) {
+export const reply = async (p: { h: Handlers; entries: Map<Tool, Entry>; review: boolean }, name: Tool, entry: Entry, input: Args) => {
   const { h, entries, review } = p
   const { builds } = h.previewBuildQueue.shape
   try {
@@ -88,7 +88,7 @@ export async function reply(p: { h: Handlers; entries: Map<Tool, Entry>; review:
       (typeof data.outcome === 'string' ? data.outcome : undefined) ??
       (data.pending ? 'pending' : data.ready === false ? 'blocked' : data.complete === false ? 'partial' : 'ok')
     const next: NonNullable<z.infer<typeof output>['next']> = []
-    function suggest(tool: Tool, args: Args, missing: string[] = []) {
+    const suggest = (tool: Tool, args: Args, missing: string[] = []) => {
       const dest = entries.get(tool)
       if (!dest) return
       const complete = dest.schema.safeParse(missing.includes('approved') ? { ...args, approved: true } : args)

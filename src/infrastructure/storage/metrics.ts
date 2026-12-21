@@ -11,7 +11,7 @@ type Daily = { counts: QueueMetrics; expires: number; dirty: boolean }
 
 // All calls use a single internal object and its serializer. Only the daily
 // histogram crosses into operator-readable KV. Only the dashboard operator may read reports.
-export async function record(storage: DurableObjectStorage, delta: QueueMetrics, now: number) {
+export const record = async (storage: DurableObjectStorage, delta: QueueMetrics, now: number) => {
   const key = reportPrefix + utcDay(now)
   await storage.transaction(async (tx) => {
     const prior = await tx.get<Daily>(key)
@@ -23,7 +23,7 @@ export async function record(storage: DurableObjectStorage, delta: QueueMetrics,
   })
 }
 
-export async function publish(storage: DurableObjectStorage, kv: KVNamespace, now: number) {
+export const publish = async (storage: DurableObjectStorage, kv: KVNamespace, now: number) => {
   let next = Infinity
   for (const [key, row] of await storage.list<Daily>({ prefix: reportPrefix })) {
     if (row.expires <= now) {

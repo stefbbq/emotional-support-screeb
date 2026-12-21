@@ -12,7 +12,7 @@ import type { BatchRunner } from './batchRunner.ts'
 
 const RETRY_AFTER_MS = 2_000
 
-export function queueTools(self: BatchRunner, since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools {
+export const queueTools = (self: BatchRunner, since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools => {
   const get = async (id?: string) => {
     const b = await self.storage.get<Batch>(key)
     const draft = id && self.drafts.get(id)

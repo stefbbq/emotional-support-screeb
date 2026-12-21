@@ -10,7 +10,7 @@ const TOP_TRIOS = 12
 const VARIED_TRIOS = 8
 const VARIED_KITS = 5
 
-export function weaponKits(ranked: Rated[], args: Request, preferExotic: boolean): Kit[] {
+export const weaponKits = (ranked: Rated[], args: Request, preferExotic: boolean): Kit[] => {
   const weapons = kitSlots.slice(0, WEAPON_SLOTS).map((slot) => ranked.filter((x) => x.r.slot === slot))
   // Compare complete ammo combinations, keeping a non-exotic fallback for every slot.
   const shortlist = weapons.map((list) => {

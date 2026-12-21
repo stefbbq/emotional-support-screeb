@@ -6,7 +6,7 @@ import { writeArmorEnergy } from './armorEnergy.mjs'
 import { buildIndexes } from './indexes.mjs'
 const origin = 'https://www.bungie.net'
 const local = process.argv.includes('--offline')
-async function read(name, path, headers) {
+const read = async (name, path, headers) => {
   if (local) return JSON.parse(await readFile(`.local/${name}.json`, 'utf8'))
   if (!path.startsWith('/common/destiny2_content/') && path !== '/Platform/Destiny2/Manifest/') throw Error('Unexpected manifest path')
   const response = await fetch(origin + path, { headers, redirect: 'error', signal: AbortSignal.timeout(120000) })

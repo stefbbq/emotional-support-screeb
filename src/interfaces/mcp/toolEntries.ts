@@ -32,7 +32,7 @@ export const target = { membershipId, characterId }
 export const optionalTarget = { membershipId, characterId: characterId.optional() }
 
 // An outfit as tools accept it: the wardrobe fields without the action and approval that the tool supplies.
-export function outfitShapes(h: Handlers) {
+export const outfitShapes = (h: Handlers) => {
   const wardrobe = h.fashionLoadout.shape
   const { action: _action, approval: _approval, ...outfit } = wardrobe
   return { wardrobe, outfitInput: z.strictObject(outfit) }
@@ -74,7 +74,7 @@ export const terms: Record<Tool, string> = {
   preferences_update: 'preferences remember preset outfits',
   loot_checkpoint: 'baseline checkpoint track drops',
 }
-export function describe(name: Tool, entry: Entry) {
+export const describe = (name: Tool, entry: Entry) => {
   const fields = entry.schema.shape
   return { tool: name, description: entry.description, effect: entry.effect, arguments: Object.keys(fields), example: examples[name] }
 }

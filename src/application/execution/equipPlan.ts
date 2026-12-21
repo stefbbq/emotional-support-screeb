@@ -5,7 +5,7 @@ import { catalogDefinition, catalogVersion } from '../../domain/inventory/catalo
 import { type GearProfile, gearSlots, itemDefinition, listOwned, requireCharacter } from '../../domain/inventory/inventory.ts'
 import { equipLimit, releaseOrder } from '../../domain/equipment/limits.ts'
 
-export async function planEquipment(client: BungieClient, profile: GearProfile, characterId: string, itemIds: string[]) {
+export const planEquipment = async (client: BungieClient, profile: GearProfile, characterId: string, itemIds: string[]) => {
   const character = requireCharacter(profile, characterId)
   const owned = listOwned(profile)
   const bundled = (await client.catalogVersion?.()) === catalogVersion

@@ -2,7 +2,7 @@ import { emptyMetrics, report } from '../../../src/application/queue/metrics.ts'
 import type { Feed } from '../model.ts'
 
 // A separate local preview for empty or signed-out dashboards. Never merged with the live response.
-export function example(now: Date): Feed {
+export const example = (now: Date): Feed => {
   const volume = [25, 20, 12, 18, 24, 32, 39, 33, 26, 19, 15, 29, 37, 42, 31, 24, 33, 38, 25, 19, 23, 30, 41, 33, 24, 31, 39, 46, 37, 21]
   const days = volume.map((n, i) => {
     const row = emptyMetrics()

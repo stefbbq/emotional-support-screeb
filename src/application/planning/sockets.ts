@@ -14,7 +14,7 @@ const MAX_STATS = 18
 const MAX_PERK_DESCRIPTIONS = 3
 const MAX_ROLLED_CHOICES = 24
 
-async function namedStats(client: BungieClient, stats?: ItemStats) {
+const namedStats = async (client: BungieClient, stats?: ItemStats) => {
   if (!stats) return []
   return Promise.all(
     Object.values(stats.stats)
@@ -40,7 +40,7 @@ export type SocketChange = {
   fallbackShader?: number
 }
 
-function liveChoices(options: Plug[], source: 'item' | 'unlocks'): SocketChoice[] {
+const liveChoices = (options: Plug[], source: 'item' | 'unlocks'): SocketChoice[] => {
   return options.map((plug) => ({
     plugHash: plug.plugItemHash,
     canInsert: plug.canInsert,
@@ -49,7 +49,7 @@ function liveChoices(options: Plug[], source: 'item' | 'unlocks'): SocketChoice[
   }))
 }
 
-export async function socketChoices(
+export const socketChoices = async (
   client: BungieClient,
   definition: Definition,
   item: ItemDetails,
@@ -57,7 +57,7 @@ export async function socketChoices(
   characterId: string,
   index: number,
   resolveManifest = true,
-) {
+) => {
   const current = item.sockets?.data?.sockets[index]?.plugHash
   const entry = definition.sockets?.socketEntries?.[index]
   const local = item.reusablePlugs?.data?.plugs[String(index)] ?? []
@@ -93,7 +93,7 @@ export async function socketChoices(
   return [...unique.values()].map((choice) => (disabled || choice.failureIndexes?.length ? { ...choice, canInsert: false } : choice))
 }
 
-export async function describePlug(client: BungieClient, hash?: number | null) {
+export const describePlug = async (client: BungieClient, hash?: number | null) => {
   if (!hash) return null
   // Resolve manifest-backed names without a separate remote request per rolled perk.
   const known = catalogPlug(hash)
@@ -117,14 +117,14 @@ export async function describePlug(client: BungieClient, hash?: number | null) {
   }
 }
 
-export async function inspectItem(
+export const inspectItem = async (
   client: BungieClient,
   definition: Definition,
   item: ItemDetails,
   profile: GearProfile,
   target: string,
   args: { socketIndex?: number; offset: number; limit: number },
-) {
+) => {
   const sockets = item.sockets?.data?.sockets ?? []
   const base = item.item?.data
   if (!base) throw new Error('Bungie did not return that item.')
