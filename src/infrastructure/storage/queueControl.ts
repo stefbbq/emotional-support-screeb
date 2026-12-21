@@ -8,12 +8,13 @@ import { previewBatch } from '../../application/queue/previewBatch.ts'
 import { acceptVaultMoves, admit, approveRun, beginRun } from '../../application/queue/control.ts'
 import { wake } from './alarm.ts'
 import { type QueueContext, type StoredAccess, accessKey, cipher, key, signalKey } from './queueAccess.ts'
+import { clearQueue, finishBatch, notifyQueue, planStore, rearmQueue } from './batchRunner.ts'
 
 // Skipping or revising ends the stopped queue and previews the builds that remain as a new one.
 const reviseQueue = async (ctx: QueueContext, b: Batch, id: string, action: 'skip' | 'revise', replacement?: BatchInput) => {
-  const { self, since, client } = ctx
+  const { runner, since, client } = ctx
   const remaining = b.entries.slice(b.index)
-  const store = self.plans(since)
+  const store = planStore(runner, since)
 
   const inputs = await Promise.all(
     remaining.map(async (e) => {
@@ -39,7 +40,7 @@ const reviseQueue = async (ctx: QueueContext, b: Batch, id: string, action: 'ski
     b.skipped = skipped
     b.entries = b.entries.slice(0, b.index)
     stopBatch(b, 'completed', 'Remaining slot skipped.')
-    await self.finish(b)
+    await finishBatch(runner, b)
     return summary(b)
   }
 
@@ -69,12 +70,12 @@ const reviseQueue = async (ctx: QueueContext, b: Batch, id: string, action: 'ski
   batch.makeRoom = true
   batch.previousConfirmed = receipt(b).confirmedSlots
   batch.skipped = skipped
-  await self.storage.transaction(async (tx) => {
-    await self.clear(tx)
+  await runner.storage.transaction(async (tx) => {
+    await clearQueue(tx)
     await tx.put(key, batch)
     await wake(tx, batch.expires)
   })
-  self.notify()
+  notifyQueue(runner)
   return {
     ...summary(batch),
     preview: previews,
@@ -83,7 +84,7 @@ const reviseQueue = async (ctx: QueueContext, b: Batch, id: string, action: 'ski
 }
 
 export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchTools['control']>) => {
-  const { self, since, token, get, check } = ctx
+  const { runner, since, token, get, check } = ctx
   const [id, action, expectedRun, approveVaultMoves, replacement] = args
 
   await check()
@@ -92,18 +93,18 @@ export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchT
     const active = await get(id)
 
     if (expectedRun && active.run?.id !== expectedRun) throw Error('This task has ended.')
-    if (active.status === 'running') await self.storage.put(signalKey, { id, action, run: active.run?.id })
+    if (active.status === 'running') await runner.storage.put(signalKey, { id, action, run: active.run?.id })
   }
 
-  return self.serialize(async () => {
+  return runner.serialize(async () => {
     await check()
     const b = await get(id)
-    const draft = self.drafts.get(id)
+    const draft = runner.drafts.get(id)
 
     if (draft) {
       if (action !== 'start' || !draft.batch || draft.since !== since || draft.expires <= Date.now())
         throw new Refusal('STALE_REVISION', 'Preview expired or invalid. Preview again.')
-      const active = await self.storage.get<Batch>(key)
+      const active = await runner.storage.get<Batch>(key)
 
       if (active && active.expires > Date.now() && ['running', 'paused', 'blocked'].includes(active.status))
         throw Error('Finish or explicitly cancel the current collection before starting another.')
@@ -115,26 +116,26 @@ export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchT
     if (action === 'cancel' || action === 'pause') {
       if (action === 'cancel' && b.status !== 'completed') stopBatch(b, 'cancelled', 'Stopped. Already applied changes remain.')
       if (action === 'pause' && b.status === 'running') stopBatch(b, 'paused', 'Paused by player.')
-      await self.finish(b)
+      await finishBatch(runner, b)
       return summary(b)
     }
 
     if (b.status === 'running' || b.status === 'completed') {
-      await self.rearm(b)
+      await rearmQueue(runner, b)
       return summary(b)
     }
 
     const approving = approveRun(b, action, expectedRun, approveVaultMoves)
     const current = b.entries[b.index]
-    const encrypted = await cipher(self.secret, b, token, true)
+    const encrypted = await cipher(runner.secret, b, token, true)
     let access: string | StoredAccess = encrypted
 
-    await self.resolve(token, since, (grantId, expiresAt) => {
+    await runner.resolve(token, since, (grantId, expiresAt) => {
       access = { grantId, expiresAt, encrypted }
     })
     beginRun(b, crypto.randomUUID(), Date.now())
     // Preserve the no-progress budget across manual resumes.
-    const store = self.plans(since)
+    const store = planStore(runner, since)
 
     for (const e of b.entries.slice(b.index)) {
       const op = draft ? structuredClone(draft.plans.get(e.id)) : await store.getPlan(e.id)
@@ -151,7 +152,7 @@ export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchT
       await store.storePlan(e.id, op)
     }
 
-    await self.storage.transaction(async (tx) => {
+    await runner.storage.transaction(async (tx) => {
       // Pin the extra moves to both records atomically. A retry with no
       // explicit approval keeps the original plan and cannot vault more.
       if (approving) {
@@ -171,7 +172,7 @@ export const controlQueue = async (ctx: QueueContext, ...args: Parameters<BatchT
       await tx.put(key, b)
       await tx.setAlarm(b.next)
     })
-    self.drafts.delete(id)
+    runner.drafts.delete(id)
     return summary(b)
   })
 }

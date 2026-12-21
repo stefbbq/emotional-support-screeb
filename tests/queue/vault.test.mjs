@@ -6,7 +6,8 @@ import { PreviewBlocked } from '../../src/application/queue/batch.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { receipt, summary } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
-import { BatchRunner } from '../../src/infrastructure/storage/batchRunner.ts'
+import { createBatchRunner, tickQueue } from '../../src/infrastructure/storage/batchRunner.ts'
+import { queueTools } from '../../src/infrastructure/storage/queueTools.ts'
 import { vaultBucket } from '../../src/application/planning/vault.ts'
 import { equipBuild } from '../../src/application/execution/equip.ts'
 
@@ -152,7 +153,7 @@ test('start needs approval of the pinned moves, and a changed plan cannot run', 
   const { batch } = await preview([build(3, 10)])
   const storage = { get: async (k) => (k === 'buildQueue' ? structuredClone(batch) : undefined) }
 
-  const runner = new BatchRunner(
+  const runner = createBatchRunner(
     storage,
     '',
     (run) => run(),
@@ -160,7 +161,7 @@ test('start needs approval of the pinned moves, and a changed plan cannot run', 
     async () => client,
   )
 
-  const tools = runner.tools(1, client, 'demo', true)
+  const tools = queueTools(runner, 1, client, 'demo', true)
 
   await assert.rejects(tools.control(batch.id, 'start'), /approveVaultMoves/)
   batch.vaultApproved = true
@@ -266,7 +267,7 @@ test('queue control approves the displayed moves once and resumes with the same 
     },
   }
 
-  const runner = new BatchRunner(
+  const runner = createBatchRunner(
     storage,
     Buffer.alloc(32).toString('base64url'),
     (run) => run(),
@@ -274,14 +275,14 @@ test('queue control approves the displayed moves once and resumes with the same 
     async () => client,
   )
 
-  const tools = runner.tools(1, client, 'demo', true)
+  const tools = queueTools(runner, 1, client, 'demo', true)
   const started = await tools.control(batch.id, 'start', undefined, true)
 
   assert.equal(started.requiresVaultApproval, false)
   assert.equal((await tools.control(batch.id, 'pause')).status, 'paused')
   assert.equal((await tools.control(batch.id, 'resume')).status, 'running')
   rows.get('buildQueue').next = 0
-  await runner.tick()
+  await tickQueue(runner)
   assert.equal(rows.get('buildQueue').status, 'completed', rows.get('buildQueue').reason)
   assert.deepEqual(actions, ['vault 2', 'pull 10', 'save 3'])
   assert.equal((await tools.status(batch.id)).outcome.vaulted[0].itemId, '2')
@@ -329,7 +330,7 @@ const simulateRunner = (f, batch, resolve = async () => f.client) => {
   const reports = []
 
   const create = () =>
-    new BatchRunner(
+    createBatchRunner(
       storage,
       Buffer.alloc(32).toString('base64url'),
       (run) => run(),
@@ -339,11 +340,11 @@ const simulateRunner = (f, batch, resolve = async () => f.client) => {
     )
 
   const runner = create()
-  const tools = runner.tools(1, f.client, 'demo', true)
+  const tools = queueTools(runner, 1, f.client, 'demo', true)
 
   const tick = async (restart = false) => {
     rows.get('buildQueue').next = 0
-    await (restart ? create() : runner).tick()
+    await tickQueue(restart ? create() : runner)
     return tools.status()
   }
 
@@ -419,7 +420,7 @@ test('slot 3 confirmed, 1642 on slot 4 replans without silently moving anything'
   const finished = await tick()
 
   assert.deepEqual(finished.outcome.confirmedSlots, [3, 4])
-  await runner.tick()
+  await tickQueue(runner)
   assert.equal(f.actions.filter((a) => a === 'save 3').length, 1)
   assert.equal(f.actions.filter((a) => a === 'save 4').length, 1)
   assert.equal((await tools.task(blocked.decision.revision, false)).status, 'blocked')
@@ -880,11 +881,11 @@ test('only a newer token for the running grant survives a restart, never a diffe
   const { outcome } = await tools.control(batch.id, 'start')
   const access = () => rows.get('buildQueueAccess')
 
-  await runner.tools(1, f.client, 'foreign', true).status()
+  await queueTools(runner, 1, f.client, 'foreign', true).status()
   assert.equal(access().expiresAt, 1)
-  await runner.tools(1, f.client, 'newer', false).status()
+  await queueTools(runner, 1, f.client, 'newer', false).status()
   assert.equal(access().expiresAt, 1)
-  await runner.tools(1, f.client, 'newer', true).task(outcome.run.id, false)
+  await queueTools(runner, 1, f.client, 'newer', true).task(outcome.run.id, false)
   await tools.status()
   assert.equal(access().expiresAt, 2)
   assert.equal(JSON.stringify(access()).includes('newer'), false)

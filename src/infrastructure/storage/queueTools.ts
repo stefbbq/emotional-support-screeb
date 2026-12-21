@@ -8,14 +8,14 @@ import { previewBatch } from '../../application/queue/previewBatch.ts'
 import { SECOND_MS } from '../../shared/time.ts'
 import { type QueueContext, key, renewAccess } from './queueAccess.ts'
 import { controlQueue } from './queueControl.ts'
-import type { BatchRunner } from './batchRunner.ts'
+import { type BatchRunner, planStore, previewStore, queueChanged, rearmQueue, rememberDraft } from './batchRunner.ts'
 
 const RETRY_AFTER_MS = 2_000
 
-export const queueTools = (self: BatchRunner, since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools => {
+export const queueTools = (runner: BatchRunner, since: number, client: BungieClient, token: string, canWrite: boolean): BatchTools => {
   const get = async (id?: string) => {
-    const b = await self.storage.get<Batch>(key)
-    const draft = id && self.drafts.get(id)
+    const b = await runner.storage.get<Batch>(key)
+    const draft = id && runner.drafts.get(id)
 
     if (draft && draft.since === since && draft.expires > Date.now() && draft.batch && b?.id !== id) return structuredClone(draft.batch)
     if (id && b?.since === since && id !== b.id)
@@ -26,15 +26,15 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
   }
 
   const check = async () => {
-    if (!canWrite || !(await self.authorized(since))) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission is required.')
+    if (!canWrite || !(await runner.authorized(since))) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission is required.')
   }
 
-  const ctx: QueueContext = { self, since, client, token, canWrite, get, check }
+  const ctx: QueueContext = { runner, since, client, token, canWrite, get, check }
   const renew = (b: Batch) => renewAccess(ctx, b)
 
   const tools: BatchTools = {
     checkIdle: async (target) => {
-      const b = await self.storage.get<Batch>(key)
+      const b = await runner.storage.get<Batch>(key)
 
       if (
         target &&
@@ -52,27 +52,27 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
     status: async (id, waitSeconds = 0) => {
       // Never wait inside serialize(). Alarms and stop requests need that lock.
       const deadline = Date.now() + waitSeconds * SECOND_MS
-      let version = self.generation
+      let version = runner.generation
       let b = await get(id)
 
       await renew(b).catch(() => {})
-      await self.rearm(b).catch(() => {})
+      await rearmQueue(runner, b).catch(() => {})
       const run = b.run?.id
 
       while (b.status === 'running' && Date.now() < deadline && b.run?.id === run) {
-        await self.changed(version, deadline - Date.now())
-        version = self.generation
+        await queueChanged(runner, version, deadline - Date.now())
+        version = runner.generation
         b = await get(b.id)
       }
 
       const entry = b.entries[b.index]
-      const op = entry && (await self.plans(since).getPlan(entry.id))
+      const op = entry && (await planStore(runner, since).getPlan(entry.id))
 
       return { ...summary(b), currentWrites: op?.writes, equipmentAttempts: op?.equips }
     },
     task: async (id, cancel, choice) => {
       await check()
-      const b = await self.storage.get<Batch>(key)
+      const b = await runner.storage.get<Batch>(key)
 
       if (b?.since === since && b.run?.id === id && b.expires > Date.now() && b.status === 'running') {
         if (choice) return
@@ -88,7 +88,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       const archive = `receipt:${since}:${id}`
 
       type Saved = ReturnType<typeof receipt> & { requestedAction?: string }
-      const saved = await self.storage.get<Saved>(archive)
+      const saved = await runner.storage.get<Saved>(archive)
 
       if (!saved || saved.expiresAt <= Date.now()) return
 
@@ -104,7 +104,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       if (!choice) return { ...saved, awaitingChoice: true }
       // Form replies record a preference only. A revised plan must still
       // be previewed and approved through the normal tool controls.
-      return self.storage.transaction(async (tx) => {
+      return runner.storage.transaction(async (tx) => {
         const live = await tx.get<Batch>(key)
         const current = await tx.get<Saved>(archive)
 
@@ -130,7 +130,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
       const plans = new Map<string, Operation>()
 
       const cache = {
-        ...self.previews(since),
+        ...previewStore(runner, since),
         storePlan: async (id: string, op: Operation) => {
           plans.set(id, op)
         },
@@ -149,7 +149,7 @@ export const queueTools = (self: BatchRunner, since: number, client: BungieClien
 
       // New previews include making room. Older records retain their original scope.
       batch.makeRoom = true
-      self.remember(batch.id, { since, expires: batch.expires, batch, plans })
+      rememberDraft(runner, batch.id, { since, expires: batch.expires, batch, plans })
       return {
         ...summary(batch),
         preview: previews,

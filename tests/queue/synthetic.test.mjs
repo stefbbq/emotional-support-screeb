@@ -50,7 +50,7 @@ const scenario = (tick, data, seed, options) => {
 
     const approvals = batch.entries.map((e) => db.get(e.id))
 
-    // Match BatchRunner.control('start') which exchanges the preview window for the approved runtime.
+    // Match the queue's start control, which exchanges the preview window for the approved runtime.
     batch.started = Date.now()
     batch.expires = batch.started + 3600000
     for (const op of approvals) op.expiresAt = batch.expires

@@ -46,6 +46,9 @@ export type McpGrant = {
   country: string
 }
 
+type QueueModules = typeof import('../infrastructure/storage/batchRunner.ts') & typeof import('../infrastructure/storage/queueTools.ts')
+type LoadedQueue = QueueModules & { runner: BatchRunner }
+
 export abstract class PlayerBase<
   Env extends { BUNGIE_API_KEY: string; MCP_RESOURCE: string; ONBOARDING_SESSION_KEY: string },
 > extends DurableObject<Env> {
@@ -119,25 +122,29 @@ export abstract class PlayerBase<
   }
   // The queue and the tools pull in the bundled game data, about 70 ms and 26 MB to evaluate. Loading both on
   // first use keeps that out of isolate startup, so the site, sign-in and the usage and rollup objects never pay for it.
-  private batches?: Promise<BatchRunner>
-  private runner() {
-    return (this.batches ??= import('../infrastructure/storage/batchRunner.ts').then(
-      ({ BatchRunner }) =>
-        new BatchRunner(
-          this.ctx.storage,
-          this.env.ONBOARDING_SESSION_KEY,
-          (run) => this.serialize(run),
-          (since) => this.authorized(since),
-          async (token, since, verified) =>
-            profileReaders(await this.resolveBatch(token, since, verified), this.cache, this.evidence(since), String(since)).fresh,
-          (metrics) =>
-            this.ctx.waitUntil(
-              this.reportMetrics(metrics).catch(() => {
-                console.warn('Queue metrics unavailable')
-              }),
-            ),
-        ),
-    ))
+  private batches?: Promise<LoadedQueue>
+  private loadQueue() {
+    return (this.batches ??= Promise.all([
+      import('../infrastructure/storage/batchRunner.ts'),
+      import('../infrastructure/storage/queueTools.ts'),
+    ]).then(([queue, tools]) => ({
+      ...queue,
+      ...tools,
+      runner: queue.createBatchRunner(
+        this.ctx.storage,
+        this.env.ONBOARDING_SESSION_KEY,
+        (run) => this.serialize(run),
+        (since) => this.authorized(since),
+        async (token, since, verified) =>
+          profileReaders(await this.resolveBatch(token, since, verified), this.cache, this.evidence(since), String(since)).fresh,
+        (metrics) =>
+          this.ctx.waitUntil(
+            this.reportMetrics(metrics).catch(() => {
+              console.warn('Queue metrics unavailable')
+            }),
+          ),
+      ),
+    })))
   }
 
   protected abstract reportMetrics(metrics: QueueMetrics): Promise<void>
@@ -179,7 +186,7 @@ export abstract class PlayerBase<
     if (disconnect) this.clearing++
     return this.serialize(async () => {
       if (!(await this.authorized(signedInAt))) return false
-      const runner = disconnect ? await this.runner() : undefined
+      const queue = disconnect ? await this.loadQueue() : undefined
 
       this.cache.invalidate()
 
@@ -187,7 +194,7 @@ export abstract class PlayerBase<
         this.platforms.clear()
         this.proposals.clear()
         this.accounts.clear()
-        runner?.discardDrafts()
+        queue?.discardDrafts(queue.runner)
         await Promise.all(this.reports)
         await this.forgetUsage()
       }
@@ -220,7 +227,7 @@ export abstract class PlayerBase<
             if (ids.length) await tx.delete(ids)
           }
 
-          await runner?.clear(tx)
+          await queue?.clearQueue(tx)
           await tx.setAlarm(now + cutoffLifetime)
         }
       })
@@ -232,7 +239,7 @@ export abstract class PlayerBase<
 
   async alarm() {
     await this.serialize(async () => {
-      const queueNext = await (await this.runner()).tick()
+      const queueNext = await this.loadQueue().then((queue) => queue.tickQueue(queue.runner))
       const now = Date.now()
       const expired: string[] = []
       let next = Math.min(queueNext, await collectExpired(this.ctx.storage, now))
@@ -277,13 +284,13 @@ export abstract class PlayerBase<
       : new LiveBungieClient(this.env.BUNGIE_API_KEY, accessToken!, this.definitions, this.knownAccount(since))
 
     const { fresh: client, browse } = profileReaders(base, this.cache, this.evidence(since), JSON.stringify([review, since, canWrite]))
-    const runner = await this.runner()
+    const queue = await this.loadQueue()
     const { createDestinyMcp } = await import('../interfaces/mcp/tools.ts')
-    const plans = runner.plans(since)
+    const plans = queue.planStore(queue.runner, since)
 
     const services: ToolContext = {
       ...plans,
-      previews: runner.previews(since),
+      previews: queue.previewStore(queue.runner, since),
       proposals: this.proposals.forGrant(since),
       readLooks: () => this.ctx.storage.get('fashion:v1'),
       saveLooks: async (looks) => {
@@ -295,7 +302,7 @@ export abstract class PlayerBase<
         if (value) await this.ctx.storage.put('build-preferences:v1', value)
         else await this.ctx.storage.delete('build-preferences:v1')
       },
-      batch: runner.tools(since, client, grant.batchToken, canWrite),
+      batch: queue.queueTools(queue.runner, since, client, grant.batchToken, canWrite),
       storePlan: async (id, value) => {
         if (!canWrite) throw new Refusal('PERMISSION_REQUIRED', 'Gear permission required.')
         await plans.storePlan(id, value)

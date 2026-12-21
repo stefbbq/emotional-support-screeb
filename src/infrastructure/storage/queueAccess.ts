@@ -13,7 +13,7 @@ export type StoredAccess = { encrypted: string; grantId: string; expiresAt: numb
 export type Signal = { id: string; run?: string; action: 'pause' | 'cancel' }
 
 export type QueueContext = {
-  self: BatchRunner
+  runner: BatchRunner
   since: number
   client: BungieClient
   token: string
@@ -41,20 +41,20 @@ export const cipher = async (secret: string, batch: Batch, value: string, encryp
 // Only a newer, fully verified token from the original authorization can
 // replace the running credential. Never renew a paused or superseded run.
 export const renewAccess = async (ctx: QueueContext, b: Batch) => {
-  const { self, since, token, canWrite } = ctx
+  const { runner, since, token, canWrite } = ctx
 
   if (!token || !canWrite || b.status !== 'running' || !b.run) return
-  const old = await self.storage.get<string | StoredAccess>(accessKey)
+  const old = await runner.storage.get<string | StoredAccess>(accessKey)
 
-  if (!old || typeof old === 'string' || (await cipher(self.secret, b, old.encrypted, false)) === token) return
+  if (!old || typeof old === 'string' || (await cipher(runner.secret, b, old.encrypted, false)) === token) return
   let replacement: StoredAccess | undefined
-  const encrypted = await cipher(self.secret, b, token, true)
+  const encrypted = await cipher(runner.secret, b, token, true)
 
-  await self.resolve(token, since, (grantId, expiresAt) => {
+  await runner.resolve(token, since, (grantId, expiresAt) => {
     if (grantId === old.grantId && expiresAt > old.expiresAt) replacement = { grantId, expiresAt, encrypted }
   })
-  if (!replacement || !(await self.authorized(since))) return
-  await self.storage.transaction(async (tx) => {
+  if (!replacement || !(await runner.authorized(since))) return
+  await runner.storage.transaction(async (tx) => {
     const active = await tx.get<Batch>(key)
     const current = await tx.get<StoredAccess>(accessKey)
 
