@@ -2,7 +2,7 @@ import { HTTP_NOT_FOUND } from './shared/http.ts'
 import type { Env } from './worker/env.ts'
 import { provider } from './worker/oauth.ts'
 
-export { PlayerState } from './worker/player-state.ts'
+export { PlayerState } from './worker/playerState.ts'
 
 export default {
   fetch(request, env, ctx) {

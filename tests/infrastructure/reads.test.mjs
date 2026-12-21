@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { playerReads, profileReaders } from '../../src/infrastructure/cache/player-reads.ts'
+import { playerReads, profileReaders } from '../../src/infrastructure/cache/playerReads.ts'
 import { collectExpired, ensureIndex } from '../../src/infrastructure/storage/expiry.ts'
 import { wake } from '../../src/infrastructure/storage/alarm.ts'
 import { actions } from '../../src/domain/actions.ts'

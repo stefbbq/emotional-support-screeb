@@ -3,7 +3,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup } from 'so
 import { SECOND_MS } from '../../../src/shared/time.ts'
 import { type Access, AccessDenied, usageReport } from '../api.ts'
 import { type Day, PERCENT, count, dateLabel, percent } from '../model.ts'
-import { type Group, type UsageReport, allTools, region } from '../usage-model.ts'
+import { type Group, type UsageReport, allTools, region } from '../usageModel.ts'
 import { sampleUsage } from '../sample/usage.ts'
 
 const DATE_LABELS = 6

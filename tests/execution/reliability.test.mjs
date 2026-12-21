@@ -6,7 +6,7 @@ import { PreviewBlocked, stopBatch } from '../../src/application/queue/batch.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { receipt, summary } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
-import { assessPiece } from '../../src/application/planning/armor-advice.ts'
+import { assessPiece } from '../../src/application/planning/armorAdvice.ts'
 import { energyReport } from '../../src/application/planning/energy.ts'
 
 const member = { membershipId: '88', membershipType: 3 }
@@ -575,7 +575,7 @@ test('queue keeps character plug sets after equip and on restart, including a re
 })
 
 test('a matching socket response confirms freed energy, unrelated or incomplete responses require a read', async (t) => {
-  const { writeBuildSockets } = await import('../../src/application/execution/change-sockets.ts')
+  const { writeBuildSockets } = await import('../../src/application/execution/changeSockets.ts')
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   for (const mode of ['match', 'wrong', 'incomplete', 'missing']) {
     let reads = 0,

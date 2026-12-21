@@ -1,4 +1,4 @@
-import masterworks from '../../domain/builds/armor-energy.json' with { type: 'json' }
+import masterworks from '../../domain/builds/armorEnergy.json' with { type: 'json' }
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type Socket, itemDefinition } from '../../domain/inventory/inventory.ts'
 

@@ -11,7 +11,7 @@ import { type Milestone, type Profile, nextSteps, questPage } from '../../applic
 import { readJournal } from '../../application/progression/journey.ts'
 import { questPath } from '../../application/progression/questPath.ts'
 import { weekly } from '../../application/progression/weekly.ts'
-import { demoJournal } from '../../infrastructure/bungie/review-data.ts'
+import { demoJournal } from '../../infrastructure/bungie/reviewData.ts'
 import { toolResult } from './result.ts'
 
 const MILESTONE_ACTIVITIES = 2

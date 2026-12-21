@@ -8,7 +8,7 @@ import { previewBatch } from '../../application/queue/previewBatch.ts'
 import { SECOND_MS } from '../../shared/time.ts'
 import { type QueueContext, key, renewAccess } from './queueAccess.ts'
 import { controlQueue } from './queueControl.ts'
-import type { BatchRunner } from './batch-runner.ts'
+import type { BatchRunner } from './batchRunner.ts'
 
 const RETRY_AFTER_MS = 2_000
 

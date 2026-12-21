@@ -38,7 +38,7 @@ run(['--experimental-transform-types', '--test', 'tests/queue/synthetic.test.mjs
   SCREEB_GRIDS: '16',
 })
 if (mode === 'deploy') {
-  if (primary) run(['scripts/chatgpt-evaluation.mjs'])
+  if (primary) run(['scripts/chatgptEvaluation.mjs'])
   run([worker, 'deploy'])
   if (!primary) {
     console.log('Self-hosted Worker published. The hosted reviewer check is restricted to the primary site.')

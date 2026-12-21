@@ -12,7 +12,7 @@ export async function writeArmorEnergy(db) {
   }
   if (!Object.keys(rows).length) throw new Error('No armor energy definitions.')
   await writeFile(
-    'src/domain/builds/armor-energy.json',
+    'src/domain/builds/armorEnergy.json',
     `{\n${Object.entries(rows)
       .map(([id, row]) => `${JSON.stringify(id)}:${JSON.stringify(row)}`)
       .join(',\n')}\n}\n`,

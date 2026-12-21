@@ -2,7 +2,7 @@ import { actions, asWrite } from '../../domain/actions.ts'
 import { BungieClient } from './bungie.ts'
 import { type ItemDetails, postmasterBucket } from '../../domain/inventory/inventory.ts'
 import type { Profile } from '../../application/progression/progress.ts'
-import { definitions, gear, lockedAspect, member, plug, warlock } from './review-data.ts'
+import { definitions, gear, lockedAspect, member, plug, warlock } from './reviewData.ts'
 import type { PresetIds } from '../../application/execution/loadouts.ts'
 
 type Snapshot = Record<string, number[]>

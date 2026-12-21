@@ -6,7 +6,7 @@ import { PreviewBlocked } from '../../src/application/queue/batch.ts'
 import { stepBatch } from '../../src/application/queue/stepBatch.ts'
 import { receipt, summary } from '../../src/application/queue/receipt.ts'
 import { previewBatch } from '../../src/application/queue/previewBatch.ts'
-import { BatchRunner } from '../../src/infrastructure/storage/batch-runner.ts'
+import { BatchRunner } from '../../src/infrastructure/storage/batchRunner.ts'
 import { vaultBucket } from '../../src/application/planning/vault.ts'
 import { equipBuild } from '../../src/application/execution/equip.ts'
 
@@ -541,7 +541,7 @@ test('a readback showing copy B rather than A never confirms or repeats the save
 })
 
 test('six moves with duplicate copies share a single replication wait across a restart', async (t) => {
-  const { playerReads, profileReaders } = await import('../../src/infrastructure/cache/player-reads.ts')
+  const { playerReads, profileReaders } = await import('../../src/infrastructure/cache/playerReads.ts')
   const f = duplicateCopies()
   const { a, b, client, item, carried, equipped, vault, actions, store } = f
   carried.push(item(3))
@@ -649,7 +649,7 @@ test('a plain retry never approves a new deposit, and a changed item is never su
 })
 
 test('the native prompt offers the exact vault change, and records approval without moving anything', async () => {
-  const { handleMcp, revision } = await import('../../src/interfaces/mcp/mcp-tasks.ts')
+  const { handleMcp, revision } = await import('../../src/interfaces/mcp/mcpTasks.ts')
   for (const answer of ['Move and continue', 'Leave paused']) {
     const { f, batch, blocked, tools, tick } = await fullEnergyAfterPreview()
     const taskId = blocked.decision.revision

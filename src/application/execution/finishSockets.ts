@@ -4,7 +4,7 @@ import { delay } from '../../shared/runtime.ts'
 import { armorMod } from '../planning/armor.ts'
 import tuning from '../tuning.json' with { type: 'json' }
 import type { Run } from './buildRun.ts'
-import { writeBuildSockets } from './change-sockets.ts'
+import { writeBuildSockets } from './changeSockets.ts'
 import { started } from './equipment.ts'
 import type { planBuildSockets } from './planSockets.ts'
 import { checkEquipped } from './save.ts'

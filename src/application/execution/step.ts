@@ -1,5 +1,5 @@
 import type { VaultMove } from '../planning/vault.ts'
-import type { writeBuildSockets } from './change-sockets.ts'
+import type { writeBuildSockets } from './changeSockets.ts'
 import type { planBuildSockets } from './planSockets.ts'
 import type { equipBuild } from './equip.ts'
 import type { describeStyle, saveStyle } from './loadouts.ts'

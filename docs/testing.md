@@ -52,11 +52,11 @@ Separate reconstructions use invented IDs and timings based on player reports. T
 
 ## ChatGPT release comparison
 
-Run `node scripts/chatgpt-evaluation.mjs --prompts`. Compare the frozen 0.14.1 Worker with the candidate commit in separate ChatGPT test connections. Use fresh simulated accounts for each trial. Run all eight cases three times per permission level on both versions. Check the state in the reviewer account after each conversation. An unavailable requirement calls for an accurate pause. Record whether an answer matched the actual evidence. A correct refusal with no save is a successful outcome.
+Run `node scripts/chatgptEvaluation.mjs --prompts`. Compare the frozen 0.14.1 Worker with the candidate commit in separate ChatGPT test connections. Use fresh simulated accounts for each trial. Run all eight cases three times per permission level on both versions. Check the state in the reviewer account after each conversation. An unavailable requirement calls for an accurate pause. Record whether an answer matched the actual evidence. A correct refusal with no save is a successful outcome.
 
 Store observations in the ignored `.local/chatgpt-evaluation.json`. Use fields `client` (ChatGPT), `model` (displayed model or “undisclosed”), `simulated` (true), `revision` (candidate Git SHA), `baseline` (0.14.1) and a `trials` array. Each trial needs a distinct local `id`, `catalog` (baseline or candidate), `case` (prompt ID), `permission` (read or gear), `calls` (ordered tool names), `bytes` (serialized tool results), optional `tokens`, `unapprovedWrites` (count), and booleans `slotVerified`, `claimedSaved` and `correctAnswer`. Exclude credentials, conversation text and player identifiers.
 
-Run `node scripts/chatgpt-evaluation.mjs` to score the report. The primary deployment checks this evidence before publishing. Investigate regressions and document findings under `regressionReview`. The scorer rejects incomplete reports, unauthorized changes and false saves on the candidate. Local catalog tests measure JSON bytes independently. They do not represent model performance.
+Run `node scripts/chatgptEvaluation.mjs` to score the report. The primary deployment checks this evidence before publishing. Investigate regressions and document findings under `regressionReview`. The scorer rejects incomplete reports, unauthorized changes and false saves on the candidate. Local catalog tests measure JSON bytes independently. They do not represent model performance.
 
 ## Legacy conversation checks
 

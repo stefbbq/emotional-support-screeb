@@ -6,7 +6,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 
 import { createDestinyMcp } from '../../src/interfaces/mcp/tools.ts'
 import { ProposalCache } from '../../src/infrastructure/cache/proposals.ts'
-import { score, trials } from '../../scripts/chatgpt-evaluation.mjs'
+import { score, trials } from '../../scripts/chatgptEvaluation.mjs'
 
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value))
 for (const scope of ['read', 'full'])
@@ -19,7 +19,7 @@ for (const scope of ['read', 'full'])
     await client.connect(b)
     t.after(() => client.close())
     const { tools } = await client.listTools()
-    const baseline = JSON.parse(readFileSync(`tests/fixtures/catalog-${scope}-0.14.1.json`, 'utf8'))
+    const baseline = JSON.parse(readFileSync(`tests/fixtures/catalog/0.14.1/${scope}.json`, 'utf8'))
     const guide = readFileSync('docs/mcp-migration.md', 'utf8')
     assert.equal(baseline.length, full ? 39 : 28)
     assert.equal(tools.length, full ? 16 : 9)

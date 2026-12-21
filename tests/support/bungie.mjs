@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 import { armorMod } from '../../src/domain/builds/mods.ts'
 import { BungieRejection, BungieThrottle } from '../../src/domain/game.ts'
-import { playerReads, profileReaders } from '../../src/infrastructure/cache/player-reads.ts'
+import { playerReads, profileReaders } from '../../src/infrastructure/cache/playerReads.ts'
 import { vault } from './account.mjs'
 
 function random(seed) {

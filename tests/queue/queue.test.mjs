@@ -164,7 +164,7 @@ test('ten delayed saves with throttling reconcile after restart without duplicat
 })
 
 test('native tasks preserve blocked, paused and cancelled queue outcomes', async () => {
-  const { handleMcp, revision } = await import('../../src/interfaces/mcp/mcp-tasks.ts')
+  const { handleMcp, revision } = await import('../../src/interfaces/mcp/mcpTasks.ts')
   const taskId = crypto.randomUUID()
   for (const status of ['blocked', 'paused', 'cancelled']) {
     const request = new Request('https://example.org/mcp', {

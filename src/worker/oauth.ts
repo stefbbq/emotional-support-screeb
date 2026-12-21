@@ -12,7 +12,7 @@ import { HTTP_FORBIDDEN, HTTP_METHOD_NOT_ALLOWED, HTTP_SERVICE_UNAVAILABLE, HTTP
 import { country, platform } from '../application/usage/calls.ts'
 import { type BungieGrant, BungieGrantExpired, exchangeBungieToken } from '../infrastructure/bungie/bungie.ts'
 import { type AccessProps, type Env, read, validReviewGrant, write } from './env.ts'
-import { type McpGrant, grantLifetimeSeconds } from './player-base.ts'
+import { type McpGrant, grantLifetimeSeconds } from './playerBase.ts'
 import { browse } from './routes.ts'
 
 const ACCESS_TOKEN_SECONDS = 1800

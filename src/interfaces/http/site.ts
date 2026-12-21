@@ -41,7 +41,7 @@ function frame(body: string, options: PageOptions = {}) {
   <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png">
   <link rel="icon" type="image/svg+xml" sizes="any" href="/assets/screeb.svg">
   <link rel="stylesheet" href="/assets/screeb.css">
-  ${options.copyUrl ? '<script src="/assets/copy-url.js" defer></script>' : ''}
+  ${options.copyUrl ? '<script src="/assets/copyUrl.js" defer></script>' : ''}
 </head>
 <body>
   <header class="site-header wrap">

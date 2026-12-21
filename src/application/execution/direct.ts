@@ -19,7 +19,7 @@ import {
 import { type Journal, type OperationStorage, operation } from './operations.ts'
 import type { SocketChange } from '../planning/sockets.ts'
 import { planTransfers } from '../planning/vault.ts'
-import { setBuildSockets } from './change-sockets.ts'
+import { setBuildSockets } from './changeSockets.ts'
 import { equipBuild, transfer } from './equip.ts'
 import { checkEquipped } from './save.ts'
 

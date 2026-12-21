@@ -1,8 +1,8 @@
 // Rebuild the small, public English item index. Never read or store player profiles here.
 import { readFile, writeFile } from 'node:fs/promises'
 
-import { writeFashion } from './fashion-catalog.mjs'
-import { writeArmorEnergy } from './armor-energy.mjs'
+import { writeFashion } from './fashionCatalog.mjs'
+import { writeArmorEnergy } from './armorEnergy.mjs'
 import { buildIndexes } from './indexes.mjs'
 const origin = 'https://www.bungie.net'
 const local = process.argv.includes('--offline')
@@ -93,5 +93,5 @@ const out = `{"version":${JSON.stringify(manifest.version)},\n"gear":{\n${rows(g
   sockets,
 )},\n"artifacts":${JSON.stringify(artifacts)}}\n`
 await writeFile('src/domain/inventory/catalog.json', out)
-await writeFile('src/domain/builds/mod-costs.json', `{\n${rows(costs)}\n}\n`)
+await writeFile('src/domain/builds/modCosts.json', `{\n${rows(costs)}\n}\n`)
 console.log(manifest.version, Object.keys(gear).length, 'items', Object.keys(plugs).length, 'plugs', out.length, 'characters')

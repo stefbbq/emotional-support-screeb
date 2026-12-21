@@ -2,7 +2,7 @@
 import { AES_GCM_IV_BYTES } from '../../shared/runtime.ts'
 import { type BungieClient } from '../../domain/game.ts'
 import { type Batch } from '../../application/queue/batch.ts'
-import type { BatchRunner } from './batch-runner.ts'
+import type { BatchRunner } from './batchRunner.ts'
 
 const AES_KEY_BYTES = 32
 

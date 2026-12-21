@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { inflateRawSync } from 'node:zlib'
 
-import { packages, zip } from '../../scripts/package-plugins.mjs'
+import { packages, zip } from '../../scripts/packagePlugins.mjs'
 import { toolNames } from '../../src/application/usage/calls.ts'
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')

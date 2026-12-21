@@ -138,8 +138,8 @@ const config = [
     files: [
       'src/domain/components.ts',
       'src/domain/enums.ts',
-      'src/infrastructure/bungie/review-data.ts',
-      'src/infrastructure/bungie/review-client.ts',
+      'src/infrastructure/bungie/reviewData.ts',
+      'src/infrastructure/bungie/reviewClient.ts',
       'dashboard/src/sample/**',
     ],
     rules: { 'no-magic-numbers': 'off' },

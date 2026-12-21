@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { setBuildSockets } from '../../src/application/execution/change-sockets.ts'
+import { setBuildSockets } from '../../src/application/execution/changeSockets.ts'
 import { inspectItem } from '../../src/application/planning/sockets.ts'
 import { fashion } from '../../src/application/planning/fashion.ts'
 import { catalogVersion } from '../../src/domain/inventory/catalog.ts'

@@ -1,5 +1,5 @@
 import scoring from '../scoring.json' with { type: 'json' }
-import costs from './mod-costs.json' with { type: 'json' }
+import costs from './modCosts.json' with { type: 'json' }
 
 export const MAX_MOD_SLOTS = 5
 const CHOICES_PER_SLOT = 5

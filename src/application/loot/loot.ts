@@ -1,5 +1,5 @@
 import { Component } from '../../domain/components.ts'
-import { describeOwned } from '../planning/build-gear.ts'
+import { describeOwned } from '../planning/buildGear.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import { type GearProfile, inventoryComponents, listOwned } from '../../domain/inventory/inventory.ts'
 import { type LootState, checkpoint } from '../../domain/loot/history.ts'

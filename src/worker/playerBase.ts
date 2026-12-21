@@ -13,15 +13,15 @@ import {
   LiveBungieClient,
 } from '../infrastructure/bungie/bungie.ts'
 import type { QueueMetrics } from '../application/queue/metrics.ts'
-import type { BatchRunner } from '../infrastructure/storage/batch-runner.ts'
+import type { BatchRunner } from '../infrastructure/storage/batchRunner.ts'
 import type { LootState } from '../application/loot/loot.ts'
 import type { ToolContext } from '../interfaces/mcp/tools.ts'
 import { type UsageCall, country, platform, toolName } from '../application/usage/calls.ts'
 import { clientHint, toolFailed } from '../interfaces/mcp/usage.ts'
-import { handleMcp } from '../interfaces/mcp/mcp-tasks.ts'
-import { ReviewClient } from '../infrastructure/bungie/review-client.ts'
+import { handleMcp } from '../interfaces/mcp/mcpTasks.ts'
+import { ReviewClient } from '../infrastructure/bungie/reviewClient.ts'
 import { collectExpired, indexExpiry } from '../infrastructure/storage/expiry.ts'
-import { type EvidenceStore, playerReads, profileReaders } from '../infrastructure/cache/player-reads.ts'
+import { type EvidenceStore, playerReads, profileReaders } from '../infrastructure/cache/playerReads.ts'
 
 // Keep only a revocation cutoff while old grants could still be presented from KV.
 const GRANT_LIFETIME_DAYS = 30
@@ -113,7 +113,7 @@ export abstract class PlayerBase<
   // first use keeps that out of isolate startup, so the site, sign-in and the usage and rollup objects never pay for it.
   private batches?: Promise<BatchRunner>
   private runner() {
-    return (this.batches ??= import('../infrastructure/storage/batch-runner.ts').then(
+    return (this.batches ??= import('../infrastructure/storage/batchRunner.ts').then(
       ({ BatchRunner }) =>
         new BatchRunner(
           this.ctx.storage,

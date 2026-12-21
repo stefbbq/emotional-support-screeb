@@ -5,12 +5,12 @@ import { Refusal } from '../shared/refusal.ts'
 import type { QueueMetrics } from '../application/queue/metrics.ts'
 import type { UsageCall } from '../application/usage/calls.ts'
 import { LiveBungieClient } from '../infrastructure/bungie/bungie.ts'
-import { ReviewClient } from '../infrastructure/bungie/review-client.ts'
+import { ReviewClient } from '../infrastructure/bungie/reviewClient.ts'
 import { publish, record, rollupName } from '../infrastructure/storage/metrics.ts'
 import { expireUsage, forgetPlayer, playerKey, recordCall, usageName, usageReport } from '../infrastructure/storage/usage.ts'
 import { type AccessProps, type Env, read, validReviewGrant, write } from './env.ts'
 import { providerOptions } from './oauth.ts'
-import { PlayerBase } from './player-base.ts'
+import { PlayerBase } from './playerBase.ts'
 
 const MIN_TOKEN_LIFE_MS = 15_000
 

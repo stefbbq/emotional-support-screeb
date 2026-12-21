@@ -8,7 +8,7 @@ import { Component } from '../../domain/components.ts'
 import { handler } from './catalog.ts'
 import type { ToolContext } from './tools.ts'
 import type { BungieClient } from '../../domain/game.ts'
-import { findBuildGear } from '../../application/planning/build-gear.ts'
+import { findBuildGear } from '../../application/planning/buildGear.ts'
 import {
   type GearProfile,
   type ItemDetails,

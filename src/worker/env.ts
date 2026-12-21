@@ -2,8 +2,8 @@ import type { OAuthHelpers } from '@cloudflare/workers-oauth-provider'
 
 import { SECOND_MS } from '../shared/time.ts'
 import type { OnboardingEnv } from '../interfaces/http/onboarding.ts'
-import { grantLifetimeSeconds } from './player-base.ts'
-import type { PlayerState } from './player-state.ts'
+import { grantLifetimeSeconds } from './playerBase.ts'
+import type { PlayerState } from './playerState.ts'
 
 export type Env = {
   GOOGLE_CONNECTED_APPS_TOKEN?: string
