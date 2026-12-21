@@ -1,0 +1,15 @@
+:root {
+  color-scheme: dark;
+  --bg: #100d17;
+  --panel: #191422;
+  --border: #382e45;
+  --text: #f8f3ff;
+  --muted: #bfb1cb;
+  --accent: #dbb7ff;
+  --accent-strong: #ebd4ff;
+  --ink: #241332;
+  --mono: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+  font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}

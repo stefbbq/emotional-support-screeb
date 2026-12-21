@@ -1,0 +1,21 @@
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.site-header { min-height: 80px; border-bottom: 1px solid var(--border); }
+.site-header nav a { color: var(--muted); text-underline-offset: 5px; text-decoration: none; }
+.site-header nav a:hover { color: var(--text); text-decoration: underline; }
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  font-weight: 680;
+  letter-spacing: -.02em;
+}
+
+.brand img { flex-shrink: 0; }

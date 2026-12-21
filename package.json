@@ -9,7 +9,7 @@
   "scripts": {
     "catalog": "node scripts/catalog.mjs",
     "wishlist": "node scripts/indexes.mjs --wishlist",
-    "dev": "wrangler dev",
+    "dev": "node scripts/dashboard.mjs && wrangler dev",
     "check": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",

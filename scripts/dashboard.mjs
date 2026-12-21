@@ -4,6 +4,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from
 for (const args of [
   ['../node_modules/typescript/bin/tsc', '--noEmit'],
   ['node_modules/vite/bin/vite.js', 'build', '--logLevel', 'warn'],
+  ['node_modules/vite/bin/vite.js', 'build', '--config', 'vite.site.config.ts', '--logLevel', 'warn'],
 ]) {
   const result = spawnSync(process.execPath, args, { cwd: 'dashboard', stdio: 'inherit' })
 
@@ -26,3 +27,4 @@ cpSync(`${source}/_build`, 'public/_build', { recursive: true })
 rmSync(pages, { recursive: true, force: true })
 mkdirSync(pages, { recursive: true })
 for (const name of readdirSync(`${source}/site`)) copyFileSync(`${source}/site/${name}/index.html`, `${pages}/${name}.html`)
+copyFileSync('dashboard/.output/site/screeb.css', 'public/assets/screeb.css')

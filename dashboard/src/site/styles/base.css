@@ -1,0 +1,22 @@
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: url('/assets/grain.png'), radial-gradient(ellipse at 50% 10%, #251837 0, transparent 55%);
+  background-position: center, top center;
+  background-repeat: repeat, no-repeat;
+  background-blend-mode: soft-light, normal;
+  line-height: 1.55;
+}
+
+.wrap { width: min(1160px, calc(100% - 72px)); margin-inline: auto; }
+main { flex: 1; padding-bottom: 44px; }
+a { color: inherit; }
+button, input { font: inherit; }
+
+:focus-visible { outline: 3px solid #eedaff; outline-offset: 4px; }

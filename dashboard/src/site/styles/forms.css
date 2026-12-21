@@ -1,0 +1,29 @@
+.endpoint { padding: 18px; background: #130f1b; border: 1px solid var(--border); border-radius: 13px; margin-top: 25px; }
+.endpoint label { display: block; font-weight: 650; font-size: .9rem; margin-bottom: 7px; }
+.endpoint-field { display: flex; gap: 8px; align-items: stretch; }
+
+.endpoint input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
+  border: 1px solid #4a3a59;
+  border-radius: 9px;
+  background: #21182a;
+  color: var(--text);
+  padding: 12px;
+  font: .84rem var(--mono);
+}
+
+.endpoint .caption { margin-top: 8px; }
+.endpoint .copy { white-space: nowrap; }
+.review-login { margin-top: 16px; }
+.review-login input:not([type="checkbox"]):not([type="hidden"]) {
+  display: block;
+  width: 100%;
+  margin: 5px 0 16px;
+  border: 1px solid #4a3a59;
+  border-radius: 9px;
+  background: #21182a;
+  color: var(--text);
+  padding: 10px 12px;
+}

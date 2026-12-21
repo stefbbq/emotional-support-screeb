@@ -1,0 +1,20 @@
+@media (max-width: 800px) {
+  .wrap { width: calc(100% - 40px); }
+  .features article { padding: 17px; }
+}
+
+@media (max-width: 620px) {
+  .wrap { width: calc(100% - 32px); }
+  .site-header { min-height: 64px; }
+  .brand { gap: 8px; font-size: .93rem; }
+  .site-header nav a { font-size: .9rem; }
+  .hero h1 { font-size: clamp(2.53rem, 8.8vw, 4rem); }
+  .features { grid-template-columns: 1fr; }
+  .features article + article { border-inline-start: 0; border-top: 1px solid var(--border); }
+  .panel { border-radius: 17px; }
+}
+
+@media (max-width: 380px) {
+  .endpoint-field { flex-direction: column; }
+  .endpoint input { width: 100%; }
+}

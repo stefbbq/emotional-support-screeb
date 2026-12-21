@@ -1,0 +1,9 @@
+.sign-out { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 12px 24px; }
+.prose .consent-form + h2 { border-top: 1px solid var(--border); padding-top: 24px; }
+.prose p[role="status"] { color: var(--accent); }
+.text-button { border: 0; padding: 0; color: var(--accent); background: transparent; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.consent-form { margin-top: 22px; }
+.check-option { display: flex; gap: 13px; align-items: flex-start; padding: 16px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 20px; text-align: start; cursor: pointer; }
+.check-option:hover { background: #271d31; }
+.check-option input { flex-shrink: 0; width: 18px; height: 18px; margin: 3px 0 0; accent-color: var(--accent); }
+.check-option small { color: var(--muted); display: block; margin-top: 3px; }

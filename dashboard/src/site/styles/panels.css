@@ -1,0 +1,14 @@
+.panel {
+  width: min(100%, 774px);
+  margin: clamp(28px, 7vw, 78px) auto;
+  padding: clamp(22px, 5vw, 46px);
+  background: linear-gradient(145deg, #22182c, var(--panel) 64%);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  box-shadow: 0 24px 60px #08061080;
+}
+
+.panel.narrow { max-width: 650px; }
+.panel h1 { font-size: clamp(2.2rem, 5vw, 3.62rem); margin-bottom: 15px; }
+.panel .lede { margin-bottom: 0; }
+.panel > .actions { margin-top: 25px; }

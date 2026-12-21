@@ -1,0 +1,21 @@
+.button {
+  min-height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 10px 17px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: .95rem;
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.primary { color: var(--ink); background: var(--accent); }
+.primary:hover { background: var(--accent-strong); }
+.primary span { font-size: 1.11em; }
+.secondary { color: var(--text); background: #251c30; border-color: #4a3a59; }
+.secondary:hover { background: #33243f; }

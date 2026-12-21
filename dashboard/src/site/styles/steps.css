@@ -1,0 +1,12 @@
+.client-steps { margin-top: 24px; }
+.client-steps h2 { font-size: 1.12rem; margin: 0 0 10px; }
+.client-steps > ol { margin: 0 0 12px; padding-inline-start: 1.25rem; color: var(--muted); }
+.client-steps > ol strong { color: var(--text); }
+.client-steps > ol li + li { margin-top: 7px; }
+.client-steps a { color: var(--accent); text-underline-offset: 3px; }
+details { border-bottom: 1px solid var(--border); padding: 13px 0; }
+summary { cursor: pointer; font-weight: 680; }
+summary::marker { color: var(--accent); }
+details p { color: var(--muted); margin: 10px 0 2px; }
+pre { margin: 12px 0 1px; padding: 14px; overflow: auto; background: #130f1b; border: 1px solid var(--border); border-radius: 9px; text-align: start; }
+code { font: .85rem / 1.55 var(--mono); }

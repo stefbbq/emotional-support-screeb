@@ -4,5 +4,5 @@
     "jsx": "preserve", "jsxImportSource": "solid-js", "types": ["vite/client","node"],
     "allowImportingTsExtensions": true, "strict": true, "skipLibCheck": true, "noEmit": true
   },
-  "include": ["src","vite.config.ts"]
+  "include": ["src","vite.config.ts","vite.site.config.ts"]
 }

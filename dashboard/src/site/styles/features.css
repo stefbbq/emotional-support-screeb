@@ -1,0 +1,13 @@
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: #181321;
+  border: 1px solid var(--border);
+  border-radius: 17px;
+}
+
+.features article { padding: 20px 24px 23px; }
+.features article + article { border-inline-start: 1px solid var(--border); }
+.feature-mark { font: 1.2rem / 1 var(--mono); color: var(--accent); }
+.features h2 { font-size: 1.08rem; letter-spacing: -.022em; margin: 9px 0 3px; }
+.features p { font-size: .92rem; color: var(--muted); margin: 0; }
