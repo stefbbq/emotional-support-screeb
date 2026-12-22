@@ -46,28 +46,10 @@
               "expected_behavior": "Matches locked aspects to their adventures. Reports unknown unlocks separately and omits already unlocked rewards from the recommendations."
             },
             {
-              "description": "Check Guardian Rank",
-              "prompt": "What else do I need to do to rank up?",
-              "tools_triggered": "progress_guide",
-              "expected_behavior": "Shows remaining seasonal Guardian Rank objectives, counts and any completed objectives awaiting a claim."
-            },
-            {
-              "description": "Review Postmaster and recently observed gear",
-              "prompt": "Check my recent loot and tell me which duplicates are worth keeping.",
-              "tools_triggered": "inventory_search",
-              "expected_behavior": "Reports first-run baseline status if applicable and compares available rolls for reviewed items. Highlights worthwhile copies and their perks."
-            },
-            {
               "description": "Apply and snapshot an approved build",
               "prompt": "Preview a Grandmaster Warlock build using gear I own. Explain the rolls and any missing pieces. Show me an empty slot. After I approve, equip and save the verified build there.",
               "tools_triggered": "guardian_inspect, build_design, inventory_search, build_preview, build_execute, operation_status",
-              "expected_behavior": "Shows the preview, armor mod costs and empty slot, then waits for approval. On approval, uses the plan ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back. Reports delayed updates without resending the save."
-            },
-            {
-              "description": "Prepare two loadouts",
-              "prompt": "Prepare two different Warlock builds with armor mods in my first two empty slots. Show them together and wait for me to approve before running them in the background.",
-              "tools_triggered": "guardian_inspect, build_design, build_preview",
-              "expected_behavior": "Shows a single collection with two distinct empty slots, relevant mods and transfers. Explains the background run and waits for approval."
+              "expected_behavior": "Shows the preview, armor mod costs and empty slot, then waits for approval. On approval, uses the approved batch ID to equip the chosen instances, set available sockets, verify the result and read the selected slot back. Reports delayed updates without resending the save."
             },
             {
               "description": "Restyle an existing slot",

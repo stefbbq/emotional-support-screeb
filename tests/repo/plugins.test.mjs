@@ -39,6 +39,8 @@ const unzip = (archive) => {
 
 test('plugin review cases and the shared skill only name published tools', () => {
   const cases = listing.review.test_cases
+  assert.equal(cases.positive.length, 5)
+  assert.equal(cases.negative.length, 3)
   const triggered = [...cases.positive, ...cases.negative].flatMap((entry) => entry.tools_triggered?.split(', ') ?? [])
 
   assert.ok(triggered.length)
