@@ -8,18 +8,19 @@ const skill = 'skills/destiny-loadouts/SKILL.md'
 const root = new URL('../', import.meta.url)
 const read = (path) => readFileSync(new URL(path, root))
 
-// Both packages share one skill, one icon and one server. The ChatGPT manifest is the source for the listing fields.
+// Both releases use the same version as the Worker. OpenAI limits its display name to 30 characters.
 export const packages = () => {
   const manifest = JSON.parse(read('plugins/chatgpt/plugin.json'))
+  manifest.version = JSON.parse(read('package.json')).version
   const connection = JSON.parse(read('plugins/chatgpt/mcp.json'))
   const listing = manifest.extensions['com.openai'].interface
   const icon = listing.logo.replace(/^\.\//, '')
 
-  if (!/^assets\/[a-z0-9-]+\.svg$/.test(icon) || listing.composerIcon !== listing.logo) throw Error('Invalid plugin logo path')
+  if (icon !== 'assets/screeb.png' || listing.composerIcon !== listing.logo) throw Error('Invalid plugin logo path')
 
   const claude = {
     name: manifest.name,
-    displayName: listing.displayName,
+    displayName: 'D2 MCP: Emotional Support Screeb',
     version: manifest.version,
     description: manifest.description,
     author: manifest.author,
@@ -33,7 +34,7 @@ export const packages = () => {
   }
 
   // The packaged icon is the mark the site serves, so the two cannot drift.
-  const shared = { [icon]: read(`public/${icon}`), [skill]: read(`plugins/shared/${skill}`) }
+  const shared = { [icon]: read('public/favicon.png'), [skill]: read(`plugins/shared/${skill}`) }
 
   return {
     claude: {
@@ -42,7 +43,7 @@ export const packages = () => {
       ...shared,
     },
     chatgpt: {
-      'plugin.json': read('plugins/chatgpt/plugin.json'),
+      'plugin.json': Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
       'mcp.json': read('plugins/chatgpt/mcp.json'),
       ...shared,
     },

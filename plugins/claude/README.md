@@ -1,4 +1,4 @@
-# Emotional Support Screeb
+# D2 MCP: Emotional Support Screeb
 
 Ask Claude what to play next in Destiny 2. Screeb checks your characters, quests, Guardian Rank and vault, then helps you pick an activity or put together a build with gear you own.
 

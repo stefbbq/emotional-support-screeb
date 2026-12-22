@@ -1,8 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "emotional-support-screeb",
-  "version": "0.7.0",
-  "description": "Find your next Destiny 2 unlock, check Guardian Rank objectives, compare loot and plan loadouts from your vault.",
+  "description": "Destiny 2 MCP for Guardian Rank, unlocks, loot comparisons and loadouts built from your own gear.",
   "author": {
     "name": "stefbbq"
   },
@@ -10,7 +9,7 @@
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "Emotional Support Screeb",
+        "displayName": "Destiny 2 MCP: Support Screeb",
         "shortDescription": "Plan Destiny 2 runs and builds",
         "longDescription": "See what’s left for your next Guardian Rank, find Prismatic adventures that unlock missing abilities, and pick up an active quest. Compare loot and plan a loadout using gear you own. Connect a Bungie account to read progress and inventory. Optional gear access lets Screeb move and equip gear and save verified loadouts. Screeb is an independent companion.",
         "developerName": "stefbbq",
@@ -26,8 +25,8 @@
         ],
         "brandColor": "#7652A0",
         "brandColorDark": "#DABAFB",
-        "composerIcon": "./assets/screeb.svg",
-        "logo": "./assets/screeb.svg"
+        "composerIcon": "./assets/screeb.png",
+        "logo": "./assets/screeb.png"
       },
       "review": {
         "commerce": false,

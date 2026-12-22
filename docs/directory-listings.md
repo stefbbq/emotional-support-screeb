@@ -4,7 +4,8 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 
 | Field | Value |
 | --- | --- |
-| Name | Emotional Support Screeb |
+| Claude display name | D2 MCP: Emotional Support Screeb |
+| OpenAI display name | Destiny 2 MCP: Support Screeb |
 | Publisher | stefbbq |
 | Directory icon | `dist/plugins/screeb-512.png` |
 | Hosted SVG | https://emotional-support-screeb.stefbbq.workers.dev/assets/screeb.svg |
@@ -18,7 +19,7 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 | Authentication | User-delegated OAuth authorization code with PKCE and dynamic client registration |
 | Scope | `destiny.read`. Gear changes require the player to grant `destiny.write` on the consent screen. |
 
-Run `npm run package:plugins` to build the two plugin ZIPs and the Google icon in `dist/plugins/`. The sources live in [plugins/](../plugins/): `chatgpt/` holds the manifest and server configuration, `claude/` the README, and `shared/` the skill both packages ship. The Claude manifest is derived from the ChatGPT one, and the icon is the mark the site serves at `public/assets/screeb.svg`. Plugin versions follow directory submissions and are independent of the server version.
+Run `npm run package:plugins` to build both plugin ZIPs and the Google icon in `dist/plugins/`. Both packages inherit the server version from the root `package.json` and use the transparent 512-pixel icon from `public/favicon.png`. In [plugins/](../plugins/), `chatgpt/` holds the manifest template and server configuration, `claude/` the README, and `shared/` the skill both packages ship. Use the generated bundles when submitting. Keep the plugin ID and MCP URL stable across releases.
 
 ## Claude
 
