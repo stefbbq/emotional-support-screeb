@@ -4,7 +4,8 @@ Use the hosted Worker for every listing. Each connection starts from the assista
 
 | Field | Value |
 | --- | --- |
-| Claude display name | D2 MCP: Emotional Support Screeb |
+| Claude connector | D2 MCP: Emotional Support Screeb |
+| Claude plugin | D2 MCP: Emotional Support Screeb by stefbbq |
 | OpenAI display name | Destiny 2 MCP: Support Screeb |
 | Publisher | stefbbq |
 | Directory icon | `dist/plugins/screeb-512.png` |

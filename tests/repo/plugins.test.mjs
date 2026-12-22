@@ -82,13 +82,15 @@ test('both packages carry the same skill and site icon, and the Claude manifest 
 
   assert.deepEqual(Object.keys(built.chatgpt).sort(), ['assets/screeb.png', 'mcp.json', 'plugin.json', 'skills/destiny-loadouts/SKILL.md'])
   assert.deepEqual(Object.keys(built.claude).sort(), [
+    '.claude-plugin/icon.png',
     '.claude-plugin/plugin.json',
     'README.md',
-    'assets/screeb.png',
     'skills/destiny-loadouts/SKILL.md',
   ])
-  for (const shared of ['assets/screeb.png', 'skills/destiny-loadouts/SKILL.md'])
-    assert.deepEqual(built.claude[shared], built.chatgpt[shared])
+  const skill = 'skills/destiny-loadouts/SKILL.md'
+
+  assert.deepEqual(built.claude[skill], built.chatgpt[skill])
+  assert.deepEqual(built.claude['.claude-plugin/icon.png'], built.chatgpt['assets/screeb.png'])
   assert.deepEqual(built.chatgpt['assets/screeb.png'], readFileSync(new URL('../../public/favicon.png', import.meta.url)))
   const claude = JSON.parse(built.claude['.claude-plugin/plugin.json'])
   const chatgpt = JSON.parse(built.chatgpt['plugin.json'])
@@ -97,9 +99,9 @@ test('both packages carry the same skill and site icon, and the Claude manifest 
   assert.match(release.version, /^\d+\.\d+\.\d+$/)
   assert.equal(chatgpt.version, release.version)
   assert.equal(claude.version, release.version)
-  assert.equal(claude.displayName, 'D2 MCP: Emotional Support Screeb')
+  assert.equal(claude.displayName, 'D2 MCP: Emotional Support Screeb by stefbbq')
   assert.equal(chatgpt.extensions['com.openai'].interface.displayName, 'Destiny 2 MCP: Support Screeb')
-  assert.equal(claude.icon, './assets/screeb.png')
+  assert.equal(claude.icon, './.claude-plugin/icon.png')
   assert.deepEqual(claude.mcpServers, { screeb: { type: 'http', url: connection.url } })
   assert.equal(claude.privacyPolicyUrl, listing.interface.privacyPolicyURL)
 })

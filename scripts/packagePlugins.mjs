@@ -20,13 +20,13 @@ export const packages = () => {
 
   const claude = {
     name: manifest.name,
-    displayName: 'D2 MCP: Emotional Support Screeb',
+    displayName: 'D2 MCP: Emotional Support Screeb by stefbbq',
     version: manifest.version,
     description: manifest.description,
     author: manifest.author,
     homepage: manifest.homepage,
     license: 'LicenseRef-Proprietary',
-    icon: listing.logo,
+    icon: './.claude-plugin/icon.png',
     supportUrl: listing.supportURL,
     privacyPolicyUrl: listing.privacyPolicyURL,
     termsOfServiceUrl: listing.termsOfServiceURL,
@@ -34,18 +34,21 @@ export const packages = () => {
   }
 
   // The packaged icon is the mark the site serves, so the two cannot drift.
-  const shared = { [icon]: read('public/favicon.png'), [skill]: read(`plugins/shared/${skill}`) }
+  const logo = read('public/favicon.png')
+  const instructions = read(`plugins/shared/${skill}`)
 
   return {
     claude: {
       '.claude-plugin/plugin.json': Buffer.from(`${JSON.stringify(claude, null, 2)}\n`),
       'README.md': read('plugins/claude/README.md'),
-      ...shared,
+      '.claude-plugin/icon.png': logo,
+      [skill]: instructions,
     },
     chatgpt: {
       'plugin.json': Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
       'mcp.json': read('plugins/chatgpt/mcp.json'),
-      ...shared,
+      [icon]: logo,
+      [skill]: instructions,
     },
   }
 }
