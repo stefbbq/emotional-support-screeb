@@ -177,7 +177,11 @@ export const planBuildSockets = async (
     }
 
     seen.add(key)
-    const verdict = await checkChange({ client, profile, characterId, changes, plannedItems, history, target, loaded }, change)
+
+    const verdict = await checkChange(
+      { client, profile, characterId, changes, plannedItems, operation: journal?.data, target, loaded },
+      change,
+    )
 
     if (verdict.kind === 'problem') problems.push(verdict.problem)
     else if (verdict.kind === 'lagging') lagging = verdict.lagging

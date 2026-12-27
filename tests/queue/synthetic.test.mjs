@@ -277,6 +277,99 @@ test('one approval covers two ten-build batches, 420 socket changes, replica dri
   assert.ok(p95 < 90000, `Slow grid ${p95}`)
 })
 
+const nightstalker = (tick) => {
+  const data = account()
+  const id = data.sub
+
+  data.definitions.get(data.state.worn['1'][8].itemHash).displayProperties.name = 'Nightstalker'
+
+  const vanishing = 187655373,
+    stylish = 187655374
+
+  data.state.plugs[id] = [500, 501, 502, 503, 504, vanishing, 187655375]
+  const choices = data.details[id].reusablePlugs.data.plugs
+
+  choices[5] = [{ plugItemHash: vanishing, canInsert: false }]
+  choices[6] = [{ plugItemHash: stylish, canInsert: true }]
+  data.build = (slot) => ({
+    slot,
+    overwrite: false,
+    itemIds: [id],
+    sockets: [
+      { itemId: id, socketIndex: 5, plugHash: vanishing },
+      { itemId: id, socketIndex: 6, plugHash: stylish },
+    ],
+  })
+  return { ...scenario(tick, data, 42, { maxLag: 0 }), id, stylish }
+}
+
+test('slot 10 keeps Vanishing Step when the item read lags the equipped subclass after approval', async (t) => {
+  const { sim, run, id, stylish } = nightstalker(fakeTime(t))
+  let stale = 0
+
+  const batch = await run(10, 1, () => {
+    const item = sim.base.item
+
+    sim.base.item = async (...args) => {
+      const row = await item(...args)
+
+      if (args[1] === id) {
+        stale++
+        row.sockets.data.sockets[5].plugHash = 187655372
+      }
+
+      return row
+    }
+  })
+
+  assert.ok(stale)
+  assert.equal(batch.status, 'completed', batch.reason)
+  assert.deepEqual(
+    sim.commits.map((c) => c.action),
+    ['InsertSocketPlugFree', 'SnapshotLoadout'],
+  )
+  assert.equal(sim.commits[0].body.plug.socketIndex, 6)
+  assert.equal(sim.commits[0].body.plug.plugItemHash, stylish)
+})
+
+test('slot 10 refuses a real subclass change after approval even if another socket has Vanishing Step', async (t) => {
+  const { sim, run, id } = nightstalker(fakeTime(t))
+
+  const batch = await run(10, 1, () =>
+    sim.external((state) => {
+      state.plugs[id][5] = 187655372
+      state.plugs[id][6] = 187655373
+    }),
+  )
+
+  assert.equal(batch.status, 'blocked')
+  assert.match(batch.reason, /Vanishing Step changed in socket 5/)
+  assert.deepEqual(sim.commits, [])
+})
+
+test('slot 10 verifies the unchanged aspect again after inserting Stylish Executioner', async (t) => {
+  const { sim, run, id } = nightstalker(fakeTime(t))
+  const request = sim.base.request
+
+  sim.base.request = async (...args) => {
+    const result = await request(...args)
+
+    if (args[1]?.plug)
+      sim.external((state) => {
+        state.plugs[id][5] = 187655372
+      })
+    return result
+  }
+
+  const batch = await run(10, 1, () => {})
+
+  assert.equal(batch.status, 'blocked', batch.reason)
+  assert.deepEqual(
+    sim.commits.map((c) => c.action),
+    ['InsertSocketPlugFree'],
+  )
+})
+
 test('restoring an aspect after slot 9 waits through stale duplicate eligibility and never repeats a write', async (t) => {
   const tick = fakeTime(t),
     data = account()

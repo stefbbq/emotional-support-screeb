@@ -31,7 +31,7 @@ export type SocketCheck = {
   characterId: string
   changes: SocketChange[]
   plannedItems: string[]
-  history: Journal['data']['socketHistory']
+  operation?: Journal['data']
   target: ReturnType<typeof requireCharacter>
   loaded: Map<string, { item: ItemDetails; definition?: Definition }>
 }
@@ -142,11 +142,41 @@ const artifactProblem = async (p: Plug) => {
   return undefined
 }
 
+// A previewed no-op never authorizes an insert. GetItem may still show an
+// older aspect with a duplicate/locked flag for the one already equipped.
+// Use the equipped instance only for this socket. The save guard still
+// verifies the entire approved selection, including unchanged plugs.
+const unchangedSubclass = (p: SocketCheck, change: SocketChange, item: ItemDetails, observed: Socket) => {
+  const { profile, characterId, operation: op } = p
+  const key = socketKey(change)
+
+  if (!op || op.writes[key] || op.previousPlugs?.[key] !== change.plugHash) return
+  const equipped = profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.itemInstanceId === change.itemId)
+
+  if (!equipped || item.item?.data?.itemInstanceId !== change.itemId || equipped.itemHash !== item.item.data.itemHash) return
+  const live = profile.itemComponents?.sockets?.data?.[change.itemId]?.sockets[change.socketIndex]
+
+  if (!live || observed.isEnabled === false) return
+  const label = catalogPlug(change.plugHash)?.name ?? 'Subclass selection'
+  const mint = Date.parse(profile.responseMintedTimestamp ?? '')
+
+  if (live.plugHash === observed.plugHash && live.plugHash !== change.plugHash)
+    return refuse({
+      ...change,
+      reason: `${label} changed in socket ${change.socketIndex} after preview. Preview the current subclass again.`,
+    })
+  if (live.plugHash === observed.plugHash && live.isEnabled !== false && live.isVisible !== false) return
+  if (live.plugHash === change.plugHash && live.isEnabled === true && live.isVisible !== false && mint > (op.lastWriteAt ?? 0))
+    return { kind: 'installed' as const, socket: live }
+  return { kind: 'lagging' as const, lagging: `Rechecking conflicting readings for ${label} in socket ${change.socketIndex}.` }
+}
+
 export const checkChange = async (p: SocketCheck, change: SocketChange) => {
-  const { client, profile, characterId, history, target, loaded } = p
+  const { client, profile, characterId, target, loaded } = p
+  const history = p.operation?.socketHistory
   const row = loaded.get(change.itemId)
   const name = row?.definition?.displayProperties?.name
-  const socket = row?.item.sockets?.data?.sockets[change.socketIndex]
+  let socket = row?.item.sockets?.data?.sockets[change.socketIndex]
   const artifact = row?.definition?.inventory?.bucketTypeHash === artifactBucket
 
   if (!row?.definition || (!artifact && !configurable.includes(row.definition.itemType ?? 0))) {
@@ -165,7 +195,18 @@ export const checkChange = async (p: SocketCheck, change: SocketChange) => {
     return refuse({ ...change, name, reason: 'This socket is unavailable. Equip any prerequisite aspects first and inspect it again.' })
   }
 
-  const options = await socketChoices(client, row.definition, row.item, profile, characterId, change.socketIndex)
+  if (row.definition.itemType === ItemType.Subclass) {
+    const unchanged = unchangedSubclass(p, change, row.item, socket)
+
+    if (unchanged?.kind === 'installed') socket = unchanged.socket
+    else if (unchanged) return unchanged
+  }
+
+  const options: Choice[] =
+    socket.plugHash === change.plugHash && socket.isEnabled === true
+      ? [{ plugHash: change.plugHash, canInsert: true, source: 'installed' }]
+      : await socketChoices(client, row.definition, row.item, profile, characterId, change.socketIndex)
+
   const choice = options.find(({ plugHash }) => plugHash === change.plugHash)
 
   if (!choice) {
