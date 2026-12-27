@@ -1,4 +1,5 @@
 import { exotic } from '../../domain/inventory/inventory.ts'
+import { excludedWeapon } from '../../domain/builds/ranking.ts'
 import { Component } from '../../domain/components.ts'
 import type { BungieClient, Membership } from '../../domain/game.ts'
 import {
@@ -116,8 +117,12 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
   const savedGuns = new Set(rows.filter((r) => r.kind === 'weapon' && savedIds.has(r.itemId!)).map((r) => r.itemHash))
   const mode = isCrucible(aim) ? 'pvp' : /pve|grandmaster|raid|dungeon|nightfall|strike|boss/.test(aim) ? 'pve' : undefined
   const scene: Scene = { args, aim, mode, explosions, preferNew, preferExotic, profile, rows, coverage, element, effect, active, on }
-  const rated = rateGear(scene, pinned, savedGuns)
+  // Exclude before shortlist selection so ammo mix, artifact fit and variety cannot undo an avoidance.
+  const excluded = excludedWeapon(args.avoid ?? [])
+  const allowed = (r: Candidate) => r.kind !== 'weapon' || fixed.has(r.slot) || !excluded(r)
+  const rated = rateGear(scene, (r) => pinned(r) && allowed(r), savedGuns)
   const ranked = rated.filter((x) => reachable(x.r))
+  const avoided = !equippedOnly && rows.some((r) => reachable(r) && !allowed(r))
   const rejected: { name?: string; reason: string }[] = []
 
   const alternatives = rated
@@ -182,6 +187,8 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     })),
     reason: options.length
       ? undefined
-      : 'No verified complete combination found. Check the retained items, blocked sources, unresolved effects and empty slots.',
+      : avoided
+        ? 'No complete kit found with the weapon exclusions. Check other requirements or explicitly pin an exception.'
+        : 'No verified complete combination found. Check the retained items, blocked sources, unresolved effects and empty slots.',
   }
 }

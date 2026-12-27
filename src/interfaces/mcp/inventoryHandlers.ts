@@ -18,25 +18,38 @@ import {
 } from '../../domain/inventory/inventory.ts'
 import { recentLoot } from '../../application/loot/loot.ts'
 import { inspectItem } from '../../application/planning/sockets.ts'
-import { searchInventory } from '../../application/planning/search.ts'
+import { type Query, searchInventory } from '../../application/planning/search.ts'
+import { preferences } from './design.ts'
 import { armorGoals, characterId, filters, id, membershipId, page, socketIndex, statTargets, textFilter } from './schemas.ts'
 import { compareBuilds } from '../../application/planning/compare.ts'
 import { auditLoadouts, evaluateLoot } from '../../application/planning/assessment.ts'
 import { optimizeArmor } from '../../application/planning/optimizer.ts'
 import { toolResult } from './result.ts'
 
+const ownedFilters = {
+  ...filters,
+  perk: textFilter.describe('Match an active or selectable perk on each owned or ready weapon copy.'),
+  locked: z.boolean().optional(),
+  inLoadout: z.boolean().optional(),
+  duplicatesOnly: z.boolean().optional(),
+  wishlistOnly: z.boolean().optional(),
+  minStats: statTargets.optional(),
+}
+
+const searchComponents = (q: Query, ready = false) => [
+  ...inventoryComponents,
+  ...(q.inLoadout != null ? [Component.CharacterLoadouts] : []),
+  Component.ItemInstances,
+  ...(ready || q.minStats ? [Component.ItemStats] : []),
+  ...(q.perk || q.wishlistOnly ? [Component.ItemSockets, Component.ItemReusablePlugs] : []),
+]
+
 export const registerInventory = (client: BungieClient, state: ToolContext, browse: BungieClient) => {
   const searchInventoryHandler = handler(
     {
       membershipId,
       characterId: characterId.optional(),
-      ...filters,
-      perk: textFilter,
-      locked: z.boolean().optional(),
-      inLoadout: z.boolean().optional(),
-      duplicatesOnly: z.boolean().optional(),
-      wishlistOnly: z.boolean().optional(),
-      minStats: statTargets.optional(),
+      ...ownedFilters,
       limit: z.number().int().min(1).max(limits.search.max).default(limits.search.default),
       cursor: z.string().max(limits.cursor).optional(),
     },
@@ -44,13 +57,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       toolResult(async () => {
         const member = await browse.membership(args.membershipId)
 
-        const profile = await browse.profile<GearProfile>(member, [
-          ...inventoryComponents,
-          ...(args.inLoadout != null ? [Component.CharacterLoadouts] : []),
-          Component.ItemInstances,
-          ...(args.minStats ? [Component.ItemStats] : []),
-          ...(args.perk || args.wishlistOnly ? [Component.ItemSockets, Component.ItemReusablePlugs] : []),
-        ])
+        const profile = await browse.profile<GearProfile>(member, searchComponents(args))
 
         return searchInventory(browse, profile, args, member.membershipId)
       }),
@@ -60,7 +67,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
     {
       membershipId,
       characterId,
-      ...filters,
+      ...ownedFilters,
       location: z.enum(['equipped', 'inventory', 'vault']).optional(),
       offset: page.offset,
       limit: z.number().int().min(1).max(limits.buildGear.max).default(limits.buildGear.default),
@@ -69,11 +76,7 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       toolResult(async () => {
         const membership = await browse.membership(args.membershipId)
 
-        const profile = await browse.profile<GearProfile>(membership, [
-          ...inventoryComponents,
-          Component.ItemInstances,
-          Component.ItemStats,
-        ])
+        const profile = await browse.profile<GearProfile>(membership, searchComponents(args, true))
 
         return findBuildGear(browse, profile, args)
       }),
@@ -97,9 +100,15 @@ export const registerInventory = (client: BungieClient, state: ToolContext, brow
       armorMods: z.boolean().default(true),
       excludeSaved: z.boolean().default(false),
       avoidExotics: z.array(z.string().max(limits.text)).max(limits.avoidedExotics).optional(),
+      preferences: preferences.optional(),
       limit: z.number().int().min(1).max(limits.comparisons.max).default(limits.comparisons.default),
     },
-    (args) => toolResult(async () => compareBuilds(browse, await browse.membership(args.membershipId), args)),
+    (args) =>
+      toolResult(async () => {
+        const avoid = args.preferences?.avoid ?? (await state.readPreferences())?.avoid
+
+        return compareBuilds(browse, await browse.membership(args.membershipId), { ...args, avoid })
+      }),
   )
 
   const inspectBuildItem = handler(

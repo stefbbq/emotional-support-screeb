@@ -14,6 +14,34 @@ export type Preferences = {
   pvp?: string[]
   pve?: string[]
 }
+
+const weaponAliases: Record<string, string> = {
+  sniper: 'sniper rifle',
+  smg: 'submachine gun',
+  scout: 'scout rifle',
+  pulse: 'pulse rifle',
+  auto: 'auto rifle',
+  fusion: 'fusion rifle',
+  linear: 'linear fusion rifle',
+  rocket: 'rocket launcher',
+  bow: 'combat bow',
+}
+
+// Match whole types, never substrings (e.g. Fusion Rifle and Linear Fusion Rifle).
+const weaponType = (value?: string) => {
+  const type = normalize(value).replace(/s$/, '')
+
+  return Object.hasOwn(weaponAliases, type) ? weaponAliases[type] : type
+}
+
+export const excludedWeapon = (avoid: string[]) => {
+  const names = new Set(avoid.map(normalize).filter(Boolean))
+  const types = new Set([...names].map(weaponType).filter(Boolean))
+
+  return (item: { name?: string; itemId?: string; type?: string }) =>
+    names.has(normalize(item.name)) || names.has(item.itemId ?? '') || types.has(weaponType(item.type))
+}
+
 const { role: fit, reuse } = scoring
 const BEAM_WIDTH = 24
 

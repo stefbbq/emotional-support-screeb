@@ -355,6 +355,22 @@ test('reviewer OAuth and every tool work on isolated sample data without Bungie 
 
   assert.deepEqual(rolls.unownedHashes, [599])
   assert.equal(rolls.items[0].copies.length, 2)
+  const hunt = { detail: 'ready', ...target, kind: 'weapon', itemHashes: [501] }
+  const payload = await call(builder, 'inventory_search', { ...hunt, perk: 'explosive payload' })
+
+  assert.equal(payload.totalDefinitions, 1)
+  assert.deepEqual(
+    payload.items[0].copies.map((c) => c.itemId),
+    ['1011'],
+  )
+  assert.deepEqual(payload.items[0].copies[0].matchedPerks, ['Explosive Payload'])
+  assert.equal((await call(builder, 'inventory_search', { ...hunt, perk: 'Incandescent' })).totalDefinitions, 0)
+  assert.equal((await call(builder, 'inventory_search', { ...hunt, perk: 'Firefly' })).items[0].copies.length, 1)
+  const abilities = await call(builder, 'inventory_search', { detail: 'sockets', ...target, itemId: '1009', socketIndex: 2 })
+  const locked = abilities.options.find((o) => o.plugHash === 790664812)
+
+  assert.equal(locked.canInsert, false)
+  assert.deepEqual(locked.failureReasons, ['Not Yet Unlocked'])
   const weapons = await call(builder, 'inventory_search', { detail: 'ready', ...target, kind: 'weapon' })
 
   assert.equal(weapons.items.length, 4)

@@ -16,7 +16,7 @@ const hashOf = (name) => Number(Object.keys(catalog.gear).find((h) => catalog.ge
 const plug = (name) => Number(Object.keys(catalog.plugs).find((h) => catalog.plugs[h][0] === name))
 const request = { subclass: 'Solar', goal: 'support', required: ['Phoenix Cradle'], preferred: ['Sunshot'], slot: 1 }
 
-const titan = (t, withGun = true) => {
+const titan = (t, withGun = true, weapon = 'Sunshot') => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T00:00:00Z') })
   const a = account({ full: true })
   const { state, sub, definitions } = a
@@ -36,7 +36,7 @@ const titan = (t, withGun = true) => {
   }
 
   const boots = add(6, 'Phoenix Cradle'),
-    gun = withGun ? add(1, 'Sunshot') : undefined
+    gun = withGun ? add(1, weapon) : undefined
 
   const sim = simulator(a, 53, (ms) => t.mock.timers.tick(ms), { maxLag: 0 })
 
@@ -71,6 +71,26 @@ test('Solar Titan designer and hand-built selections agree through full bags and
   for (let i = 0; i < 15 && batch.status === 'running'; i++) await stepBatch(batch, sim.connect(), store)
   assert.equal(batch.status, 'completed', batch.reason)
 })
+test('saved weapon exclusions apply before scoring, with exact pins and request overrides preserved', async (t) => {
+  const { client, gun } = titan(t, true, 'Cloudstrike')
+
+  const choose = (avoid, overrides = {}, mode = 'design') =>
+    design(client, member, '1', [{ ...request, preferred: [], ...overrides }], mode, {
+      avoid,
+      exoticWeapons: true,
+      prefer: ['Cloudstrike'],
+    })
+
+  const includesGun = (result) => result.builds[0].itemIds.includes(gun)
+
+  assert.ok(includesGun(await choose([])))
+  for (const term of ['Sniper Rifle', 'sniper rifles', 'Sniper', 'SNIPERS', 'Cloudstrike', gun])
+    assert.equal(includesGun(await choose([term])), false, term)
+  assert.ok(includesGun(await choose(['snipers'], { required: ['Cloudstrike'] })))
+  assert.ok(includesGun(await choose(['snipers'], { itemIds: [gun] }, 'fill')))
+  assert.ok(includesGun(await choose(['snipers'], { preferences: { avoid: [] } })))
+})
+
 test('preferences adapt but requirements block', async (t) => {
   const { run } = titan(t, false)
   const alt = await run(request)

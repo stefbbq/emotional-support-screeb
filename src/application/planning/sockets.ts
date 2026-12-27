@@ -102,6 +102,16 @@ export const socketChoices = async (
   return [...unique.values()].map((choice) => (disabled || choice.failureIndexes?.length ? { ...choice, canInsert: false } : choice))
 }
 
+// Failure indexes refer to rules on this particular plug. Their meaning varies by plug.
+export const insertionFailures = async (client: BungieClient, choice: SocketChoice) => {
+  if (!choice.failureIndexes?.length) return
+  const definition = await client.definition(itemDefinition, choice.plugHash).catch(() => undefined)
+  const rules = definition?.plug?.insertionRules
+  const messages = choice.failureIndexes.flatMap((index) => rules?.[index]?.failureMessage?.trim() || [])
+
+  return messages.length ? [...new Set(messages)] : undefined
+}
+
 export const describePlug = async (client: BungieClient, hash?: number | null) => {
   if (!hash) return null
   // Resolve manifest-backed names without a separate remote request per rolled perk.
@@ -154,7 +164,13 @@ export const inspectItem = async (
 
     const [current, optionsPage] = await Promise.all([
       describePlug(client, socket.plugHash),
-      Promise.all(page.map(async (choice) => ({ ...(await describePlug(client, choice.plugHash)), ...choice }))),
+      Promise.all(
+        page.map(async (choice) => {
+          const [plug, failureReasons] = await Promise.all([describePlug(client, choice.plugHash), insertionFailures(client, choice)])
+
+          return { ...plug, ...choice, failureReasons }
+        }),
+      ),
     ])
 
     return {

@@ -38,6 +38,7 @@ export type Request = {
   armorMods?: boolean
   excludeSaved?: boolean
   avoidExotics?: string[]
+  avoid?: string[]
 }
 
 export type Rated = { r: Candidate; score: number; reasons: string[]; perkChanges: SocketChange[]; upgrade: boolean }

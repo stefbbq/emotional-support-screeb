@@ -1,6 +1,6 @@
 import type { BungieClient, Definition } from '../../domain/game.ts'
 import { type GearProfile, type OwnedItem, gearSummary, itemDefinition } from '../../domain/inventory/inventory.ts'
-import { inventory } from './search.ts'
+import { type Query, inventory } from './search.ts'
 import { nextOffset, pageOf } from '../../shared/paging.ts'
 
 export const describeOwned = async (client: BungieClient, profile: GearProfile, item: OwnedItem, definition?: Definition) => {
@@ -21,13 +21,8 @@ export const describeOwned = async (client: BungieClient, profile: GearProfile, 
 export const findBuildGear = async (
   client: BungieClient,
   profile: GearProfile,
-  args: {
+  args: Query & {
     characterId: string
-    kind?: 'weapon' | 'armor' | 'subclass' | 'artifact'
-    slot?: string
-    name?: string
-    itemHashes?: number[]
-    minPower?: number
     offset: number
     limit: number
   },

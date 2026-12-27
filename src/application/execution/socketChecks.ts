@@ -11,7 +11,7 @@ import {
   type requireCharacter,
 } from '../../domain/inventory/inventory.ts'
 import { armorMod } from '../planning/armor.ts'
-import { type SocketChange, socketChoices } from '../planning/sockets.ts'
+import { type SocketChange, insertionFailures, socketChoices } from '../planning/sockets.ts'
 import type { Journal } from './operations.ts'
 
 const MAX_ALTERNATIVES = 4
@@ -93,11 +93,13 @@ const subclassProblem = async (p: Plug) => {
   }
 
   if (!choice.canInsert || choice.failureIndexes?.length || choice.source === 'definition') {
+    const reasons = await insertionFailures(client, choice)
+
     return refuse({
       ...change,
       name,
       failureIndexes: choice.failureIndexes,
-      reason: `${label} is locked or unverified in this socket.`,
+      reason: reasons ? `${label}: ${reasons.join(', ')}` : `${label} is locked or unverified in this socket.`,
     })
   }
 

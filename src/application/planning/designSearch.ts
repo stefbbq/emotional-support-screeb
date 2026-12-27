@@ -149,6 +149,7 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
       subclass: school,
       limit: KITS_PER_SUBCLASS,
       retain: pins.filter((r) => r.kind !== 'artifact').map(key),
+      avoid: prefs.avoid,
       artifactMods: false,
       statGoals: b.statGoals,
       design: {

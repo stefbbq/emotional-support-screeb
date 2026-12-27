@@ -17,14 +17,14 @@ export type PreferenceStore = {
 }
 const names = z.array(z.string().trim().min(1).max(limits.preferenceName)).max(limits.preferenceNames).optional()
 
-const preferences = z
+export const preferences = z
   .object({
     explosivePve: z.boolean(),
     exoticWeapons: z.boolean(),
     variety: z.boolean(),
     grid: z.boolean(),
     prefer: names,
-    avoid: names,
+    avoid: names.describe('Exclude weapon names, instance IDs or types such as Sniper Rifle. Required and pinned gear wins.'),
     pve: names,
     pvp: names,
   })
