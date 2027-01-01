@@ -13,6 +13,16 @@
 
 The design modes are read-only. They do not allocate a plan ID or replace an active queue. A fresh preview resolves current capacity, replacements, socket costs and overwrites. Pass the approved plan or batch ID to execution. Never run design again as a substitute for that approval.
 
+### Saved gear and requirements
+
+Use `excludeSaved: true` to protect weapon and armor copies saved on any character in the selected membership. Another copy of the same model is eligible. Pin an exact instance by requiring its ID or supplying it in fill mode. A name alone does not override protection. If saved slots are unavailable, refresh the account before trying strict exclusion again.
+
+Use `preferences.variety: true` to prefer fresh choices while allowing reuse. Check `savedReuse` for the character and slot of each reused copy. Use `preferences.avoid` for weapon types such as `Sniper Rifle`. Explicitly required weapons and pinned copies take precedence.
+
+With `armorMods: true`, the designer balances combat effects and stat gains within each piece’s available energy. Use `statGoals.minimum` for hard minimums and `statGoals.prioritize` for flexible priorities. Review warnings for sockets left empty and optional upgrades.
+
+When a requirement blocks a proposal, inspect `gaps`. A separate `alternatives` entry lists omitted requirements, the evidence for each, and the proposed gear, abilities and selection. Review those differences with the player. Preview the chosen selection and obtain approval before executing it. An alternative never authorizes a write.
+
 ### Hand-built
 
 Use exact instance IDs from the inventory. Example arguments for a direct preview with no automatic artifact changes follow. The numbers are fictional.

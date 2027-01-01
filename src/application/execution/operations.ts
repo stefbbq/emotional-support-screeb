@@ -1,12 +1,13 @@
 import { ErrorCode } from '../../domain/enums.ts'
 import { Refusal } from '../../shared/refusal.ts'
-import type { Write } from '../../domain/actions.ts'
+import { type Write, actions } from '../../domain/actions.ts'
 import type { VaultMove } from '../planning/vault.ts'
 import { type BungieClient, BungieRejection, BungieThrottle, type Membership } from '../../domain/game.ts'
 import type { SocketChange } from '../planning/sockets.ts'
 import type { Appearance, PresetIds } from './loadouts.ts'
-import { fingerprint } from '../../shared/runtime.ts'
+import { delay, fingerprint } from '../../shared/runtime.ts'
 
+const MAX_ERROR_LENGTH = 180
 const JOURNAL_TTL_MS = 900_000
 
 // Bungie refusing the same transfer for lack of room this many times ends the retries.
@@ -44,6 +45,17 @@ export type Operation = {
   protectedIds?: string[]
   futureIds?: string[]
   lastWriteAt?: number
+  serialSockets?: boolean
+  socketErrors?: {
+    itemId: string
+    socketIndex: number
+    key: string
+    plugHash: number
+    at: number
+    code?: number
+    error: string
+    outcome: string
+  }[]
   vaulted?: string[]
   equips?: EquipAttempt[]
   startGear?: Record<string, string>
@@ -114,47 +126,97 @@ const recordEquipCodes = (equip: EquipAttempt, response: unknown) => {
   }
 }
 
+// Only network requests may overlap. A later durable snapshot must always
+// include every earlier intent and response, including out-of-order replies.
+export const WRITE_SPACING_MS = 550
+const lastSocketStart = new WeakMap<Journal, number>()
+const pendingEdits = new WeakMap<Journal, Promise<void>>()
+
+const editJournal = (journal: Journal, edit: () => Promise<void>) => {
+  const next = (pendingEdits.get(journal) ?? Promise.resolve()).then(edit)
+
+  pendingEdits.set(
+    journal,
+    next.catch(() => {}),
+  )
+  return next
+}
+
 export const send = async <T>(journal: Journal, client: BungieClient, key: string, write: Write, equip?: EquipAttempt) => {
   const { data, storage } = journal
 
-  if (data.writes[key]) throw new Error(`Waiting for Bungie to confirm ${key}. Check live state before retrying.`)
-  if ((data.spaceRejections?.[key] ?? 0) >= MAX_SPACE_REJECTIONS)
-    throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.')
-  await storage.beforeWrite?.(key)
-  data.lastWriteAt = Date.now()
-  if (key === 'save') data.submittedAt = data.lastWriteAt
-  delete data.retryAfterMs
-  data.writes[key] = 'sent'
-  if (equip) (data.equips ??= []).push(equip)
-  await persist(journal)
+  const parallel = key.startsWith('socket:') && data.batchId && !data.serialSockets
+
+  await editJournal(journal, async () => {
+    if (parallel) {
+      const remaining = (lastSocketStart.get(journal) ?? -Infinity) + WRITE_SPACING_MS - Date.now()
+
+      if (remaining > 0) await delay(remaining)
+    }
+
+    if (parallel && data.serialSockets) throw new Error('Socket dispatch paused after an earlier failure.')
+    if (data.writes[key]) throw new Error(`Waiting for Bungie to confirm ${key}. Check live state before retrying.`)
+    if ((data.spaceRejections?.[key] ?? 0) >= MAX_SPACE_REJECTIONS)
+      throw new Error('Bungie rejected the transfer twice (1642). Revise the plan to free space.')
+    await storage.beforeWrite?.(key)
+    data.lastWriteAt = Date.now()
+    if (key === 'save') data.submittedAt = data.lastWriteAt
+    delete data.retryAfterMs
+    data.writes[key] = 'sent'
+    if (equip) (data.equips ??= []).push(equip)
+    await persist(journal)
+    if (parallel) lastSocketStart.set(journal, Date.now())
+  })
+
+  let response: T
 
   try {
-    const response = await client.request<T>(write.path, write.body)
+    response = await client.request<T>(write.path, write.body)
+  } catch (error) {
+    await editJournal(journal, async () => {
+      if (write.path === actions.insertPlug) {
+        data.serialSockets = true
 
+        const { plug, itemId } = write.body
+
+        ;(data.socketErrors ??= []).push({
+          key,
+          itemId,
+          socketIndex: plug.socketIndex,
+          plugHash: plug.plugItemHash,
+          at: Date.now(),
+          code: error instanceof BungieRejection ? error.code : undefined,
+          error: error instanceof Error ? error.message.slice(0, MAX_ERROR_LENGTH) : 'No response',
+          outcome: error instanceof BungieThrottle ? 'throttled' : error instanceof BungieRejection ? 'rejected' : 'uncertain',
+        })
+      }
+
+      if (error instanceof BungieThrottle || error instanceof BungieRejection) {
+        if (error instanceof BungieThrottle) data.retryAfterMs = Math.max(data.retryAfterMs ?? 0, error.retryAfterMs)
+
+        if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
+          const counts = (data.spaceRejections ??= {})
+
+          counts[key] = (counts[key] ?? 0) + 1
+        }
+
+        delete data.writes[key]
+        if (equip) data.equips!.pop()
+      }
+
+      await persist(journal)
+    })
+    throw error
+  }
+
+  await editJournal(journal, async () => {
     if (equip) {
       recordEquipCodes(equip, response)
-      // Only the per-item outcomes describe an equip. A missing result remains uncertain.
       delete data.writes[key]
     } else data.writes[key] = 'accepted'
     await persist(journal)
-    return response
-  } catch (error) {
-    if (error instanceof BungieThrottle || error instanceof BungieRejection) {
-      if (error instanceof BungieThrottle) data.retryAfterMs = error.retryAfterMs
-
-      if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {
-        const counts = (data.spaceRejections ??= {})
-
-        counts[key] = (counts[key] ?? 0) + 1
-      }
-
-      delete data.writes[key]
-      if (equip) data.equips!.pop()
-      await persist(journal)
-    }
-
-    throw error
-  }
+  })
+  return response
 }
 
 export const dispatch = <T>(client: BungieClient, journal: Journal | undefined, key: string, write: Write) => {

@@ -56,6 +56,16 @@ export type BatchEntry = {
   profileFailure?: { components: string; message: string; consecutive: number }
   freshness?: PendingProfile['details']
   writes?: Operation['writes']
+  socketErrors?: Operation['socketErrors']
+  waitLog?: {
+    stage: string
+    reason: string
+    started: number
+    scheduledMs: number
+    elapsedMs?: number
+    freshness?: PendingProfile['details']
+    components?: string
+  }[]
   sourceChanges?: import('../execution/swaps.ts').SourceChange[]
   substitutions?: import('../planning/replacements.ts').Swap[]
   proposedMoves?: VaultMove[]

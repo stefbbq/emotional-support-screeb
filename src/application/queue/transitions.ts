@@ -4,6 +4,8 @@ import type { BatchEntry } from './batch.ts'
 const LONG_READ_BUDGET_MS = 330_000
 const SHORT_READ_BUDGET_MS = 90_000
 const IDLE_THRESHOLD_MS = 90_000
+const MAX_WAIT_HISTORY = 64
+const MAX_WAIT_REASON = 160
 const MAX_WAIT_MS = 8_000
 const BASE_WAIT_MS = 2_000
 const IDLE_WAIT_MS = 12_000
@@ -42,7 +44,10 @@ export const waiting = (entry: BatchEntry, op: Operation, reason: string, ms: nu
   }
 
   entry.waits++
-  ms = Math.max(ms, Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / CHECKS_PER_DOUBLING)))
+  const firstGearRead = entry.waits === 1 && entry.freshness && (entry.stage === 'transfer' || entry.stage === 'equipment')
+  const backoff = Math.min(MAX_WAIT_MS, BASE_WAIT_MS * 2 ** Math.floor((entry.waits - 1) / CHECKS_PER_DOUBLING))
+
+  ms = Math.max(ms, firstGearRead ? BASE_WAIT_MS / 2 : backoff)
   const idle = now - entry.progressAt!
   const budget = staleReadBudget(entry, op)
 
@@ -56,6 +61,17 @@ export const waiting = (entry: BatchEntry, op: Operation, reason: string, ms: nu
 
   const delay = (entry.timing.backoff ??= { calls: 0, ms: 0, errors: 0 })
 
+  entry.waitLog = [
+    ...(entry.waitLog ?? []).slice(1 - MAX_WAIT_HISTORY),
+    {
+      stage: entry.stage,
+      reason: reason.slice(0, MAX_WAIT_REASON),
+      started: now,
+      scheduledMs: ms,
+      freshness: entry.freshness,
+      components: entry.lastProfile?.components,
+    },
+  ]
   delay.calls++
   delay.ms += ms
   entry.status = 'waiting'

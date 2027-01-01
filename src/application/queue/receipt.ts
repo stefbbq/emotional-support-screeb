@@ -102,6 +102,8 @@ export const receipt = (b: Batch) => {
       stage: current.stage,
       reason: current.reason,
       check: current.check,
+      acceptedTransfers: Object.entries(current.writes ?? {}).filter(([k, v]) => /^(transfer|vault):/.test(k) && v === 'accepted').length,
+      equipAttempts: current.check?.equips?.length ?? 0,
       acceptedSockets: current.changed,
       plannedSockets: current.socketCount,
       freshness: current.freshness,

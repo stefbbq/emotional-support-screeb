@@ -256,8 +256,9 @@ export const profileReaders = (
         const kind = changedBy(path)
 
         await update(target, (prior) => ({
-          expiresAt: at + HOUR_MS,
-          changedAt: { ...prior.changedAt, [kind]: at },
+          // Independent socket writes can acknowledge in reverse order.
+          expiresAt: Math.max(prior.expiresAt, at + HOUR_MS),
+          changedAt: { ...prior.changedAt, [kind]: Math.max(prior.changedAt?.[kind] ?? 0, at) },
           expected: Object.keys(changes).length ? { ...prior.expected, ...changes } : prior.expected,
         }))
       }

@@ -90,7 +90,13 @@ export const preferences = (goal: string, damage?: string, heavy?: string, speci
 
 // Search a piece's standard sockets jointly. The reported energy already includes
 // every untouched plug, including seasonal and artifice sockets we never modify.
-export const optimizeMods = (itemId: string, slots: Slot[], energy: Energy, priority: string[]) => {
+export const optimizeMods = (
+  itemId: string,
+  slots: Slot[],
+  energy: Energy,
+  priority: string[],
+  eligible?: (hash: number, index: number) => boolean,
+) => {
   const picked = new Set<string>()
 
   let best: Change[] = [],
@@ -107,7 +113,7 @@ export const optimizeMods = (itemId: string, slots: Slot[], energy: Energy, prio
     }
 
     return [
-      s.current,
+      ...(eligible && !eligible(s.current.hash, s.index) ? [] : [s.current]),
       ...[...byName.values()].sort((a, b) => priority.indexOf(a.name) - priority.indexOf(b.name)).slice(0, CHOICES_PER_SLOT),
     ]
   })

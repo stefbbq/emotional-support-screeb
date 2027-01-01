@@ -1,3 +1,4 @@
+import type { SocketChange } from './sockets.ts'
 import { MAX_MOD_SLOTS } from '../../domain/builds/mods.ts'
 import { Component } from '../../domain/components.ts'
 import { energyReport } from './energy.ts'
@@ -45,13 +46,13 @@ export const armorPlanner = (client: BungieClient, membership: Membership, profi
         return mod && o.canInsert === true && !o.failureIndexes?.length && (o.source === 'item' || o.source === 'unlocks') ? [mod] : []
       })
 
-      if (choices.length) slots.push({ index, current, choices })
+      if (choices.length || current.name.startsWith('Empty ')) slots.push({ index, current, choices })
     }
 
     return slots
   }
 
-  return async (r: Candidate, priority: string[]) => {
+  return async (r: Candidate, priority: string[], fixed: SocketChange[] = [], eligible?: (hash: number, index: number) => boolean) => {
     const id = r.itemId!
     const sockets = profile.itemComponents?.sockets?.data?.[id]?.sockets
     const base = { slot: r.slot, itemId: id, energy: energyReport(r.energy, sockets, []) }
@@ -63,15 +64,37 @@ export const armorPlanner = (client: BungieClient, membership: Membership, profi
         id,
         load(r).catch(() => []),
       )
-    const slots = await cache.get(id)!
+    const pins = fixed.filter((c) => c.itemId === id)
+    const slots = (await cache.get(id)!).filter((s) => !pins.some((p) => p.socketIndex === s.index))
 
-    if (!slots.length || slots.length > MAX_MOD_SLOTS) return { ...base, changes: [], skipped: 'No verified standard mod choices.' }
-    const changes = optimizeMods(id, slots, r.energy, priority)
-    const desired = optimizeMods(id, slots, { ...r.energy, energyCapacity: Number.MAX_SAFE_INTEGER }, priority)
+    const allowed = eligible
+      ? slots.map((s) => ({
+          ...s,
+          choices: s.choices.filter((m) => eligible(m.hash, s.index)),
+        }))
+      : slots
+
+    const energy = { ...r.energy }
+
+    for (const pin of pins) {
+      const old = armorMod(sockets?.[pin.socketIndex]?.plugHash)
+      const next = armorMod(pin.plugHash)
+
+      if (old && next) energy.energyUsed += next.cost - old.cost
+    }
+
+    if (!slots.length || slots.length > MAX_MOD_SLOTS)
+      return {
+        ...base,
+        changes: [],
+        skipped: 'No verified standard mod choices.',
+      }
+    const changes = optimizeMods(id, allowed, energy, priority, eligible)
+    const desired = optimizeMods(id, allowed, { ...energy, energyCapacity: Number.MAX_SAFE_INTEGER }, priority, eligible)
 
     const assess = (mods: Change[]) =>
       energyReport(
-        r.energy,
+        energy,
         sockets,
         mods.map((m) => ({ cost: armorMod(m.plugHash)!.cost, delta: m.delta })),
       )
@@ -81,12 +104,15 @@ export const armorPlanner = (client: BungieClient, membership: Membership, profi
     return {
       ...base,
       changes,
+      empty: slots
+        .filter((s) => s.current.name.startsWith('Empty ') && !changes.some((c) => c.socketIndex === s.index))
+        .map((s) => s.index),
       energy: assess(changes),
       restrictedChoices: restrictions.get(id),
       preferredIfMoreEnergy: preferred.shortBy ? { ...preferred, mods: desired.map((m) => m.to) } : undefined,
       used: r.energy.energyUsed,
       capacity: r.energy.energyCapacity,
-      after: r.energy.energyUsed + changes.reduce((sum, c) => sum + c.delta, 0),
+      after: energy.energyUsed + changes.reduce((sum, c) => sum + c.delta, 0),
     }
   }
 }

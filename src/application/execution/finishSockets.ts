@@ -88,8 +88,8 @@ export const finishSockets = async (
     journal,
   )
 
-  if (changed.failed && writes[socketKey(changed.failed)] === 'sent') return waiting('sockets', prepared.pending.length + 1)
-  if (changed.failed) return { status: 'blocked', stage: 'sockets', ...changed }
+  if ('failed' in changed && writes[socketKey(changed.failed)] === 'sent') return waiting('sockets', prepared.pending.length + 1)
+  if ('failed' in changed) return { status: 'blocked', stage: 'sockets', ...changed }
   if (changed.waitingForEnergy)
     return {
       ...waiting('sockets', changed.waitingForEnergy, 'Checking that lower-cost mods have freed energy before inserting dependent mods.'),

@@ -1,6 +1,7 @@
 // Checks one complete kit for a request and describes it as an option.
+import type { Selection } from '../execution/operations.ts'
 import scoring from '../../domain/scoring.json' with { type: 'json' }
-import { type Strategy, weaponModel } from '../../domain/builds/ranking.ts'
+import { type Strategy, excludedWeapon, weaponModel } from '../../domain/builds/ranking.ts'
 import { MAX_SOCKET_CHANGES } from '../../domain/builds/validation.ts'
 import { catalogPlug } from '../../domain/inventory/catalog.ts'
 import { occupied } from '../../domain/inventory/inventory.ts'
@@ -19,6 +20,8 @@ export type CandidateMaker = ReturnType<typeof candidateMaker>
 export const candidateMaker = (ws: Workspace, plan: Plan) => {
   const { mode, byId, rows, quality, characterId, profile, pool, slots, coverage } = ws
   const { b, locked, pvp, required, preferred, artifact, skip, input, equipped, fallback } = plan
+
+  const excluded = excludedWeapon(plan.prefs.avoid ?? [])
 
   const namesFor = (gear: Candidate[], sockets: SocketChange[]) => {
     const names = gear.flatMap((r) => [normalize(r.name), key(r)])
@@ -46,6 +49,17 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
   }
 
   const rejects = new Set<string>()
+  const evidence = plan.unavailable
+
+  const alternatives: {
+    omitted: string[]
+    issues: { name: string; reason: string }[]
+    abilities: string[]
+    gear: ReturnType<typeof common>[]
+    selection: Selection
+    warnings: string[]
+  }[] = []
+
   const artifactNames = new Set(pool.flatMap((a) => a.sockets.flatMap((s) => [s.current, ...s.choices].map((p) => normalize(p?.name)))))
   const need = required.filter((n) => artifactNames.has(normalize(n)))
   const eligibleArtifacts = pool.filter((a) => !artifact || a.itemId === key(artifact))
@@ -70,6 +84,18 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
     const effective = [...kit, ...equipped.filter((r) => !kit.some((k) => k.slot === r.slot) && r.kind !== 'artifact')]
     const school = elementOf(effective.find((r) => r.kind === 'subclass')?.name)
     const weapons = effective.filter((r) => r.kind === 'weapon')
+    const savedReuse = effective.filter((r) => (r.kind === 'armor' || r.kind === 'weapon') && ws.savedGear.uses.has(key(r)))
+
+    if (b.excludeSaved && savedReuse.some((r) => !plan.pins.includes(r))) {
+      rejects.add('Equipped fallback would reuse saved gear.')
+      return
+    }
+
+    if (mode !== 'validate' && weapons.some((r) => excluded(r) && !plan.pins.includes(r))) {
+      rejects.add('An unpinned weapon violates the avoid list.')
+      return
+    }
+
     const { names, effects } = namesFor(effective, sockets)
 
     names.push(...abilities.map(normalize))
@@ -98,11 +124,6 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
     }
 
     const missing = required.filter((n) => !names.includes(normalize(n)))
-
-    if (missing.length) {
-      rejects.add(`Missing, locked or incompatible: ${missing.join(', ')}`)
-      return
-    }
 
     // Installed requirements are part of the approved state even when no insert is needed.
     // Carry the exact instance and socket forward so later changes cannot go unnoticed.
@@ -141,7 +162,32 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
       return matches.every((r) => quality.get(r)?.upgrade) ? `${row.name} (well below your other gear)` : row.name
     })
 
-    const selection = { characterId, itemIds: selected.map(key), sockets, ...input }
+    const selection = {
+      characterId,
+      itemIds: selected.map(key),
+      sockets,
+      ...input,
+    }
+
+    if (missing.length) {
+      const issues = missing.map((name) => {
+        const notes = evidence.get(normalize(name))
+
+        const reason = notes?.has('Eligible but unselected')
+          ? 'Eligible but unselected'
+          : notes?.size
+            ? [...notes].join('. ')
+            : 'No verified match found'
+
+        rejects.add(name + ': ' + reason + '.')
+        return { name, reason }
+      })
+
+      if (mode !== 'validate' && (!alternatives.length || missing.length < alternatives[0].omitted.length))
+        alternatives[0] = { omitted: missing, issues, abilities, gear: selected.map(common), selection, warnings }
+      return
+    }
+
     const destination = b.slot && slots?.[b.slot - 1]
 
     if (b.slot && !destination) warnings.push('Destination not reported by Bungie. Verify before saving.')
@@ -174,6 +220,11 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
       weapons: weapons.map((r) => r.name),
       abilities,
       unmet,
+      savedReuse: savedReuse.map((r) => ({
+        itemId: key(r),
+        name: r.name,
+        uses: ws.savedGear.uses.get(key(r)),
+      })),
       warnings,
       artifact: pick?.score
         ? { name: pick.name, perks: pick.active, changes: pick.changes }
@@ -188,5 +239,5 @@ export const candidateMaker = (ws: Workspace, plan: Plan) => {
     }
   }
 
-  return { namesFor, artifactFor, candidate, rejects }
+  return { namesFor, artifactFor, candidate, rejects, alternatives, evidence }
 }

@@ -94,6 +94,8 @@ export const progressView = (run: ReturnType<typeof summary>, full = false) => {
         slot: current.slot,
         stage: current.stage,
         reason: current.reason,
+        acceptedTransfers: current.acceptedTransfers,
+        equipAttempts: current.equipAttempts,
         acceptedSockets: current.acceptedSockets,
         plannedSockets: current.plannedSockets,
         snapshotSent: current.check?.snapshotSent ?? false,

@@ -13,6 +13,23 @@ Use Node 24, run `npm ci`, then `npm ci --prefix dashboard`. All commands run fr
 | `npm run check:release` | Coverage gate followed by the soak |
 | `npm run lint` | ESLint with Prettier as a rule. `npm run lint:fix` applies the automatic fixes. The release check fails on lint errors, not on warnings |
 
+## Volcano save benchmark
+
+Run the [Volcano replay](../tests/queue/volcano.test.mjs) in a PowerShell session.
+
+```powershell
+$env:SCREEB_VOLCANO_RUNS = '100'
+node --experimental-transform-types --test tests/queue/volcano.test.mjs
+$env:SCREEB_VOLCANO_LAG_MS = '10000'
+node --experimental-transform-types --test tests/queue/volcano.test.mjs
+```
+
+The first run uses up to three seconds of replica lag. The second explores up to ten seconds. Both use a virtual clock and the same seeds for serial and paired writes. Each save must make eight transfers, two equip requests, 36 inserts and one snapshot. The test verifies all 43 plug positions against slot 3. It fails on an incomplete save, duplicate insert count, incorrect plug or premature completion.
+
+Times are milliseconds from queue start through confirmation. The default test checks that at least 90% of saves take less than 120 seconds. The longer lag scenario reports timing separately. The test uses synthetic inventory, modeled request durations and in-memory storage. It cannot measure live throttling, Worker scheduling or storage latency.
+
+For a live comparison, count failed and unverified runs as misses. Include routine stale reads and any throttling induced by the queue. Report service disruptions separately. Compare wall time with the scheduled and elapsed delays in `waitLog` and inspect `socketErrors` for recovered writes. The log retains the latest 64 waits per build. Request times overlap and may exceed elapsed execution time.
+
 ## Where tests live
 
 | Folder | What it covers |

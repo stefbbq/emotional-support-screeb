@@ -24,7 +24,10 @@ export const registerPlanning = (add: Add, h: Handlers) => {
       retain,
       artifactMods: artifactMods.removeDefault().optional(),
       armorMods: armorMods.removeDefault().optional(),
-      excludeSaved: excludeSaved.removeDefault().optional(),
+      excludeSaved: excludeSaved
+        .removeDefault()
+        .optional()
+        .describe('Exclude saved weapon and armor instances across all characters except explicit pins.'),
       limit: limit.removeDefault().optional(),
       equippedOnly: equippedOnly.removeDefault().optional(),
       exotic: textFilter,

@@ -15,6 +15,8 @@ export type Effect = NonNullable<ReturnType<typeof catalogPlug>>
 export type Request = {
   design?: {
     inventory: Awaited<ReturnType<typeof inventory>>
+    required: string[]
+    evidence: Map<string, Set<string>>
     desired: Map<string, string[]>
     rank: (r: Candidate) => number
     perkRank: (name: string) => number

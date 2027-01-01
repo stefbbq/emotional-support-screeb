@@ -15,6 +15,8 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
   const { ctx, coverage, priorUses, local, pool } = ws
   const gaps: { slot?: number; reason: string }[] = []
 
+  const alternatives: ReturnType<typeof candidateMaker>['alternatives'] = []
+
   const candidates = async (b: Brief) => {
     const fail = (reason: string) => {
       gaps.push({ slot: b.slot, reason })
@@ -35,7 +37,17 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
     const results = await searchSchools(ws, plan, maker)
     const { rejects } = maker
 
-    if (!results.length) return fail([...rejects].slice(0, MAX_REJECT_REASONS).join(' ') || 'No unlocked compatible subclass.')
+    if (!results.length) {
+      const alternative = maker.alternatives[0]
+
+      if (alternative) {
+        alternatives.push(alternative)
+        return fail(alternative.issues.map(({ name, reason }) => name + ': ' + reason + '.').join(' '))
+      }
+
+      return fail([...rejects].slice(0, Math.max(MAX_REJECT_REASONS, plan.required.length)).join(' ') || 'No unlocked compatible subclass.')
+    }
+
     // Prefer a ready alternative over an established recipe that needs infusion.
     // Required choices survive because they were pinned before this comparison.
     const minimum = Math.min(...results.map((r) => r.upgrades))
@@ -113,6 +125,13 @@ export const design = async (base: BungieClient, m: Membership, characterId: str
     characterId,
     options,
     gaps,
+    ...(gaps.length && { status: chosen.length ? 'partial' : 'blocked' }),
+    ...(alternatives.length && {
+      alternatives: alternatives.map((a) => ({
+        ...a,
+        next: 'Review the omitted choices and proposed selection separately. Preview the alternative and obtain approval before execution.',
+      })),
+    }),
     builds: selections.slice(0, MAX_PREVIEW_BUILDS),
     nextBuilds: selections.length > MAX_PREVIEW_BUILDS ? selections.slice(MAX_PREVIEW_BUILDS) : undefined,
     coverage: {

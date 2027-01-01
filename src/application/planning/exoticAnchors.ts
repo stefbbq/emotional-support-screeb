@@ -34,13 +34,7 @@ export const exoticAnchors = (ranked: Rated[], args: Request, savedAnchors: Set<
   const { equippedOnly } = args
 
   const anchors = ranked
-    .filter(
-      (x) =>
-        x.r.kind === 'armor' &&
-        exotic(x.r) &&
-        (equippedOnly ||
-          ((!args.excludeSaved || !savedAnchors.has(x.r.name)) && !args.avoidExotics?.some((n) => fold(n) === fold(x.r.name)))),
-    )
+    .filter((x) => x.r.kind === 'armor' && exotic(x.r) && (equippedOnly || !args.avoidExotics?.some((n) => fold(n) === fold(x.r.name))))
     .sort(
       (a, b) =>
         Number(a.upgrade) - Number(b.upgrade) ||
@@ -94,11 +88,50 @@ const chooseAbilities = (p: {
   const abilities: SocketChange[] = []
   const seen = new Set<number>()
 
+  // Assign constrained requirements before defaults. Move a flexible choice
+  // to another eligible socket if a later requirement has only one home.
+  const assigned = new Map<number, number>()
+  const fixed = args.design?.fixed.filter((c) => c.itemId === sub.itemId) ?? []
+
+  const assign = (hash: number, visited: Set<number>): boolean => {
+    for (const [i, options] of available.entries()) {
+      if (visited.has(i) || subSockets[i].isEnabled === false || fixed.some((c) => c.socketIndex === i)) continue
+      if (!options.some((o) => o.plugHash === hash && (o.source === 'installed' || o.canInsert))) continue
+      if (subSockets.some((s, j) => i !== j && s.isEnabled !== false && s.plugHash === hash)) continue
+      visited.add(i)
+      const prior = assigned.get(i)
+
+      if (prior === undefined || assign(prior, visited)) {
+        assigned.set(i, hash)
+        return true
+      }
+    }
+
+    return false
+  }
+
+  for (const name of args.design?.required ?? []) {
+    const match = available.flat().find((o) => fold(effect(o.plugHash)?.name) === fold(name))
+
+    if (match && !fixed.some((c) => c.plugHash === match.plugHash) && ![...assigned.values()].includes(match.plugHash))
+      assign(match.plugHash, new Set())
+  }
+
+  const reserved = new Set([...assigned.values(), ...fixed.map((c) => c.plugHash)])
+
   for (const [index, choices] of available.entries()) {
     const current = subSockets[index]
 
     if (current.isEnabled === false) continue
-    const eligible = choices.filter((o) => !seen.has(o.plugHash) && o.canInsert !== false)
+    const pin = fixed.find((s) => s.socketIndex === index)?.plugHash ?? assigned.get(index)
+
+    const eligible = choices.filter(
+      (o) =>
+        !seen.has(o.plugHash) &&
+        (o.canInsert !== false || o.source === 'installed') &&
+        (pin !== undefined ? o.plugHash === pin : !reserved.has(o.plugHash)),
+    )
+
     const installed = eligible.find((o) => o.source === 'installed')
 
     // Preserve a working pair or fragment order. Swapping two occupied sockets in sequence

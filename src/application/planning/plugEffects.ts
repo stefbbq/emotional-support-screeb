@@ -5,7 +5,8 @@ import type { BungieClient } from '../../domain/game.ts'
 import { type GearProfile, type ItemDetails, itemDefinition } from '../../domain/inventory/inventory.ts'
 import { type Effect, type Request, type Scene } from './buildCandidates.ts'
 import type { Candidate } from './search.ts'
-import { socketChoices } from './sockets.ts'
+import { normalize } from '../../shared/text.ts'
+import { insertionFailures, socketChoices } from './sockets.ts'
 
 const MAX_PLUG_LOOKUPS = 20
 
@@ -17,6 +18,7 @@ export const plugChoices = async (
   item: ItemDetails,
   profile: GearProfile,
   characterId: string,
+  design?: Request['design'],
 ) => {
   const subSockets = item.sockets?.data?.sockets ?? []
 
@@ -24,6 +26,22 @@ export const plugChoices = async (
     subSockets.map(async (s, index) => {
       if (!def || s.isVisible === false) return []
       const options = await socketChoices(client, def, item, profile, characterId, index, false)
+
+      if (design?.required.length) {
+        for (const choice of options) {
+          const name = normalize(catalogPlug(choice.plugHash)?.name)
+
+          if (!name || !design.required.some((n) => normalize(n) === name)) continue
+          const notes = design.evidence.get(name) ?? new Set<string>()
+
+          design.evidence.set(name, notes)
+          if (choice.source === 'installed' && s.isEnabled !== false) notes.add('Currently installed')
+          else if (choice.canInsert && !choice.failureIndexes?.length && choice.source !== 'definition' && s.isEnabled !== false)
+            notes.add('Eligible but unselected')
+          else if (choice.failureIndexes?.length && !notes.size)
+            notes.add((await insertionFailures(client, choice))?.join(', ') || 'Insertion refused on a socket. Cause unknown')
+        }
+      }
 
       return options.filter(
         (o) => o.source === 'installed' || (o.canInsert === true && !o.failureIndexes?.length && o.source !== 'definition'),

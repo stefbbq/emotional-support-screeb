@@ -71,6 +71,14 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
 
   const recordWrites = () => {
     entry.writes = { ...op.writes }
+    entry.socketErrors = op.socketErrors?.map((issue) => ({
+      ...issue,
+      outcome:
+        op.writes[issue.key] === 'accepted' &&
+        !op.shaderSwaps?.some((swap) => swap.plugHash === issue.plugHash && issue.key === 'socket:' + swap.itemId + ':' + swap.socketIndex)
+          ? 'recovered'
+          : issue.outcome,
+    }))
     entry.shaderSwaps = op.shaderSwaps
     entry.vaulted = op.vaulted
     entry.automaticMoves = op.automaticMoves
@@ -80,10 +88,13 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
   const previousMint = op.profileMint
   const verifying = op.verifyOnly
 
+  let attemptedComponents: string | undefined
+
   const client = timedClient(
     base,
     entry.timing,
     (components, mintedAt, stale) => {
+      attemptedComponents = components
       const failed = entry.profileFailure?.components
 
       if (failed && (failed === components || components.startsWith(`${failed},`))) delete entry.profileFailure
@@ -106,6 +117,9 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
     entry.freshness ? entry.waits : 0,
   )
 
+  const lastWait = entry.waitLog?.at(-1)
+
+  if (lastWait && lastWait.elapsedMs === undefined) lastWait.elapsedMs = Date.now() - lastWait.started
   entry.started ??= Date.now()
   entry.attempts++
   entry.status = 'running'
@@ -114,6 +128,9 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
   const wait = (reason: string, ms: number) => {
     const transition = waiting(entry, op, reason, ms, Date.now())
 
+    const latestWait = transition.entry.waitLog?.at(-1)
+
+    if (latestWait && !transition.paused && attemptedComponents) latestWait.components = attemptedComponents
     Object.assign(entry, transition.entry)
     if (transition.paused) stopBatch(b, 'paused', entry.reason)
     else b.next = transition.next
@@ -196,7 +213,7 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
       if (b.index === b.entries.length) stopBatch(b, 'completed')
       else b.next = Date.now()
     } else if (isWaiting(result)) {
-      wait(reason, result.retryAfterMs)
+      wait(reason, Math.max(result.retryAfterMs, op.retryAfterMs ?? 0))
     } else if (result.status === 'continue') {
       entry.reason = undefined
       entry.waits = 0
@@ -217,6 +234,9 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
     delete entry.priorSocketRead
     if (op.writes.save) entry.stage = 'readback'
     else if (op.verifyOnly) entry.stage = 'verify'
+    else if (Object.keys(op.writes).some((k) => k.startsWith('socket:'))) entry.stage = 'sockets'
+    else if (op.equips?.length) entry.stage = 'equipment'
+    else if (Object.keys(op.writes).some((k) => /^(transfer|vault):/.test(k))) entry.stage = 'transfer'
     entry.check = {
       observed: op.latestGear,
       equips: op.equips,
@@ -241,8 +261,15 @@ export const stepBatch = async (b: Batch, base: BungieClient, store: OperationSt
 
     if (error instanceof PendingProfile) {
       if (op.profileMint !== previousMint || op.verifyOnly !== verifying) await persist(journal)
-      entry.freshness = { ...error.details, latest: error.details.latest ?? op.profileMint }
-      return wait(error.message, RETRY_AFTER_MS)
+      entry.freshness = {
+        ...error.details,
+        latest: error.details.latest ?? op.profileMint,
+      }
+      // A newly acknowledged move may be visible in the next profile view.
+      // Only shorten the first check. Repeated stale reads keep full backoff.
+      const progressing = entry.stage === 'transfer' || entry.stage === 'equipment'
+
+      return wait(error.message, progressing && !Object.values(op.writes).includes('sent') ? RETRY_AFTER_MS / 2 : RETRY_AFTER_MS)
     }
 
     if (error instanceof BungieRejection && error.code === ErrorCode.NoRoomInDestination) {

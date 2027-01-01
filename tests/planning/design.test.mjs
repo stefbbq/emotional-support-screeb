@@ -46,7 +46,7 @@ const titan = (t, withGun = true, weapon = 'Sunshot') => {
   const store = { getPlan: async (id) => structuredClone(plans.get(id)), storePlan: async (id, v) => plans.set(id, structuredClone(v)) }
   const run = (args, mode = 'design') => design(client, member, '1', [args], mode, {})
 
-  return { state, sub, boots, gun, sim, client, store, plans, run }
+  return { state, sub, boots, gun, sim, client, store, plans, run, account: a }
 }
 
 test('Solar Titan designer and hand-built selections agree through full bags and verified save', async (t) => {
@@ -255,5 +255,183 @@ test('the assistant controls exact validation, filling and replacement independe
 
   assert.ok(temp.builds[0].itemIds.includes(energy))
   assert.deepEqual(prefs, { prefer: ['Sunshot'], variety: true })
+  assert.equal(sim.commits.length, 0)
+})
+
+test('saved copies across characters are excluded before resolving names, except explicit pins', async (t) => {
+  const { run, sim, gun, account: a } = titan(t)
+  let other
+
+  sim.external((s) => {
+    s.characters[2] = { characterId: '2', classType: 2, light: 480 }
+    s.carried[2] = []
+    s.worn[2] = []
+    s.slots[2] = [{ items: [{ itemInstanceId: gun }] }]
+    const hash = hashOf('Sunshot')
+
+    other = a.add(1, s.vault, hash)
+    a.definitions.set(hash, catalogDefinition(hash))
+  })
+  const strict = { ...request, excludeSaved: true, required: ['Sunshot'] }
+  const normal = await run(strict)
+
+  assert.ok(normal.builds[0].itemIds.includes(other))
+  assert.ok(!normal.builds[0].itemIds.includes(gun))
+  const pinned = await run({ ...strict, itemIds: [gun] }, 'fill')
+
+  assert.ok(pinned.builds[0].itemIds.includes(gun))
+  assert.deepEqual(pinned.options[0].savedReuse[0].uses, [{ characterId: '2', slot: 1 }])
+  sim.external((s) => {
+    delete s.slots[2]
+  })
+  assert.match((await run(strict)).gaps[0].reason, /every character/)
+})
+test('Volcano exclusion works with the actual catalog weapon in design and optimize', async (t) => {
+  const { run, gun } = titan(t, true, 'Conspiracy Honed')
+
+  for (const mode of ['design', 'optimize']) {
+    const b = {
+      ...request,
+      preferred: ['Conspiracy Honed'],
+      preferences: { explosivePve: true, variety: true, exoticWeapons: true },
+    }
+
+    assert.ok((await run(b, mode)).builds[0].itemIds.includes(gun))
+    b.preferences.avoid = ['Sniper Rifle']
+    assert.ok(!(await run(b, mode)).builds[0].itemIds.includes(gun))
+  }
+})
+test('a refused aspect blocks the original while an insertable fragment stays in a separate alternative', async (t) => {
+  const { run, sub, sim, account: a } = titan(t)
+
+  const roaring = plug('Roaring Flames'),
+    torches = plug('Ember of Torches')
+
+  a.details[sub].reusablePlugs.data.plugs[0] = [{ plugItemHash: roaring, canInsert: false, insertFailIndexes: [1] }]
+  a.details[sub].reusablePlugs.data.plugs[1] = [{ plugItemHash: torches, canInsert: true }]
+  sim.external((s) => {
+    s.plugs[sub].push(500)
+  })
+
+  const result = await run(
+    {
+      ...request,
+      required: ['Phoenix Cradle', 'Roaring Flames', 'Ember of Torches'],
+    },
+    'fill',
+  )
+
+  assert.equal(result.status, 'blocked')
+  assert.equal(result.builds.length, 0)
+  assert.match(result.gaps[0].reason, /Roaring Flames: Insertion refused/)
+  assert.deepEqual(result.alternatives[0].omitted, ['Roaring Flames'])
+  assert.ok(result.alternatives[0].selection.sockets.some((s) => s.plugHash === torches))
+  assert.equal(sim.commits.length, 0)
+})
+test('balanced gauntlets spend discretionary Melee points on Heavy Handed and preserve minimums and pins', async () => {
+  const { balanceMods } = await import('../../src/application/planning/balanceMods.ts')
+  const { armorPlanner } = await import('../../src/application/planning/armor.ts')
+
+  const itemId = '7',
+    major = 4287799666,
+    minor = 2639422088,
+    heavy = 2447449706
+
+  const stat = { itemId, socketIndex: 0, plugHash: major }
+
+  const sockets = [1980618587, 1285086138].map((plugHash) => ({
+    plugHash,
+    isEnabled: true,
+  }))
+
+  const profile = {
+    itemComponents: { sockets: { data: { [itemId]: { sockets } } } },
+  }
+
+  const plugs = [[major, minor], [heavy]].map((row) => row.map((plugItemHash) => ({ plugItemHash, canInsert: true })))
+
+  const client = {
+    definition: async () => ({ itemType: 2 }),
+    item: async () => ({
+      item: { data: { itemHash: 42 } },
+      reusablePlugs: { data: { plugs } },
+      sockets: { data: { sockets } },
+    }),
+  }
+
+  const planMods = armorPlanner(client, member, profile, '1')
+
+  const armor = [
+    {
+      r: {
+        itemId,
+        itemHash: 42,
+        slot: 'arms',
+        energy: { energyUsed: 0, energyCapacity: 4 },
+      },
+    },
+  ]
+
+  const optimization = {
+    selection: { sockets: [stat] },
+    priority: ['Melee'],
+    totals: { Melee: 50 },
+  }
+
+  const run = (min, fixed = []) =>
+    balanceMods(
+      {
+        profile,
+        coverage: {},
+        args: { design: { fixed }, statGoals: { minimum: { Melee: min } } },
+      },
+      { optimization, armor },
+      ['Heavy Handed'],
+      planMods,
+    )
+
+  const balanced = await run(45)
+
+  assert.deepEqual(
+    balanced.adjustments.map((c) => c.plugHash),
+    [minor, heavy],
+  )
+  assert.equal(balanced.finalStats.totals.Melee, 45)
+  assert.deepEqual((await run(50)).adjustments, [stat])
+  assert.deepEqual((await run(40, [stat])).adjustments, [])
+  assert.equal(await run(55), undefined)
+})
+
+test('MCP handlers preserve per-request exclusions through both design schemas', async (t) => {
+  const { registerDesign } = await import('../../src/interfaces/mcp/design.ts')
+  const { sim, client, gun, boots } = titan(t, true, 'Conspiracy Honed')
+  const handlers = registerDesign({ ...client, membership: async () => member }, { readPreferences: async () => ({}) })
+
+  const input = {
+    characterId: '1',
+    subclass: 'Solar',
+    goal: 'Fun explosive Solar Titan PvE build with ignitions and scorch, different from my saved Solar slot 1',
+    activity: 'PvE',
+    slot: 3,
+    limit: 3,
+    excludeSaved: true,
+    armorMods: true,
+    preferences: { explosivePve: true, exoticWeapons: true, variety: true, avoid: ['Sniper Rifle'] },
+  }
+
+  for (const mode of ['design', 'optimize']) {
+    const handler = mode === 'design' ? handlers.designBuild : handlers.evaluateBuild
+    const result = await handler.run({ ...input, mode })
+
+    assert.ok(result.value?.builds.length, JSON.stringify(result))
+    assert.ok(!result.value.builds[0].itemIds.includes(gun))
+  }
+
+  sim.external((s) => {
+    s.slots[1][1].items = [{ itemInstanceId: boots }]
+  })
+  const blocked = await handlers.designBuild.run({ ...input, required: ['Phoenix Cradle'] })
+
+  assert.equal(blocked.value.status, 'blocked')
   assert.equal(sim.commits.length, 0)
 })

@@ -22,6 +22,7 @@ import { type Candidate, inventory } from './search.ts'
 import { weaponKits } from './weaponKits.ts'
 import { fold } from '../../shared/text.ts'
 import { reachable as canReach } from './readiness.ts'
+import { savedGear } from './savedGear.ts'
 
 const MAX_ALTERNATIVES = 10
 const MAX_REJECTED = 12
@@ -36,7 +37,7 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     !isCrucible(aim) && /explosi|blow (stuff |things )?up|incandescent|firefly|dragonfly|chain reaction|voltshot|destabilizing/.test(aim)
 
   const preferExotic = /exotic (weapon|gun)/.test(aim)
-  const preferNew = /(?:unique|different|unused|new) (?:guns|weapons)/.test(aim)
+  const preferNew = args.design?.variety || /(?:unique|different|unused|new) (?:guns|weapons)/.test(aim)
 
   const profile = await client.profile<GearProfile>(membership, [
     ...inventoryComponents,
@@ -59,8 +60,7 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     !args.subclass || equippedOnly ? on(r) : [fold(r.name), fold(elementOf(r))].includes(fold(args.subclass)),
   )
 
-  const saved = profile.characterLoadouts?.data?.[characterId]?.loadouts
-  const savedIds = new Set(saved?.flatMap((row) => row.items.map((i) => i.itemInstanceId)))
+  const { complete: saved, uses: savedIds } = savedGear(profile)
   const savedAnchors = new Set(rows.filter((r) => exotic(r) && r.kind === 'armor' && savedIds.has(r.itemId!)).map((r) => r.name))
   const artifact = profile.characterEquipment?.data?.[characterId]?.items.find((i) => i.bucketHash === artifactBucket)
 
@@ -83,8 +83,19 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     inspected: 'Active rolls where reported. Mod changes use insertable standard sockets only. Preview to validate current gear.',
   }
 
-  if (!equippedOnly && args.excludeSaved && !saved) return { ...context, options: [], reason: 'Saved loadouts are unavailable.' }
-  if (!sub) return { ...context, options: [], reason: 'Requested subclass unavailable or unresolved.', available: subclasses.map(brief) }
+  if (args.excludeSaved && !saved)
+    return {
+      ...context,
+      options: [],
+      reason: 'Saved loadouts are unavailable.',
+    }
+  if (!sub)
+    return {
+      ...context,
+      options: [],
+      reason: 'Requested subclass unavailable or unresolved.',
+      available: subclasses.map(brief),
+    }
   const element = elementOf(sub)
   const keep = (args.retain ?? []).map((id) => rows.find((r) => r.itemId === id))
 
@@ -110,8 +121,12 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
   ])
 
   if (args.design && (!def || !item.sockets?.data))
-    return { ...context, options: [], reason: `Subclass choices unavailable for ${sub.name}. Check this build individually.` }
-  const { subSockets, available } = await plugChoices(client, def, item, profile, characterId)
+    return {
+      ...context,
+      options: [],
+      reason: `Subclass choices unavailable for ${sub.name}. Check this build individually.`,
+    }
+  const { subSockets, available } = await plugChoices(client, def, item, profile, characterId, args.design)
   const effect = await plugEffects(client, args, rows, coverage, profile, available)
   const active = activeEffects(rows, profile, effect)
   const savedGuns = new Set(rows.filter((r) => r.kind === 'weapon' && savedIds.has(r.itemId!)).map((r) => r.itemHash))
@@ -119,7 +134,16 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
   const scene: Scene = { args, aim, mode, explosions, preferNew, preferExotic, profile, rows, coverage, element, effect, active, on }
   // Exclude before shortlist selection so ammo mix, artifact fit and variety cannot undo an avoidance.
   const excluded = excludedWeapon(args.avoid ?? [])
-  const allowed = (r: Candidate) => r.kind !== 'weapon' || fixed.has(r.slot) || !excluded(r)
+
+  const allowed = (r: Candidate) =>
+    fixed.get(r.slot) === r || ((!args.excludeSaved || !savedIds.has(r.itemId!)) && (r.kind !== 'weapon' || !excluded(r)))
+
+  if (equippedOnly && args.excludeSaved && rows.some((r) => on(r) && kitSlots.includes(r.slot) && !allowed(r)))
+    return {
+      ...context,
+      options: [],
+      reason: 'Equipped gear conflicts with saved gear exclusions.',
+    }
   const rated = rateGear(scene, (r) => pinned(r) && allowed(r), savedGuns)
   const ranked = rated.filter((x) => reachable(x.r))
   const avoided = !equippedOnly && rows.some((r) => reachable(r) && !allowed(r))
@@ -147,7 +171,16 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
 
     const made = await kitOptions(scene, plan, { kits, keep, sub, artifact, artifactChoices, allowArtifact, planMods })
 
-    if (!made.length) continue
+    if (!made.length) {
+      if (plan.optimization?.gaps?.length) {
+        const gaps = plan.optimization.gaps.map((g) => g.stat + ' short by ' + g.shortBy)
+
+        rejected.push({ name, reason: 'No verified match for stat minimums. ' + gaps.join(', ') })
+      }
+
+      continue
+    }
+
     options.push(...made)
     used.add(name)
     if (used.size >= args.limit || equippedOnly) break
@@ -187,8 +220,10 @@ export const compareBuilds = async (client: BungieClient, membership: Membership
     })),
     reason: options.length
       ? undefined
-      : avoided
-        ? 'No complete kit found with the weapon exclusions. Check other requirements or explicitly pin an exception.'
-        : 'No verified complete combination found. Check the retained items, blocked sources, unresolved effects and empty slots.',
+      : args.excludeSaved
+        ? 'No verified complete kit after account-wide saved gear exclusions. Pin an exact exception or revise the request.'
+        : avoided
+          ? 'No complete kit found with the weapon exclusions. Check other requirements or explicitly pin an exception.'
+          : 'No verified complete combination found. Check the retained items, blocked sources, unresolved effects and empty slots.',
   }
 }

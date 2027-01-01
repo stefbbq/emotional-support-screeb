@@ -32,6 +32,8 @@ export const preferences = z
   .strict()
 
 const base = {
+  excludeSaved: z.boolean().optional().describe('Exclude saved weapon and armor instances across all characters except explicit pins.'),
+  armorMods: z.boolean().optional(),
   ...artifactPolicy,
   goal: z.string().max(limits.designGoal).optional(),
   role: textFilter,

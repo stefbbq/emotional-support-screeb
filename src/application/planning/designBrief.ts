@@ -16,10 +16,13 @@ import { type Candidate } from './search.ts'
 import { skipArtifact, snapshot } from './snapshot.ts'
 import { type SocketChange, socketChoices } from './sockets.ts'
 import { normalize } from '../../shared/text.ts'
+import { savedGear } from './savedGear.ts'
 
 const MAX_NAME_LOOKUPS = 24
 
 export type Brief = Partial<Omit<Selection, 'characterId' | 'replacements'>> & {
+  excludeSaved?: boolean
+  armorMods?: boolean
   goal?: string
   subclass?: string
   role?: string
@@ -77,6 +80,7 @@ export const openWorkspace = async (
   const slots = profile.characterLoadouts?.data?.[characterId]?.loadouts
 
   return {
+    savedGear: savedGear(profile),
     ctx,
     m,
     characterId,
@@ -104,6 +108,8 @@ export type Plan = Extract<Awaited<ReturnType<typeof readBrief>>, { failed: unde
 export const readBrief = async (ws: Workspace, b: Brief) => {
   const { mode, saved, byId, rows, quality, local, client, m, characterId, profile } = ws
   const locked = mode === 'fill' || mode === 'validate'
+
+  if (b.excludeSaved && !ws.savedGear.complete) return failed('Cannot verify saved gear for every character. Refresh loadouts.')
   const prefs = { ...saved, ...b.preferences }
   const aim = [b.goal, b.role, b.activity, b.fireteam].join(' ')
   const pvp = isCrucible(aim) || disabledArtifact(aim)
@@ -128,6 +134,8 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
 
   if (pins.length !== ids.size) return failed(`Missing or incompatible instance ${[...ids].filter((id) => !byId.has(id)).join(', ')}`)
 
+  const unavailable = new Map<string, Set<string>>()
+
   for (const n of required) {
     if (pins.some((r) => named(r, n))) continue
     const matches = rows.filter((r) => named(r, n))
@@ -136,10 +144,20 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
     if (mode === 'validate') return failed(`Required item absent from submission: ${n}`)
 
     const pick = matches
+      .filter((r) => !b.excludeSaved || !ws.savedGear.uses.has(key(r)) || required.includes(key(r)))
       .filter(reachable)
       .sort((a, b) => quality.get(a)!.penalty - quality.get(b)!.penalty || (b.power ?? 0) - (a.power ?? 0))[0]
 
-    if (!pick) return failed(`Unavailable required item: ${n}`)
+    if (!pick) {
+      const reason =
+        b.excludeSaved && matches.some(reachable)
+          ? 'All reachable copies are saved. Pin an exact instance to allow reuse'
+          : 'No reachable copy found'
+
+      unavailable.set(normalize(n), new Set([reason]))
+      continue
+    }
+
     pins.push(pick)
   }
 
@@ -214,6 +232,7 @@ export const readBrief = async (ws: Workspace, b: Brief) => {
 
   return {
     failed: undefined,
+    unavailable,
     b,
     locked,
     prefs,

@@ -1,6 +1,7 @@
 // Turns one anchor plan and the weapon kits into the complete builds a comparison offers.
 import { exotic } from '../../domain/inventory/inventory.ts'
 import { type availableArtifact, matchArtifact } from './artifact.ts'
+import { balanceMods } from './balanceMods.ts'
 import { type armorPlanner, preferences } from './armor.ts'
 import { type Kit, type Scene, brief, kitSlots } from './buildCandidates.ts'
 import type { AnchorPlan } from './exoticAnchors.ts'
@@ -66,15 +67,12 @@ export const kitOptions = async (
       mode === 'pvp',
     )
 
-    if (optimization?.selection) sockets.push(...optimization.selection.sockets)
+    const balanced = await balanceMods(scene, plan, priority, planMods)
 
-    const armorMods =
-      optimization || equippedOnly || args.armorMods === false || coverage.catalogStale
-        ? []
-        : await Promise.all(armor.map((x) => planMods(x.r, [...(args.design?.armorPriority ?? []), ...priority])))
+    if (!balanced) continue
+    const { armorMods, adjustments, finalStats } = balanced
 
-    for (const { changes } of armorMods)
-      for (const { itemId, socketIndex, plugHash } of changes) sockets.push({ itemId, socketIndex, plugHash })
+    sockets.push(...adjustments)
 
     const reasons = set.map((x) => ({
       ...brief(x.r),
@@ -99,7 +97,7 @@ export const kitOptions = async (
       missingSlots,
       subclass: sub.name,
       armorMods,
-      optimization,
+      optimization: finalStats,
       artifactMods,
       artifactStatus: !artifact?.itemInstanceId
         ? 'unavailable'

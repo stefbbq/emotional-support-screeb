@@ -125,6 +125,7 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
       const recipe = recipes.find((s) => s.exotic === r.name)
 
       return (
+        (prefs.variety && ws.savedGear.uses.has(key(r)) ? -scoring.reuse.priorUse : 0) +
         (recipe ? worth.recipe + roleFit(recipe, aim, pvp) : 0) +
         (preferred.some((n) => named(r, n)) ? worth.preferredItem : 0) -
         (!b.preferred?.some((n) => named(r, n)) && prefs.avoid?.some((n) => named(r, n)) ? worth.avoidedItem : 0)
@@ -141,7 +142,7 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
     const scoreKit = (weapons: Candidate[]) =>
       skip ? 0 : Math.min(worth.kitArtifactCap, artifactFor(school, weapons, namesFor(weapons, []).effects)?.score ?? 0)
 
-    const variety = briefs.length > 1 && prefs.variety !== false
+    const variety = prefs.variety ?? briefs.length > 1
 
     const response = await compareBuilds(client, m, {
       characterId,
@@ -150,10 +151,14 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
       limit: KITS_PER_SUBCLASS,
       retain: pins.filter((r) => r.kind !== 'artifact').map(key),
       avoid: prefs.avoid,
+      excludeSaved: b.excludeSaved,
+      armorMods: b.armorMods,
       artifactMods: false,
       statGoals: b.statGoals,
       design: {
         inventory: inventoryData,
+        required,
+        evidence: maker.evidence,
         desired,
         rank,
         perkRank,
@@ -190,16 +195,33 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
       for (const change of [...option.selection.sockets, ...mods]) if (!changes.some((c) => sameSocket(change, c))) changes.push(change)
       const warnings = option.warnings.filter((w): w is string => !!w)
 
-      if (option.optimization && !option.optimization.metTargets)
-        warnings.push(
-          `Stat or set targets unmet. ${(option.optimization.gaps ?? []).map((g) => `${g.stat} short by ${g.shortBy}`).join(', ')}`,
+      if (option.optimization && !option.optimization.metTargets) {
+        rejects.add(
+          'No verified match for stat or set minimums. ' +
+            (option.optimization.gaps ?? []).map((g) => g.stat + ' short by ' + g.shortBy).join(', '),
         )
+        continue
+      }
+
+      for (const piece of option.armorMods) {
+        if ('skipped' in piece) warnings.push(piece.slot + ': ' + piece.skipped)
+        if ('empty' in piece && piece.empty.length)
+          warnings.push(
+            piece.slot +
+              ' sockets ' +
+              piece.empty.join(', ') +
+              ': no verified preferred mod fit within the energy budget and fixed choices.',
+          )
+      }
+
       for (const piece of option.armorMods)
         if (piece.energy.generation === 'Armor 2.0')
           warnings.push(`${piece.slot} uses Armor 2.0. Compare replacements before spending resources.`)
       for (const piece of option.armorMods)
         if ('preferredIfMoreEnergy' in piece && piece.preferredIfMoreEnergy)
-          warnings.push(`${piece.slot} needs ${piece.preferredIfMoreEnergy.shortBy} more energy. ${piece.preferredIfMoreEnergy.guidance}`)
+          warnings.push(
+            `Optional upgrade for ${piece.slot} needs ${piece.preferredIfMoreEnergy.shortBy} more energy. ${piece.preferredIfMoreEnergy.guidance}`,
+          )
       const result = await candidate(kit, changes, option.fit ?? 0, strategy, warnings, option.abilities)
 
       if (result) results.push(result)
@@ -207,7 +229,8 @@ export const searchSchools = async (ws: Workspace, plan: Plan, maker: CandidateM
 
     if (!response.options.length) {
       for (const r of 'rejected' in response ? (response.rejected ?? []) : [])
-        if (pins.some((p) => p.name === r.name)) rejects.add(`${r.name}: ${r.reason}`)
+        if (pins.some((p) => p.name === r.name) || r.reason.startsWith('No verified match for stat'))
+          rejects.add(r.name ? `${r.name}: ${r.reason}` : r.reason)
       rejects.add(response.reason ?? 'No compatible kit')
     }
   }

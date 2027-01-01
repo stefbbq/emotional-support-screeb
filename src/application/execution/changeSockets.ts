@@ -6,12 +6,11 @@ import { cosmetic } from '../../domain/inventory/fashion.ts'
 import { type GearProfile, type ItemDetails, inventoryComponents } from '../../domain/inventory/inventory.ts'
 import { delay, message } from '../../shared/runtime.ts'
 import type { SocketChange } from '../planning/sockets.ts'
-import { type Journal, dispatch, persist } from './operations.ts'
+import { type Journal, WRITE_SPACING_MS, dispatch, persist } from './operations.ts'
 import { planBuildSockets } from './planSockets.ts'
 import { socketKey } from './socketChecks.ts'
 
 const RETRY_AFTER_MS = 2_000
-const WRITE_SPACING_MS = 550
 
 export const setBuildSockets = async (
   client: BungieClient,
@@ -93,15 +92,12 @@ export const writeBuildSockets = async (
       },
     })
 
-  for (const change of pending.slice(0, maxWrites)) {
-    if (Date.now() >= deadline || nextWriteAt >= deadline) break
-    if (deferred.has(change.itemId)) continue
+  const parallel = !!journal?.data.batchId && !journal.data.serialSockets
+  const active = new Map<string, Promise<void>>()
+  let stopped = false
 
+  const apply = async (change: (typeof pending)[number]) => {
     try {
-      const wait = nextWriteAt - Date.now()
-
-      if (wait > 0) await delay(wait)
-
       // Wait for an energy-releasing swap to become visible before a
       // dependent increase. Unrelated pieces may continue in this slice.
       if (change.mod && change.mod.delta > 0) {
@@ -129,7 +125,7 @@ export const writeBuildSockets = async (
 
           if (freed.some((p) => sockets?.[p.socketIndex]?.plugHash !== p.plugHash)) {
             deferred.add(change.itemId)
-            continue
+            return
           }
 
           const current = sockets?.[change.socketIndex]
@@ -145,6 +141,7 @@ export const writeBuildSockets = async (
         }
       }
 
+      if (stopped || (parallel && journal?.data.serialSockets) || Date.now() >= deadline) return
       nextWriteAt = Date.now() + WRITE_SPACING_MS
       let response
 
@@ -152,7 +149,12 @@ export const writeBuildSockets = async (
         response = await insert(change)
       } catch (error) {
         // This rejection means Bungie did not run the write. A timeout can have an unknown outcome.
-        if (!(error instanceof BungieThrottle) || error.retryAfterMs > RETRY_AFTER_MS || Date.now() + error.retryAfterMs >= deadline)
+        if (
+          parallel ||
+          !(error instanceof BungieThrottle) ||
+          error.retryAfterMs > RETRY_AFTER_MS ||
+          Date.now() + error.retryAfterMs >= deadline
+        )
           throw error
         await delay(error.retryAfterMs)
         nextWriteAt = Date.now() + WRITE_SPACING_MS
@@ -169,6 +171,7 @@ export const writeBuildSockets = async (
       else returned.delete(change.itemId)
       installed.push(change)
     } catch (error) {
+      stopped = true
       return {
         complete: false,
         installed,
@@ -181,6 +184,48 @@ export const writeBuildSockets = async (
         recheckSockets: true,
       }
     }
+  }
+
+  const failures: NonNullable<Awaited<ReturnType<typeof apply>>>[] = []
+  const todo = [...pending]
+  let started = 0
+
+  // Only the first remaining change of a free item can start. Drain both
+  // requests on any failure, even when the later response arrives first.
+  while (!stopped && started < maxWrites && todo.length && Date.now() < deadline) {
+    const index = todo.findIndex((c) => !active.has(c.itemId) && !deferred.has(c.itemId))
+
+    if (active.size >= (parallel ? 2 : 1) || index < 0) {
+      if (!active.size) break
+      await Promise.race(active.values())
+      continue
+    }
+
+    if (nextWriteAt >= deadline) break
+    const wait = nextWriteAt - Date.now()
+
+    if (wait > 0) await delay(wait)
+    if (stopped || Date.now() >= deadline) break
+    const [change] = todo.splice(index, 1)
+
+    started++
+
+    const task = apply(change).then((result) => {
+      if (result) failures.push(result)
+      active.delete(change.itemId)
+    })
+
+    active.set(change.itemId, task)
+  }
+
+  await Promise.all(active.values())
+
+  if (failures.length) {
+    // Do not let a retryable throttle hide a definitive rejection.
+    const rejected = failures.find((f) => f.failed.code !== undefined)
+
+    if (rejected && journal) delete journal.data.retryAfterMs
+    return rejected ?? failures[0]
   }
 
   const remaining = pending.length - installed.length
